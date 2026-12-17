@@ -55,6 +55,8 @@ No lanza ni instala juegos. Todo se guarda en local, en una base SQLite dentro d
 La guía paso a paso (instalación, Steam, Epic, IGDB, TMDB, gg.deals, Excel, modelo de IA y problemas frecuentes) está en
 [docs/CONFIGURACION.md](docs/CONFIGURACION.md).
 
+Ideas para próximas versiones (móvil, libros, plataformas de streaming): [docs/FUTURAS_FUNCIONALIDADES.md](docs/FUTURAS_FUNCIONALIDADES.md).
+
 ## Instalar
 
 Descarga el instalador (`…-setup.exe`) de la última versión en
