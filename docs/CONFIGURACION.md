@@ -1,0 +1,120 @@
+# Guía de configuración
+
+Todo lo que hay que preparar para usar la Biblioteca de juegos, en el orden recomendado. Ninguna de estas claves sale
+de tu ordenador: se guardan en la base de datos local de la app.
+
+| Paso | Necesario para | Obligatorio |
+|---|---|---|
+| [1. Instalar la app](#1-instalar-la-app) | Todo | Sí |
+| [2. Conectar Steam](#2-conectar-steam) | Biblioteca, horas y deseados de Steam | No |
+| [3. Conectar IGDB](#3-conectar-igdb) | Portadas y fichas de juegos de consola | Muy recomendable |
+| [4. Importar tu Excel](#4-importar-tu-excel) | Historial de horas, estados y años | No |
+| [5. Buscar fichas y portadas](#5-buscar-fichas-y-portadas) | Portadas de los juegos del Excel | No |
+
+## 1. Instalar la app
+
+**Opción A: instalador ya compilado (lo más fácil)**
+
+1. Abre la pestaña [Actions](https://github.com/mgamarro97/biblioteca-juegos/actions) del repositorio.
+2. Entra en la última ejecución en verde de "Compilar para Windows".
+3. Abajo, en "Artifacts", descarga `instalador-windows` (un .zip).
+4. Descomprímelo y ejecuta el `.exe` (o el `.msi`). Windows SmartScreen puede avisar porque el instalador no está
+   firmado: pulsa "Más información" y "Ejecutar de todas formas".
+
+**Opción B: compilar en tu PC**
+
+Requisitos:
+- [Node.js 22](https://nodejs.org) o superior.
+- [Rust](https://rustup.rs) (instalación por defecto).
+- Microsoft C++ Build Tools con la carga "Desarrollo para el escritorio con C++" y WebView2, como explica la
+  [guía de requisitos de Tauri](https://tauri.app/start/prerequisites/). WebView2 ya viene con Windows 10 y 11.
+
+```
+git clone https://github.com/mgamarro97/biblioteca-juegos.git
+cd biblioteca-juegos
+npm install
+npm run tauri dev      # abre la app en modo desarrollo
+npm run tauri build    # crea el instalador en src-tauri/target/release/bundle
+```
+
+## 2. Conectar Steam
+
+1. Pide una clave API gratuita en <https://steamcommunity.com/dev/apikey>. En "Nombre de dominio" vale `localhost`.
+   Copia la clave (32 caracteres).
+2. Busca tu perfil: es la dirección de tu perfil de Steam, por ejemplo `https://steamcommunity.com/id/tunombre/`
+   o `https://steamcommunity.com/profiles/7656119…`. Vale pegar la URL entera.
+3. En la app, ve a **Ajustes e importación → Steam**, pega la clave y el perfil y pulsa **Guardar**.
+4. Pulsa **Sincronizar biblioteca y deseados**.
+
+Si Steam no devuelve juegos o deseados, revisa la privacidad de tu perfil en
+<https://steamcommunity.com/my/edit/settings>: "Detalles de juegos" debe estar en Público. Con la clave de tu propia
+cuenta normalmente no hace falta, pero la lista de deseados sí lo necesita a veces.
+
+## 3. Conectar IGDB
+
+IGDB es la base de datos de juegos de Twitch. De ahí salen las portadas, el año, los géneros y las consolas, también de
+PS2, PS3, GBA, NDS, 3DS y Switch. Es gratis.
+
+1. Necesitas una cuenta de Twitch con la verificación en dos pasos activada
+   (<https://www.twitch.tv/settings/security>).
+2. Crea una aplicación en <https://dev.twitch.tv/console/apps/create>:
+   - **Nombre:** el que quieras, por ejemplo `biblioteca-juegos-mario` (tiene que ser único en Twitch).
+   - **URL de redireccionamiento de OAuth:** `http://localhost`
+   - **Categoría:** Application Integration
+   - **Tipo de cliente:** Confidential
+3. Abre la aplicación creada, copia el **Client ID** y pulsa **Nuevo secreto** para obtener el **Client Secret**.
+4. En la app, ve a **Ajustes e importación → Fichas y portadas**, pega los dos valores y pulsa
+   **Guardar y comprobar**. Si algo está mal, la app lo dice en ese momento.
+
+El secreto solo se muestra una vez en Twitch. Si lo pierdes, genera otro y vuelve a guardarlo en la app.
+
+## 4. Importar tu Excel
+
+En **Ajustes e importación → Importar desde Excel**, pulsa **Elegir fichero .xlsx**. Antes de guardar nada verás
+una vista previa con todos los juegos y los avisos.
+
+Formato que entiende:
+- Solo las hojas cuyo nombre es un año (2019, 2020…). Las demás (TIERS, LIVE…) se ignoran.
+- Columna A: nombre del juego. Columna B: horas jugadas ese año. Columna C: notas.
+- El color de fondo del nombre es el estado:
+
+| Color | Estado |
+|---|---|
+| Verde | Completado (y el año de la hoja pasa a ser el año de completado) |
+| Amarillo | En curso |
+| Naranja | Abandonado |
+| Azul claro | Juego como servicio |
+| Sin color | Pendiente |
+
+- Si la nota dice "PLATINO" o "AL 100%", el juego queda como "Completado al 100%".
+- Si un juego sale en varios años, se suman las horas y manda el estado del último año.
+- Horas raras: "61,2" se lee como 61,2; "55-65" como 60; "20(?)" como 20; si Excel convirtió "5.10" en fecha, se
+  recupera como 5,1.
+
+Da igual el orden: si importas el Excel antes de conectar Steam, al sincronizar los juegos se enlazan solos. Las horas
+de Steam mandan sobre las del Excel cuando la tienda tiene horas. Volver a importar sobrescribe estado, año y notas
+con lo que diga el Excel; las etiquetas no se tocan.
+
+## 5. Buscar fichas y portadas
+
+- Con IGDB conectado, pulsa **Buscar fichas que faltan**. Tarda unos minutos con 300 juegos (IGDB permite 4
+  consultas por segundo). Solo guarda coincidencias exactas de nombre, también con nombres en otros idiomas.
+- Para los que no encuentre, abre el juego en la biblioteca y pulsa **Buscar ficha y portada**: puedes cambiar el
+  texto de búsqueda (en inglés suele ir mejor) y elegir el resultado correcto.
+- Sin IGDB, **Buscar portadas en Steam** encuentra portadas solo de juegos que existen en PC.
+
+## Dónde se guardan tus datos
+
+Todo está en `%APPDATA%\com.mgamarro.bibliotecajuegos\biblioteca.sqlite3`, con tus claves de Steam e IGDB. Para
+hacer una copia de seguridad, cierra la app y copia ese fichero. Para empezar de cero, cierra la app y bórralo.
+
+## Problemas frecuentes
+
+| Problema | Solución |
+|---|---|
+| "Steam rechazó la clave API" | Revisa la clave en <https://steamcommunity.com/dev/apikey> y vuelve a guardarla. |
+| "Steam no devolvió juegos" | Pon "Detalles de juegos" en Público en la privacidad de tu perfil. |
+| La lista de deseados de Steam sale vacía | Revisa que tu lista de deseados no sea privada en la misma página de privacidad. |
+| "IGDB rechazó el Client ID o el Client Secret" | Genera un secreto nuevo en Twitch y guárdalo otra vez. |
+| Un juego del Excel no se enlaza con Steam | Los nombres no coinciden. Cambia el nombre en el Excel y reimporta, o pon el estado en el juego de Steam. |
+| Un juego no tiene portada | Ábrelo y usa "Buscar ficha y portada" con otro nombre. |

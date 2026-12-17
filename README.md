@@ -15,6 +15,11 @@ No lanza ni instala juegos. Todo se guarda en local, en una base SQLite dentro d
 | Epic | fase 3 | fase 3 | por confirmar |
 | EA App | fase 4 | por confirmar | por confirmar |
 
+## Configuración
+
+La guía paso a paso (instalación, Steam, IGDB, Excel y problemas frecuentes) está en
+[docs/CONFIGURACION.md](docs/CONFIGURACION.md).
+
 ## Instalar
 
 Cada push compila un instalador en GitHub Actions: abre la pestaña **Actions**, entra en la última ejecución de
