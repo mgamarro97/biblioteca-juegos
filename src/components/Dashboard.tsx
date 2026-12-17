@@ -280,13 +280,14 @@ export default function Dashboard({ games, wishes, onOpen, onChanged, onError }:
           <h2>📺 Capítulos por ver</h2>
           <span className="count">{toWatch.length}</span>
         </header>
-        {toWatch.length === 0 ? (
+        {toWatch.length === 0 && comingSoon.length === 0 ? (
           <p className="dash-empty">
             {watching.length ? "Estás al día con todas tus series." : "No estás viendo ninguna serie ahora mismo."}
           </p>
         ) : (
           <div className="dash-row tall">
-            {toWatch.map(({ g, pending }) => (
+            {/* Primero lo que tienes por ver; luego, con el mismo aspecto, las que llevas al día y tienen capítulo anunciado. */}
+            {[...toWatch, ...comingSoon.map(({ g }) => ({ g, pending: 0 }))].map(({ g, pending }) => (
               <SeriesCard
                 key={keyOf(g)}
                 g={g}
@@ -299,16 +300,6 @@ export default function Dashboard({ games, wishes, onOpen, onChanged, onError }:
                 onChanged={onChanged}
                 onError={onError}
               />
-            ))}
-          </div>
-        )}
-        {comingSoon.length > 0 && (
-          <div className="dash-soon">
-            <span className="dash-soon-label">Próximos capítulos</span>
-            {comingSoon.map(({ g, step }) => (
-              <button key={keyOf(g)} className="dash-chip" onClick={() => onOpen({ kind: "serie", tab: "biblioteca", id: keyOf(g) })}>
-                {g.title} · <b>{step.kind === "uptodate" ? shortDate(step.date) : ""}</b>
-              </button>
             ))}
           </div>
         )}
@@ -605,13 +596,13 @@ function SeriesCard({
 }) {
   const [busy, setBusy] = useState(false);
   const step = nextStep(g);
-  const next = step.kind === "next" ? `T${step.season} · Cap. ${step.episode}` : null;
+  const next = step.kind === "next" ? `Siguiente: T${step.season} · Cap. ${step.episode}` : step.kind === "uptodate" && step.date ? `Nuevo cap.: ${shortDate(step.date)}` : null;
   const close = useCallback(() => setMenuOpen(false), [setMenuOpen]);
   const actions = useRef<HTMLDivElement>(null);
   return (
     <div className={`card-wrap ${menuOpen ? "menu-open" : ""}`}>
       <div className="dash-actions" ref={actions}>
-        {step.kind === "next" && (
+        {step.kind === "next" && pending > 0 && (
           <button
             className="dash-plus"
             title={`Marcar visto: temporada ${step.season}, capítulo ${step.episode}`}
@@ -639,11 +630,13 @@ function SeriesCard({
       {menuOpen && <RemoveMenu anchor={actions} kind="serie" onHide={onHide} onStatus={onStatus} onClose={close} />}
       <button className="dash-card" onClick={onOpen}>
         <Cover url={g.coverUrl} title={g.title} />
-        <span className="dash-badge new">{pending === 1 ? "1 capítulo" : `${pending} capítulos`}</span>
+        <span className={`dash-badge ${pending ? "new" : "uptodate"}`}>
+          {pending === 0 ? "Al día" : pending === 1 ? "1 capítulo" : `${pending} capítulos`}
+        </span>
         <div className="dash-body">
           <span className="title" title={g.title}>{g.title}</span>
           <span className="meta">{progressLabel(g) ? `Vas por ${progressLabel(g)}` : "Sin empezar"}</span>
-          {next && <span className="dash-next">Siguiente: {next}</span>}
+          {next && <span className={`dash-next ${pending ? "" : "later"}`}>{next}</span>}
         </div>
       </button>
     </div>
