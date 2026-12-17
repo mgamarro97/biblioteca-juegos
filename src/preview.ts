@@ -141,6 +141,8 @@ export async function previewInvoke<T>(cmd: string, args: Args = {}): Promise<T>
         igdbConfigured: false,
         tmdbConfigured: false,
         watchSearchConfigured: false,
+        appVersion: "vista previa",
+        updateTokenSet: false,
         consoles: ["PC", "PS2", "PS3", "GBA", "NDS", "3DS", "Switch"],
       } satisfies Settings);
     case "list_games":
@@ -274,6 +276,10 @@ export async function previewInvoke<T>(cmd: string, args: Args = {}): Promise<T>
         modelInstalled: true,
         models: ["qwen3.5:9b"],
       } satisfies OllamaStatus);
+    case "check_update":
+    case "install_update":
+    case "save_update_token":
+      return onlyInApp("Buscar actualizaciones");
     case "assistant_plan":
     case "assistant_apply":
       return onlyInApp("El asistente con el modelo local");

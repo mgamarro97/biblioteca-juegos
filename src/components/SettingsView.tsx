@@ -1,6 +1,6 @@
 import { useEffect, useState } from "react";
 import { open } from "@tauri-apps/plugin-dialog";
-import { api, enrichAfterImport, errorText, ImportPreview, importText, Kind, KINDS, OllamaStatus, openExternal, Settings, statusLabel } from "../api";
+import { api, enrichAfterImport, errorText, ImportPreview, importText, UpdateInfo, Kind, KINDS, OllamaStatus, openExternal, Settings, statusLabel } from "../api";
 import { isPreview } from "../preview";
 
 interface Props {
@@ -23,6 +23,8 @@ export default function SettingsView({ onChanged, onError }: Props) {
   const [ollamaUrl, setOllamaUrl] = useState("");
   const [ollamaModel, setOllamaModel] = useState("");
   const [searchKey, setSearchKey] = useState("");
+  const [updateToken, setUpdateToken] = useState("");
+  const [update, setUpdate] = useState<UpdateInfo | null>(null);
 
   const load = async () => {
     const s = await api.getSettings();
@@ -62,6 +64,30 @@ export default function SettingsView({ onChanged, onError }: Props) {
       const cleared = !searchKey.trim();
       setSearchKey("");
       return cleared ? "Búsqueda web desactivada." : "Búsqueda web de Ollama conectada.";
+    });
+
+  const updateText = (u: UpdateInfo) =>
+    u.available ? `Hay una versión nueva: ${u.latest} (tienes la ${u.current}).` : `Tienes la última versión (${u.current}).`;
+
+  const checkUpdate = () =>
+    task("update-check", async () => {
+      const u = await api.checkUpdate();
+      setUpdate(u);
+      return updateText(u);
+    });
+
+  const saveToken = () =>
+    task("update-token", async () => {
+      const u = await api.saveUpdateToken(updateToken);
+      setUpdateToken("");
+      setUpdate(u);
+      return `Token guardado. ${updateText(u)}`;
+    });
+
+  const installUpdate = () =>
+    task("update-install", async () => {
+      await api.installUpdate();
+      return "Instalando… la app se cerrará y se abrirá sola con la versión nueva.";
     });
 
   const pullOllama = () =>
@@ -168,6 +194,41 @@ export default function SettingsView({ onChanged, onError }: Props) {
   return (
     <div className="settings">
       {message && <div className="banner ok">{message}</div>}
+
+      <section className="panel">
+        <h2>Actualizaciones</h2>
+        <p className="hint">
+          Versión instalada: <strong>{settings?.appVersion ?? "…"}</strong>. Cada vez que hay cambios se publica una versión
+          nueva en GitHub. Con <strong>Buscar actualización</strong> la app la descarga, la instala encima y se vuelve a abrir;
+          tus datos no se tocan. Como el repositorio es privado, hace falta una vez un{" "}
+          <a
+            href="#"
+            onClick={(e) => (e.preventDefault(), openExternal("https://github.com/settings/personal-access-tokens/new"))}
+          >
+            token de GitHub
+          </a>{" "}
+          de solo lectura (en "Repository access" elige solo biblioteca-juegos y en "Permissions → Contents" pon Read-only).
+          {settings?.updateTokenSet && " El token ya está guardado."}
+        </p>
+        <label>
+          Token de GitHub para actualizaciones
+          <input type="password" value={updateToken} onChange={(e) => setUpdateToken(e.target.value)} autoComplete="off" />
+        </label>
+        <div className="actions">
+          <button onClick={saveToken} disabled={!!busy || !updateToken.trim()}>
+            {busy === "update-token" ? "Comprobando…" : "Guardar token"}
+          </button>
+          <button onClick={checkUpdate} disabled={!!busy}>
+            {busy === "update-check" ? "Buscando…" : "Buscar actualización"}
+          </button>
+          {update?.available && (
+            <button className="primary" onClick={installUpdate} disabled={!!busy}>
+              {busy === "update-install" ? "Descargando…" : `Instalar la ${update.latest} y reiniciar`}
+            </button>
+          )}
+        </div>
+        {update?.available && update.notes && <p className="hint">Novedades: {update.notes}</p>}
+      </section>
 
       <section className="panel">
         <h2>Steam</h2>

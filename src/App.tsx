@@ -70,6 +70,16 @@ export default function App() {
     reload();
   }, [reload]);
 
+  // Al abrir, mira en silencio si hay una versión nueva (sin token o sin red, no dice nada).
+  const [newVersion, setNewVersion] = useState<string | null>(null);
+  useEffect(() => {
+    if (isPreview) return;
+    api
+      .checkUpdate()
+      .then((u) => u.available && setNewVersion(u.latest))
+      .catch(() => undefined);
+  }, []);
+
   const items = games.filter((g) => g.kind === kind);
   const wished = wishes.filter((w) => w.kind === kind);
   const backlog = kind === "juego" ? items.filter(inBacklog) : [];
@@ -113,6 +123,20 @@ export default function App() {
           >
             Restablecer datos
           </button>
+        </div>
+      )}
+      {newVersion && (
+        <div className="banner update">
+          Hay una versión nueva de la app ({newVersion}).{" "}
+          <button
+            onClick={() => {
+              setNewVersion(null);
+              api.installUpdate().catch((e) => setError(errorText(e)));
+            }}
+          >
+            Instalar y reiniciar
+          </button>{" "}
+          <button onClick={() => setNewVersion(null)}>Más tarde</button>
         </div>
       )}
       {error && (

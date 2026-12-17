@@ -169,6 +169,8 @@ export interface Settings {
   igdbConfigured: boolean;
   tmdbConfigured: boolean;
   watchSearchConfigured: boolean;
+  appVersion: string;
+  updateTokenSet: boolean;
   consoles: string[];
 }
 
@@ -245,6 +247,15 @@ export interface AssistantResult {
   summary: string;
   ok: boolean;
   detail: string | null;
+}
+
+export interface UpdateInfo {
+  current: string;
+  latest: string;
+  available: boolean;
+  notes: string | null;
+  publishedAt: string | null;
+  installerUrl: string | null;
 }
 
 export interface SyncResult {
@@ -350,6 +361,9 @@ export const api = {
   assistantPlan: (kind: Kind, message: string) => invoke<AssistantAction[]>("assistant_plan", { kind, message }),
   assistantApply: (kind: Kind, actions: AssistantAction[]) =>
     invoke<AssistantResult[]>("assistant_apply", { kind, actions }),
+  checkUpdate: () => invoke<UpdateInfo>("check_update"),
+  installUpdate: () => invoke<void>("install_update"),
+  saveUpdateToken: (token: string) => invoke<UpdateInfo>("save_update_token", { token }),
   backlogChat: (messages: ChatMessage[]) => invoke<string>("backlog_chat", { messages }),
 };
 

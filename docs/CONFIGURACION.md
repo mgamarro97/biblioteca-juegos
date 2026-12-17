@@ -17,11 +17,27 @@ de tu ordenador: se guardan en la base de datos local de la app.
 
 **Opción A: instalador ya compilado (lo más fácil)**
 
-1. Abre la pestaña [Actions](https://github.com/mgamarro97/biblioteca-juegos/actions) del repositorio.
-2. Entra en la última ejecución en verde de "Compilar para Windows".
-3. Abajo, en "Artifacts", descarga `instalador-windows` (un .zip).
-4. Descomprímelo y ejecuta el `.exe` (o el `.msi`). Windows SmartScreen puede avisar porque el instalador no está
-   firmado: pulsa "Más información" y "Ejecutar de todas formas".
+1. Abre las [versiones (Releases)](https://github.com/mgamarro97/biblioteca-juegos/releases) del repositorio.
+2. En la última, descarga el fichero que acaba en `-setup.exe` y ejecútalo. Windows SmartScreen puede avisar
+   porque el instalador no está firmado: pulsa "Más información" y "Ejecutar de todas formas".
+
+(También está en [Actions](https://github.com/mgamarro97/biblioteca-juegos/actions), en la última ejecución en
+verde, dentro de `instalador-windows`.)
+
+**Actualizar sin reinstalar a mano**
+
+Solo hace falta instalar a mano la primera vez. Después:
+
+1. Crea un token de GitHub de solo lectura en
+   <https://github.com/settings/personal-access-tokens/new>: en "Repository access" elige *Only select
+   repositories* → `biblioteca-juegos`, y en "Permissions → Repository permissions → Contents" pon *Read-only*.
+   Ponle la caducidad que quieras (como mucho un año) y copia el token.
+2. En la app, **Ajustes e importación → Actualizaciones**, pégalo y pulsa **Guardar token**.
+
+Desde entonces, al abrir la app aparece un aviso cuando hay una versión nueva, y en Ajustes está **Buscar
+actualización**. **Instalar y reiniciar** descarga el instalador, lo instala encima y vuelve a abrir la app. Tus
+datos están aparte (en `%APPDATA%`) y no se tocan. Cada cambio subido a `main` o a `fase-1-steam-excel` publica una
+versión nueva (`0.1.N`) automáticamente.
 
 **Opción B: compilar en tu PC**
 
@@ -210,4 +226,5 @@ hacer una copia de seguridad, cierra la app y copia ese fichero. Para empezar de
 | "No encuentro Ollama" en el chat | Abre Ollama (icono de la llama en la bandeja) o reinstálalo; revisa la dirección en Ajustes. |
 | El chat tarda mucho o va muy lento | Prueba un modelo más pequeño, como `qwen3.5:4b`. |
 | El tráiler no se reproduce en el visor | Algunos vídeos no permiten verse insertados: usa "Abrir en YouTube". |
+| "GitHub rechazó el token de actualizaciones" | El token caducó o no tiene acceso: crea otro con Contents en Read-only para biblioteca-juegos. |
 | "Ollama rechazó la clave de búsqueda" | Crea otra clave en <https://ollama.com/settings/keys> y guárdala de nuevo. |

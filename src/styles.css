@@ -218,3 +218,5 @@ button.danger { border-color: #7a3a3a; color: #f0a0a0; align-self: flex-start; }
 .assistant-turn .bubble { max-width: 100%; }
 .assistant-actions { margin: 0; padding: 0; list-style: none; display: flex; flex-direction: column; gap: 4px; }
 .assistant .actions { display: flex; gap: 8px; align-items: center; margin-top: 8px; }
+.banner.update { background: #1f3350; cursor: default; }
+.banner.update button { margin-left: 6px; padding: 2px 10px; }
