@@ -3043,6 +3043,12 @@ async fn check_update(
     update::check(&state.http, &app.package_info().version.to_string()).await
 }
 
+/// Consultas a GitHub que quedan esta hora (las usa el buscador de actualizaciones).
+#[tauri::command]
+async fn github_rate_limit(state: State<'_, AppState>) -> AppResult<update::RateLimit> {
+    update::rate_limit(&state.http).await
+}
+
 /// Juegos de Steam y Epic instalados en este equipo (lee los ficheros de cada launcher).
 #[tauri::command]
 async fn installed_games() -> Vec<installed::Installed> {
@@ -3245,6 +3251,7 @@ pub fn run() {
             assistant_plan,
             assistant_apply,
             check_update,
+            github_rate_limit,
             install_update,
             installed_games,
             launch_game,

@@ -33,6 +33,11 @@ nueva, y en **Ajustes (⚙) → Actualizaciones** está **Buscar actualización*
 descarga el instalador, lo instala encima y vuelve a abrir la app. Tus datos están aparte (en `%APPDATA%`) y no se
 tocan. Cada cambio subido a `main` o a `fase-1-steam-excel` publica una versión nueva (`0.1.N`) automáticamente.
 
+GitHub deja **60 consultas por hora** a cada conexión a internet sin clave. Buscar una actualización gasta una e
+instalarla, dos. En **Ajustes → Actualizaciones** verás cuántas llevas, cuántas quedan y a qué hora se renuevan; si
+llegas al límite, el mensaje de error te dice en cuántos minutos puedes volver a intentarlo. Otros programas de tu
+casa que consulten GitHub también gastan de las mismas 60.
+
 **Opción B: compilar en tu PC**
 
 Requisitos:
