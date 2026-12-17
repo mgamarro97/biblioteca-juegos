@@ -1,4 +1,4 @@
-import { FormEvent, memo, useMemo, useState } from "react";
+import { FormEvent, memo, useCallback, useMemo, useState } from "react";
 import {
   api,
   lastPlayedKey,
@@ -180,6 +180,22 @@ export default function Library({
   }, [games, query, platform, consoleF, service, status, tag, sort, avail]);
 
   const { visible, sentinel } = useIncremental(shown);
+
+  // +1 capítulo desde la tarjeta. Si la serie estaba pendiente, pasa a "en curso".
+  const nextEpisode = useCallback(
+    async (g: Game) => {
+      const k = { platform: g.platform, externalId: g.externalId };
+      try {
+        await api.setProgress(k, g.season ?? 1, (g.episode ?? 0) + 1);
+        if (!g.status || g.status === "sin_empezar")
+          await api.setStatus(k, "jugando");
+        await onChanged();
+      } catch (e) {
+        onError(errorText(e));
+      }
+    },
+    [onChanged, onError],
+  );
   const totalMinutes = shown.reduce((s, g) => s + effectiveMinutes(g), 0);
   const current =
     games.find((g) => `${g.platform}:${g.externalId}` === selected) ?? null;
@@ -333,6 +349,7 @@ export default function Library({
                 kind={kind}
                 selected={key === selected}
                 onSelect={setSelected}
+                onNextEpisode={kind === "serie" ? nextEpisode : undefined}
               />
             );
           })}
@@ -360,6 +377,8 @@ interface CardProps {
   kind: Kind;
   selected: boolean;
   onSelect: (id: string) => void;
+  /** Solo series: suma un capítulo. */
+  onNextEpisode?: (g: Game) => Promise<void>;
 }
 
 /** Tarjeta de la cuadrícula. Memorizada: elegir otra tarjeta solo repinta las dos que cambian. */
@@ -369,49 +388,68 @@ const GameCard = memo(function GameCard({
   kind,
   selected,
   onSelect,
+  onNextEpisode,
 }: CardProps) {
   const isGame = kind === "juego";
+  const [adding, setAdding] = useState(false);
   return (
-    <button
-      className={`card ${selected ? "selected" : ""}`}
-      onClick={() => onSelect(id)}
-    >
-      <Cover url={g.coverUrl} title={g.title} />
-      <div className="card-body">
-        <span className="title" title={g.title}>
-          {g.title}
-        </span>
-        <span className="meta">
-          {sourceLabel(g) && (
-            <span
-              className={`platform p-${g.kind === "serie" ? "progress" : g.platform}`}
-            >
-              {sourceLabel(g)}
+    <div className="card-wrap">
+      {onNextEpisode && (
+        <button
+          className="plus-one"
+          title={`Marcar visto el capítulo ${(g.episode ?? 0) + 1}${g.season ? ` de la temporada ${g.season}` : ""}`}
+          aria-label="Sumar un capítulo"
+          disabled={adding}
+          onClick={async () => {
+            setAdding(true);
+            await onNextEpisode(g);
+            setAdding(false);
+          }}
+        >
+          +1
+        </button>
+      )}
+      <button
+        className={`card ${selected ? "selected" : ""}`}
+        onClick={() => onSelect(id)}
+      >
+        <Cover url={g.coverUrl} title={g.title} />
+        <div className="card-body">
+          <span className="title" title={g.title}>
+            {g.title}
+          </span>
+          <span className="meta">
+            {sourceLabel(g) && (
+              <span
+                className={`platform p-${g.kind === "serie" ? "progress" : g.platform}`}
+              >
+                {sourceLabel(g)}
+              </span>
+            )}
+            {isGame && <span>{formatHours(effectiveMinutes(g))}</span>}
+          </span>
+          {g.status && (
+            <span className={`status s-${g.status}`}>
+              {statusLabel(kind, g.status)}
+              {g.completedYear ? ` · ${g.completedYear}` : ""}
             </span>
           )}
-          {isGame && <span>{formatHours(effectiveMinutes(g))}</span>}
-        </span>
-        {g.status && (
-          <span className={`status s-${g.status}`}>
-            {statusLabel(kind, g.status)}
-            {g.completedYear ? ` · ${g.completedYear}` : ""}
-          </span>
-        )}
-        <ReleaseLabel
-          date={g.releaseDate}
-          kind={kind}
-          earlyAccess={g.earlyAccess}
-          compact
-        />
-        {showsWatchOnCard(g) && (
-          <span
-            className={`watch ${g.watch ? "" : "unknown"}`}
-            title={watchSummary(g.watch) ?? undefined}
-          >
-            {g.watch ? watchSummary(g.watch) : "Dónde verlo: sin datos"}
-          </span>
-        )}
-      </div>
-    </button>
+          <ReleaseLabel
+            date={g.releaseDate}
+            kind={kind}
+            earlyAccess={g.earlyAccess}
+            compact
+          />
+          {showsWatchOnCard(g) && (
+            <span
+              className={`watch ${g.watch ? "" : "unknown"}`}
+              title={watchSummary(g.watch) ?? undefined}
+            >
+              {g.watch ? watchSummary(g.watch) : "Dónde verlo: sin datos"}
+            </span>
+          )}
+        </div>
+      </button>
+    </div>
   );
 });
