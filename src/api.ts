@@ -163,6 +163,8 @@ export interface Settings {
   igdbConfigured: boolean;
   tmdbConfigured: boolean;
   watchSearchConfigured: boolean;
+  excelSource: string | null;
+  excelLastSync: number | null;
   consoles: string[];
 }
 
@@ -211,6 +213,13 @@ export interface ImportSummary {
   keptPlatformHours: number;
   series: number;
   movies: number;
+}
+
+export interface ExcelSync {
+  configured: boolean;
+  imported: boolean;
+  summary: ImportSummary | null;
+  linked: number;
 }
 
 export interface SyncResult {
@@ -307,8 +316,32 @@ export const api = {
   saveOllamaSettings: (url: string, model: string) => invoke<OllamaStatus>("save_ollama_settings", { url, model }),
   pullOllamaModel: () => invoke<OllamaStatus>("pull_ollama_model"),
   saveOllamaSearchKey: (key: string) => invoke<void>("save_ollama_search_key", { key }),
+  setExcelSource: (source: string) => invoke<void>("set_excel_source", { source }),
+  syncExcelSource: (force: boolean) => invoke<ExcelSync>("sync_excel_source", { force }),
   backlogChat: (messages: ChatMessage[]) => invoke<string>("backlog_chat", { messages }),
 };
+
+export function importText(r: ImportSummary): string {
+  let msg = `${r.matched} juegos enlazados con tus tiendas, ${r.manual} juegos del Excel, ${r.series} series y ${r.movies} películas.`;
+  if (r.keptPlatformHours) msg += ` En ${r.keptPlatformHours} se mantienen las horas de la tienda.`;
+  return msg;
+}
+
+/** Tras importar: fichas, pósters y dónde ver las series y películas nuevas. */
+export async function enrichAfterImport(s: Settings | null): Promise<string> {
+  if (s?.tmdbConfigured) {
+    const a = await api.fetchMissingMetadata("serie");
+    const b = await api.fetchMissingMetadata("pelicula");
+    return ` Fichas y dónde verlas: ${a.found + b.found} encontradas, ${a.notFound + b.notFound} sin coincidencia.`;
+  }
+  if (s?.watchSearchConfigured) {
+    // Sin TMDB, el modelo local busca dónde ver lo pendiente o en curso.
+    const a = await api.syncWatch("serie");
+    const b = await api.syncWatch("pelicula");
+    return ` Dónde verlas, buscado con el modelo local: ${a.updated + b.updated} títulos.`;
+  }
+  return "";
+}
 
 export function errorText(e: unknown): string {
   return typeof e === "string" ? e : e instanceof Error ? e.message : JSON.stringify(e);

@@ -118,6 +118,23 @@ Da igual el orden: si importas el Excel antes de conectar Steam, al sincronizar 
 de Steam mandan sobre las del Excel cuando la tienda tiene horas. Volver a importar sobrescribe estado, año y notas
 con lo que diga el Excel; las etiquetas no se tocan.
 
+### Sincronizar el Excel desde Google Drive al abrir la app
+
+En **Ajustes → Importar desde Excel → Sincronizar al abrir** puedes vincular tu Excel. Cada vez que abras la app,
+lo lee y, si ha cambiado desde la última vez, lo vuelve a importar y busca fichas y dónde ver lo nuevo.
+
+- **Con Google Drive para escritorio (recomendado, privado):** instala
+  [Google Drive para escritorio](https://www.google.com/drive/download/), pulsa **Elegir fichero local** y elige el
+  Excel dentro de tu unidad (por ejemplo `G:\Mi unidad\CSIS.xlsx`). Google Drive lo mantiene al día y la app lo lee
+  como un fichero normal.
+- **Con un enlace:** en drive.google.com, botón derecho sobre el fichero → **Compartir** → Acceso general:
+  "Cualquier persona con el enlace" (Lector) → **Copiar enlace**, y pégalo en la app. Sirve para un .xlsx subido a
+  Drive y para una hoja de cálculo de Google (se descarga como .xlsx, con sus colores). Ojo: quien tenga el enlace
+  puede ver el fichero.
+
+Pulsa **Vincular e importar**. **Sincronizar ahora** fuerza una importación y **Desvincular** la quita. Lo que diga
+el Excel manda: si cambias el estado de un juego en la app y luego cambias el Excel, al abrir gana el Excel.
+
 ## 5. Buscar fichas y portadas
 
 Arriba a la izquierda eliges la categoría: **Juegos**, **Series** o **Películas**. Cada una tiene su biblioteca y sus
@@ -179,4 +196,5 @@ hacer una copia de seguridad, cierra la app y copia ese fichero. Para empezar de
 | Un juego no tiene portada | Ábrelo y usa "Buscar ficha y portada" con otro nombre. |
 | "No encuentro Ollama" en el chat | Abre Ollama (icono de la llama en la bandeja) o reinstálalo; revisa la dirección en Ajustes. |
 | El chat tarda mucho o va muy lento | Prueba un modelo más pequeño, como `qwen3.5:4b`. |
+| "Lo descargado no es un Excel" | El enlace de Drive no es público: compártelo como "Cualquier persona con el enlace" o usa Google Drive para escritorio. |
 | "Ollama rechazó la clave de búsqueda" | Crea otra clave en <https://ollama.com/settings/keys> y guárdala de nuevo. |

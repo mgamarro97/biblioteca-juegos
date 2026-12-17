@@ -115,6 +115,7 @@ main { flex: 1; overflow: hidden; }
 .settings { padding: 20px; overflow-y: auto; height: 100%; max-width: 1100px; }
 .panel { background: var(--panel); border: 1px solid var(--line); border-radius: 8px; padding: 16px; margin-bottom: 16px; display: flex; flex-direction: column; gap: 10px; }
 .panel h2 { margin: 0; font-size: 16px; }
+.panel h3 { margin: 8px 0 0; font-size: 14px; }
 .hint { color: var(--muted); margin: 0; font-size: 13px; }
 .actions { display: flex; gap: 8px; }
 .preview table { width: 100%; border-collapse: collapse; font-size: 13px; }
@@ -192,3 +193,4 @@ button.danger { border-color: #7a3a3a; color: #f0a0a0; align-self: flex-start; }
 .chat-input textarea { flex: 1; resize: none; }
 .chat-open { position: absolute; right: 20px; bottom: 20px; border-radius: 20px; padding: 8px 16px; background: var(--accent); color: #0b1220; border-color: var(--accent); font-weight: 600; box-shadow: 0 4px 14px rgba(0,0,0,.4); }
 .ok-text { color: var(--ok); margin: 0; font-size: 13px; }
+.banner.sync { background: #1f3a26; }

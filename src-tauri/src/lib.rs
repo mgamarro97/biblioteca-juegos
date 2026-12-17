@@ -1,6 +1,7 @@
 mod covers;
 mod db;
 mod error;
+mod excel_source;
 mod igdb;
 mod import_excel;
 mod kinds;
@@ -37,6 +38,9 @@ const KEY_COUNTRY: &str = "watch.country";
 const KEY_OLLAMA_URL: &str = "ollama.url";
 const KEY_OLLAMA_MODEL: &str = "ollama.model";
 const KEY_OLLAMA_SEARCH: &str = "ollama.search_key";
+const KEY_EXCEL_SOURCE: &str = "excel.source";
+const KEY_EXCEL_HASH: &str = "excel.hash";
+const KEY_EXCEL_SYNC: &str = "excel.last_sync";
 
 #[derive(Serialize)]
 #[serde(rename_all = "camelCase")]
@@ -48,6 +52,9 @@ struct Settings {
     tmdb_configured: bool,
     /// Clave de búsqueda web de Ollama: el modelo local puede buscar dónde ver.
     watch_search_configured: bool,
+    /// Ruta o enlace del Excel que se sincroniza al abrir la app.
+    excel_source: Option<String>,
+    excel_last_sync: Option<i64>,
     consoles: Vec<&'static str>,
 }
 
@@ -60,6 +67,8 @@ fn get_settings(state: State<'_, AppState>) -> AppResult<Settings> {
         igdb_configured: igdb_credentials(&state.db)?.is_some(),
         tmdb_configured: state.db.get_setting(KEY_TMDB)?.is_some(),
         watch_search_configured: state.db.get_setting(KEY_OLLAMA_SEARCH)?.is_some(),
+        excel_source: state.db.get_setting(KEY_EXCEL_SOURCE)?,
+        excel_last_sync: state.db.get_setting(KEY_EXCEL_SYNC)?.and_then(|v| v.parse().ok()),
         consoles: igdb::CONSOLES.iter().map(|c| c.0).collect(),
     })
 }
@@ -525,6 +534,55 @@ async fn save_tmdb_settings(state: State<'_, AppState>, key: String) -> AppResul
     state.db.set_setting(KEY_TMDB, &key)
 }
 
+/// Guarda la fuente fija del Excel (ruta local o enlace de Google Drive) tras comprobar que se lee.
+/// Vacía, la quita.
+#[tauri::command]
+async fn set_excel_source(state: State<'_, AppState>, source: String) -> AppResult<()> {
+    if source.trim().is_empty() {
+        state.db.delete_setting(KEY_EXCEL_SOURCE)?;
+        return state.db.delete_setting(KEY_EXCEL_HASH);
+    }
+    let parsed = excel_source::parse(&source)?;
+    let bytes = excel_source::fetch(&state.http, &parsed).await?;
+    excel_source::read_sheets(&bytes)?;
+    state.db.set_setting(KEY_EXCEL_SOURCE, source.trim().trim_matches('"'))?;
+    // Fuente nueva: la próxima sincronización la importa sí o sí.
+    state.db.delete_setting(KEY_EXCEL_HASH)
+}
+
+#[derive(Serialize)]
+#[serde(rename_all = "camelCase")]
+struct ExcelSync {
+    /// false si no hay fuente configurada.
+    configured: bool,
+    /// true si el fichero había cambiado y se ha importado.
+    imported: bool,
+    summary: Option<import_excel::ImportSummary>,
+    linked: usize,
+}
+
+/// Vuelve a importar el Excel de la fuente fija si ha cambiado (o siempre, con force).
+#[tauri::command]
+async fn sync_excel_source(state: State<'_, AppState>, force: bool) -> AppResult<ExcelSync> {
+    let mut result = ExcelSync { configured: false, imported: false, summary: None, linked: 0 };
+    let Some(source) = state.db.get_setting(KEY_EXCEL_SOURCE)? else { return Ok(result) };
+    result.configured = true;
+    let bytes = excel_source::fetch(&state.http, &excel_source::parse(&source)?).await?;
+    let hash = excel_source::fingerprint(&bytes);
+    if !force && state.db.get_setting(KEY_EXCEL_HASH)?.as_deref() == Some(hash.as_str()) {
+        state.db.set_setting(KEY_EXCEL_SYNC, &db::now().to_string())?;
+        return Ok(result);
+    }
+    let sheets = excel_source::read_sheets(&bytes)?;
+    let preview = import_excel::build_preview(&sheets, &state.db.list_games()?);
+    result.summary = Some(import_excel::apply(&state.db, &preview)?);
+    result.linked = import_excel::reconcile(&state.db)?;
+    result.imported = true;
+    state.db.set_setting(KEY_EXCEL_HASH, &hash)?;
+    state.db.set_setting(KEY_EXCEL_SYNC, &db::now().to_string())?;
+    Ok(result)
+}
+
 /// Enlaza a mano los juegos del Excel con los de las tiendas ya sincronizadas.
 #[tauri::command]
 fn link_excel_games(state: State<'_, AppState>) -> AppResult<usize> {
@@ -658,6 +716,8 @@ pub fn run() {
             pull_ollama_model,
             backlog_chat,
             save_ollama_search_key,
+            set_excel_source,
+            sync_excel_source,
         ])
         .run(tauri::generate_context!())
         .expect("error al arrancar la aplicación");
