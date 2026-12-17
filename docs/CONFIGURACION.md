@@ -26,18 +26,10 @@ verde, dentro de `instalador-windows`.)
 
 **Actualizar sin reinstalar a mano**
 
-Solo hace falta instalar a mano la primera vez. Después:
-
-1. Crea un token de GitHub de solo lectura en
-   <https://github.com/settings/personal-access-tokens/new>: en "Repository access" elige *Only select
-   repositories* → `biblioteca-juegos`, y en "Permissions → Repository permissions → Contents" pon *Read-only*.
-   Ponle la caducidad que quieras (como mucho un año) y copia el token.
-2. En la app, **Ajustes e importación → Actualizaciones**, pégalo y pulsa **Guardar token**.
-
-Desde entonces, al abrir la app aparece un aviso cuando hay una versión nueva, y en Ajustes está **Buscar
-actualización**. **Instalar y reiniciar** descarga el instalador, lo instala encima y vuelve a abrir la app. Tus
-datos están aparte (en `%APPDATA%`) y no se tocan. Cada cambio subido a `main` o a `fase-1-steam-excel` publica una
-versión nueva (`0.1.N`) automáticamente.
+Solo hace falta instalar a mano la primera vez. Después, al abrir la app aparece un aviso cuando hay una versión
+nueva, y en **Ajustes e importación → Actualizaciones** está **Buscar actualización**. **Instalar y reiniciar**
+descarga el instalador, lo instala encima y vuelve a abrir la app. Tus datos están aparte (en `%APPDATA%`) y no se
+tocan. Cada cambio subido a `main` o a `fase-1-steam-excel` publica una versión nueva (`0.1.N`) automáticamente.
 
 **Opción B: compilar en tu PC**
 
@@ -226,5 +218,4 @@ hacer una copia de seguridad, cierra la app y copia ese fichero. Para empezar de
 | "No encuentro Ollama" en el chat | Abre Ollama (icono de la llama en la bandeja) o reinstálalo; revisa la dirección en Ajustes. |
 | El chat tarda mucho o va muy lento | Prueba un modelo más pequeño, como `qwen3.5:4b`. |
 | El tráiler no se reproduce en el visor | Algunos vídeos no permiten verse insertados: usa "Abrir en YouTube". |
-| "GitHub rechazó el token de actualizaciones" | El token caducó o no tiene acceso: crea otro con Contents en Read-only para biblioteca-juegos. |
 | "Ollama rechazó la clave de búsqueda" | Crea otra clave en <https://ollama.com/settings/keys> y guárdala de nuevo. |

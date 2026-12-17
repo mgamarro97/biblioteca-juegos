@@ -142,7 +142,6 @@ export async function previewInvoke<T>(cmd: string, args: Args = {}): Promise<T>
         tmdbConfigured: false,
         watchSearchConfigured: false,
         appVersion: "vista previa",
-        updateTokenSet: false,
         consoles: ["PC", "PS2", "PS3", "GBA", "NDS", "3DS", "Switch"],
       } satisfies Settings);
     case "list_games":
@@ -278,7 +277,6 @@ export async function previewInvoke<T>(cmd: string, args: Args = {}): Promise<T>
       } satisfies OllamaStatus);
     case "check_update":
     case "install_update":
-    case "save_update_token":
       return onlyInApp("Buscar actualizaciones");
     case "assistant_plan":
     case "assistant_apply":

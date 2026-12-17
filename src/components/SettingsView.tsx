@@ -23,7 +23,6 @@ export default function SettingsView({ onChanged, onError }: Props) {
   const [ollamaUrl, setOllamaUrl] = useState("");
   const [ollamaModel, setOllamaModel] = useState("");
   const [searchKey, setSearchKey] = useState("");
-  const [updateToken, setUpdateToken] = useState("");
   const [update, setUpdate] = useState<UpdateInfo | null>(null);
 
   const load = async () => {
@@ -74,14 +73,6 @@ export default function SettingsView({ onChanged, onError }: Props) {
       const u = await api.checkUpdate();
       setUpdate(u);
       return updateText(u);
-    });
-
-  const saveToken = () =>
-    task("update-token", async () => {
-      const u = await api.saveUpdateToken(updateToken);
-      setUpdateToken("");
-      setUpdate(u);
-      return `Token guardado. ${updateText(u)}`;
     });
 
   const installUpdate = () =>
@@ -200,24 +191,9 @@ export default function SettingsView({ onChanged, onError }: Props) {
         <p className="hint">
           Versión instalada: <strong>{settings?.appVersion ?? "…"}</strong>. Cada vez que hay cambios se publica una versión
           nueva en GitHub. Con <strong>Buscar actualización</strong> la app la descarga, la instala encima y se vuelve a abrir;
-          tus datos no se tocan. Como el repositorio es privado, hace falta una vez un{" "}
-          <a
-            href="#"
-            onClick={(e) => (e.preventDefault(), openExternal("https://github.com/settings/personal-access-tokens/new"))}
-          >
-            token de GitHub
-          </a>{" "}
-          de solo lectura (en "Repository access" elige solo biblioteca-juegos y en "Permissions → Contents" pon Read-only).
-          {settings?.updateTokenSet && " El token ya está guardado."}
+          tus datos no se tocan. Al abrir la app también avisa si hay una nueva.
         </p>
-        <label>
-          Token de GitHub para actualizaciones
-          <input type="password" value={updateToken} onChange={(e) => setUpdateToken(e.target.value)} autoComplete="off" />
-        </label>
         <div className="actions">
-          <button onClick={saveToken} disabled={!!busy || !updateToken.trim()}>
-            {busy === "update-token" ? "Comprobando…" : "Guardar token"}
-          </button>
           <button onClick={checkUpdate} disabled={!!busy}>
             {busy === "update-check" ? "Buscando…" : "Buscar actualización"}
           </button>

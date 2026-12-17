@@ -3,7 +3,7 @@
 //! Cada vez que se suben cambios, GitHub Actions compila el instalador y publica una versión
 //! "v0.1.N". La app compara su versión con la última, descarga el instalador y lo lanza en modo
 //! actualización (/P /UPDATE /R): se instala encima, conserva los datos y vuelve a abrir la app.
-//! El repositorio es privado, así que hace falta un token de GitHub de solo lectura.
+//! El repositorio es público: no hace falta ninguna clave.
 
 use std::time::Duration;
 
@@ -51,36 +51,26 @@ pub fn parse_version(v: &str) -> (u64, u64, u64) {
     (parts.next().unwrap_or(0), parts.next().unwrap_or(0), parts.next().unwrap_or(0))
 }
 
-fn request(http: &reqwest::Client, url: &str, token: Option<&str>, accept: &str) -> reqwest::RequestBuilder {
-    let mut r = http
-        .get(url)
-        .header("Accept", accept)
-        .header("X-GitHub-Api-Version", "2022-11-28");
-    if let Some(t) = token.filter(|t| !t.trim().is_empty()) {
-        r = r.bearer_auth(t.trim());
-    }
-    r
+fn request(http: &reqwest::Client, url: &str, accept: &str) -> reqwest::RequestBuilder {
+    http.get(url).header("Accept", accept).header("X-GitHub-Api-Version", "2022-11-28")
 }
 
-fn status_error(status: reqwest::StatusCode, has_token: bool) -> AppError {
+fn status_error(status: reqwest::StatusCode) -> AppError {
     AppError::Invalid(match status.as_u16() {
-        401 => "GitHub rechazó el token de actualizaciones. Crea otro y guárdalo en Ajustes.".into(),
-        403 | 404 if !has_token => {
-            "No puedo ver las versiones: el repositorio es privado. Pega un token de GitHub de solo lectura en Ajustes → Actualizaciones.".into()
-        }
-        404 => "No hay ninguna versión publicada todavía, o el token no tiene acceso al repositorio.".into(),
+        404 => "No encuentro ninguna versión publicada en GitHub.".into(),
+        403 | 429 => "GitHub limita las consultas: prueba de nuevo en un rato.".into(),
         _ => format!("GitHub respondió {status} al buscar actualizaciones."),
     })
 }
 
-pub async fn check(http: &reqwest::Client, current: &str, token: Option<&str>) -> AppResult<UpdateInfo> {
+pub async fn check(http: &reqwest::Client, current: &str) -> AppResult<UpdateInfo> {
     let url = format!("https://api.github.com/repos/{REPO}/releases/latest");
-    let resp = request(http, &url, token, "application/vnd.github+json")
+    let resp = request(http, &url, "application/vnd.github+json")
         .timeout(Duration::from_secs(20))
         .send()
         .await?;
     if !resp.status().is_success() {
-        return Err(status_error(resp.status(), token.is_some()));
+        return Err(status_error(resp.status()));
     }
     let r: Release = resp.json().await?;
     Ok(info_from(current, r))
@@ -104,13 +94,13 @@ fn info_from(current: &str, r: Release) -> UpdateInfo {
 }
 
 /// Descarga el instalador a la carpeta temporal y devuelve su ruta.
-pub async fn download(http: &reqwest::Client, url: &str, token: Option<&str>, version: &str) -> AppResult<std::path::PathBuf> {
-    let resp = request(http, url, token, "application/octet-stream")
+pub async fn download(http: &reqwest::Client, url: &str, version: &str) -> AppResult<std::path::PathBuf> {
+    let resp = request(http, url, "application/octet-stream")
         .timeout(Duration::from_secs(600))
         .send()
         .await?;
     if !resp.status().is_success() {
-        return Err(status_error(resp.status(), token.is_some()));
+        return Err(status_error(resp.status()));
     }
     let bytes = resp.bytes().await?;
     // Un .exe empieza por "MZ": si no, GitHub ha devuelto otra cosa.

@@ -39,7 +39,6 @@ const KEY_COUNTRY: &str = "watch.country";
 const KEY_OLLAMA_URL: &str = "ollama.url";
 const KEY_OLLAMA_MODEL: &str = "ollama.model";
 const KEY_OLLAMA_SEARCH: &str = "ollama.search_key";
-const KEY_UPDATE_TOKEN: &str = "update.token";
 
 #[derive(Serialize)]
 #[serde(rename_all = "camelCase")]
@@ -53,8 +52,6 @@ struct Settings {
     watch_search_configured: bool,
     /// Versión instalada de la app.
     app_version: String,
-    /// Hay token de GitHub para buscar actualizaciones en el repositorio privado.
-    update_token_set: bool,
     consoles: Vec<&'static str>,
 }
 
@@ -68,7 +65,6 @@ fn get_settings(app: tauri::AppHandle, state: State<'_, AppState>) -> AppResult<
         tmdb_configured: state.db.get_setting(KEY_TMDB)?.is_some(),
         watch_search_configured: state.db.get_setting(KEY_OLLAMA_SEARCH)?.is_some(),
         app_version: app.package_info().version.to_string(),
-        update_token_set: state.db.get_setting(KEY_UPDATE_TOKEN)?.is_some(),
         consoles: igdb::CONSOLES.iter().map(|c| c.0).collect(),
     })
 }
@@ -968,36 +964,21 @@ async fn assistant_apply(
 /// Busca una versión nueva de la app en GitHub.
 #[tauri::command]
 async fn check_update(app: tauri::AppHandle, state: State<'_, AppState>) -> AppResult<update::UpdateInfo> {
-    let token = state.db.get_setting(KEY_UPDATE_TOKEN)?;
-    update::check(&state.http, &app.package_info().version.to_string(), token.as_deref()).await
+    update::check(&state.http, &app.package_info().version.to_string()).await
 }
 
 /// Descarga la última versión, lanza su instalador y cierra la app (el instalador la vuelve a abrir).
 #[tauri::command]
 async fn install_update(app: tauri::AppHandle, state: State<'_, AppState>) -> AppResult<()> {
-    let token = state.db.get_setting(KEY_UPDATE_TOKEN)?;
-    let info = update::check(&state.http, &app.package_info().version.to_string(), token.as_deref()).await?;
+    let info = update::check(&state.http, &app.package_info().version.to_string()).await?;
     let url = match (info.available, info.installer_url) {
         (true, Some(url)) => url,
         _ => return Err(AppError::Invalid("Ya tienes la última versión.".into())),
     };
-    let path = update::download(&state.http, &url, token.as_deref(), &info.latest).await?;
+    let path = update::download(&state.http, &url, &info.latest).await?;
     update::launch_installer(&path)?;
     app.exit(0);
     Ok(())
-}
-
-/// Guarda el token de GitHub (solo lectura) para las actualizaciones, tras probarlo. Vacío lo borra.
-#[tauri::command]
-async fn save_update_token(app: tauri::AppHandle, state: State<'_, AppState>, token: String) -> AppResult<update::UpdateInfo> {
-    let token = token.trim();
-    if token.is_empty() {
-        state.db.delete_setting(KEY_UPDATE_TOKEN)?;
-        return update::check(&state.http, &app.package_info().version.to_string(), None).await;
-    }
-    let info = update::check(&state.http, &app.package_info().version.to_string(), Some(token)).await?;
-    state.db.set_setting(KEY_UPDATE_TOKEN, token)?;
-    Ok(info)
 }
 
 /// Una vuelta del chat del backlog: recibe la conversación y devuelve la respuesta.
@@ -1069,7 +1050,6 @@ pub fn run() {
             assistant_apply,
             check_update,
             install_update,
-            save_update_token,
         ])
         .run(tauri::generate_context!())
         .expect("error al arrancar la aplicación");

@@ -170,7 +170,6 @@ export interface Settings {
   tmdbConfigured: boolean;
   watchSearchConfigured: boolean;
   appVersion: string;
-  updateTokenSet: boolean;
   consoles: string[];
 }
 
@@ -363,7 +362,6 @@ export const api = {
     invoke<AssistantResult[]>("assistant_apply", { kind, actions }),
   checkUpdate: () => invoke<UpdateInfo>("check_update"),
   installUpdate: () => invoke<void>("install_update"),
-  saveUpdateToken: (token: string) => invoke<UpdateInfo>("save_update_token", { token }),
   backlogChat: (messages: ChatMessage[]) => invoke<string>("backlog_chat", { messages }),
 };
 
