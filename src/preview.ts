@@ -434,9 +434,29 @@ export async function previewInvoke<T>(cmd: string, args: Args = {}): Promise<T>
     case "check_update":
     case "install_update":
       return onlyInApp("Buscar actualizaciones");
-    case "assistant_plan":
-    case "assistant_apply":
-      return onlyInApp("El asistente con el modelo local");
+    case "assistant_plan": {
+      // Sin modelo: cada título de la biblioteca que salga en el mensaje se vuelve a buscar.
+      await new Promise((ok) => setTimeout(ok, 1200));
+      const msg = String(args.message).toLowerCase();
+      const hits = s.games.filter((g) => g.kind === args.kind && msg.includes(g.title.toLowerCase()));
+      const fields = { status: null, completedYear: null, hours: null, console: null, season: null, episode: null, tagsAdd: [], tagsRemove: [], notes: null, refetch: true };
+      return r(
+        hits.map((g) => ({
+          action: "update",
+          title: g.title,
+          fields,
+          target: { platform: g.platform, externalId: g.externalId, title: g.title },
+          into: null,
+          summary: `Actualizar «${g.title}»: volver a buscar ficha y portada`,
+          error: null,
+        })),
+      );
+    }
+    case "assistant_apply": {
+      await new Promise((ok) => setTimeout(ok, 4000));
+      const actions = args.actions as { summary: string }[];
+      return r(actions.map((a) => ({ summary: a.summary, ok: true, detail: "(vista previa: en la app busca la ficha en TMDB o IGDB)" })));
+    }
     case "refresh_item":
       return onlyInApp("Actualizar un título");
     case "find_trailer":

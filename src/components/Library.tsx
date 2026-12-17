@@ -373,7 +373,7 @@ export default function Library({
             )}
             {!backlog && addForm}
           </div>
-          <LibraryAssistant kind={kind} onChanged={onChanged} />
+          <LibraryAssistant kind={kind} onChanged={onChanged} raised={backlog} />
         </div>
         {backlog && (
           <p className="hint">
