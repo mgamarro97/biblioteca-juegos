@@ -1,0 +1,52 @@
+name: Compilar para Windows
+
+on:
+  push:
+    branches: ["**"]
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+jobs:
+  build:
+    runs-on: windows-latest
+    env:
+      # Número de versión creciente: la app lo compara para saber si hay actualización.
+      APP_VERSION: 0.1.${{ github.run_number }}
+      # Solo estas ramas publican una versión que la app instalada puede descargar.
+      PUBLISH: ${{ github.ref == 'refs/heads/main' || github.ref == 'refs/heads/fase-1-steam-excel' }}
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+      - uses: dtolnay/rust-toolchain@stable
+      - uses: Swatinem/rust-cache@v2
+        with:
+          workspaces: src-tauri
+      - run: npm ci
+      - name: Pruebas
+        run: cargo test --manifest-path src-tauri/Cargo.toml
+      - name: Poner el número de versión
+        shell: bash
+        run: |
+          node -e "const fs=require('fs');const f='src-tauri/tauri.conf.json';const c=JSON.parse(fs.readFileSync(f,'utf8'));c.version=process.env.APP_VERSION;fs.writeFileSync(f,JSON.stringify(c,null,2)+'\n')"
+      - name: Compilar instalador
+        run: npm run tauri build
+      - uses: actions/upload-artifact@v4
+        with:
+          name: instalador-windows
+          path: |
+            src-tauri/target/release/bundle/nsis/*.exe
+            src-tauri/target/release/bundle/msi/*.msi
+      - name: Publicar versión para el botón de actualizar
+        if: env.PUBLISH == 'true'
+        shell: bash
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          git log -1 --pretty=%B | grep -v -E '^(Co-Authored-By|Claude-Session):' > notas.txt
+          gh release create "v$APP_VERSION" src-tauri/target/release/bundle/nsis/*-setup.exe \
+            --title "Versión $APP_VERSION" --notes-file notas.txt --target "$GITHUB_SHA"

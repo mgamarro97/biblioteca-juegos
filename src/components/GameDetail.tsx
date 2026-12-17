@@ -1,0 +1,388 @@
+import { useState } from "react";
+import {
+  api,
+  DEFAULT_CONSOLES,
+  errorText,
+  formatHours,
+  Game,
+  GameMeta,
+  isOwn,
+  Kind,
+  sourceLabel,
+  Status,
+  statusesFor,
+  statusLabel,
+  openExternal,
+  refreshText,
+  Tag,
+} from "../api";
+import Cover from "./Cover";
+import { ReleaseLabel, TrailerBox } from "./Trailer";
+
+interface Props {
+  kind: Kind;
+  game: Game;
+  allTags: Tag[];
+  onClose: () => void;
+  onChanged: () => Promise<void>;
+  onError: (e: string) => void;
+}
+
+export default function GameDetail({ kind, game, allTags, onClose, onChanged, onError }: Props) {
+  const isGame = kind === "juego";
+  const k = { platform: game.platform, externalId: game.externalId };
+  const [year, setYear] = useState(game.completedYear?.toString() ?? "");
+  const [hours, setHours] = useState(
+    game.playtimeOverrideMinutes != null ? String(Math.round((game.playtimeOverrideMinutes / 60) * 100) / 100) : "",
+  );
+  const [notes, setNotes] = useState(game.notes ?? "");
+  const [season, setSeason] = useState(game.season?.toString() ?? "");
+  const [episode, setEpisode] = useState(game.episode?.toString() ?? "");
+  const num = (v: string) => (v.trim() ? Math.max(0, Math.floor(Number(v))) : null);
+  const saveProgress = (s = season, e = episode) => run(() => api.setProgress(k, num(s), num(e)));
+  const nextEpisode = () => {
+    const e = String((num(episode) ?? 0) + 1);
+    setEpisode(e);
+    saveProgress(season, e);
+  };
+  const [newTag, setNewTag] = useState("");
+  const [searchText, setSearchText] = useState<string | null>(null);
+  const [results, setResults] = useState<GameMeta[] | null>(null);
+  const [searching, setSearching] = useState(false);
+  const [refreshing, setRefreshing] = useState(false);
+  const [refreshMsg, setRefreshMsg] = useState<string | null>(null);
+
+  const refreshAll = async () => {
+    setRefreshing(true);
+    setRefreshMsg(null);
+    try {
+      setRefreshMsg(refreshText(await api.refreshItem(k)));
+      await onChanged();
+    } catch (e) {
+      onError(errorText(e));
+    } finally {
+      setRefreshing(false);
+    }
+  };
+
+  const search = async () => {
+    if (!searchText?.trim()) return;
+    setSearching(true);
+    try {
+      setResults(await api.searchMetadata(kind, searchText.trim()));
+    } catch (e) {
+      onError(errorText(e));
+    } finally {
+      setSearching(false);
+    }
+  };
+
+  const choose = (meta: GameMeta) =>
+    run(async () => {
+      await api.applyMetadata(k, meta);
+      setResults(null);
+      setSearchText(null);
+    });
+
+  const run = async (f: () => Promise<void>) => {
+    try {
+      await f();
+      await onChanged();
+    } catch (e) {
+      onError(errorText(e));
+    }
+  };
+
+  const changeStatus = (value: string) =>
+    run(async () => {
+      const s = (value || null) as Status | null;
+      await api.setStatus(k, s);
+      // Al marcarlo completado, propone el año actual si no tenía.
+      if ((s === "completado" || s === "completado_100") && !game.completedYear) {
+        const y = new Date().getFullYear();
+        setYear(String(y));
+        await api.setCompletedYear(k, y);
+      }
+    });
+
+  const saveYear = () =>
+    run(() => api.setCompletedYear(k, year.trim() ? Number(year) : null));
+
+  const saveHours = () =>
+    run(() => api.setManualHours(k, hours.trim() ? Number(hours.replace(",", ".")) : null));
+
+  const saveNotes = () => run(() => api.setNotes(k, notes.trim() || null));
+
+  const addTag = (name: string) => {
+    const t = name.trim();
+    if (!t) return;
+    setNewTag("");
+    run(() => api.addTag(k, t));
+  };
+
+  const suggestions = allTags.filter((t) => !game.tags.includes(t.name));
+
+  return (
+    <aside className="detail">
+      <button className="close" onClick={onClose} aria-label="Cerrar">
+        ×
+      </button>
+      <Cover url={game.coverUrl} title={game.title} />
+      <h2>{game.title}</h2>
+      <p className="meta">
+        {sourceLabel(game) && (
+          <span className={`platform p-${kind === "serie" ? "progress" : game.platform}`}>{sourceLabel(game)}</span>
+        )}
+        {isGame && !game.platform.startsWith("manual") && !isOwn(game.platform) && (
+          <span>{formatHours(game.playtimeMinutes)} según la tienda</span>
+        )}
+        {game.lastPlayed && <span>Última vez: {new Date(game.lastPlayed * 1000).toLocaleDateString("es-ES")}</span>}
+      </p>
+      {game.releaseDate ? (
+        <ReleaseLabel date={game.releaseDate} kind={kind} />
+      ) : (
+        <span className="release">Fecha de salida desconocida</span>
+      )}
+
+      <button className="primary" onClick={refreshAll} disabled={refreshing} title="Ficha, portada, dónde verlo, tráiler y fecha de salida">
+        {refreshing ? "Actualizando… (puede tardar un poco)" : "Actualizar todo"}
+      </button>
+      {refreshMsg && <p className="hint">{refreshMsg}</p>}
+
+      {game.meta && (
+        <div className="meta-info">
+          {game.meta.genres.length > 0 && <p className="hint">{game.meta.genres.join(" · ")}</p>}
+          {game.meta.platforms.length > 0 && <p className="hint">Salió en: {game.meta.platforms.join(", ")}</p>}
+          {game.meta.summary && <p className="summary-text">{game.meta.summary}</p>}
+        </div>
+      )}
+
+      <div className="meta-search">
+        {searchText == null ? (
+          <div className="actions">
+            <button onClick={() => (setSearchText(game.title), setResults(null))}>
+              {game.meta ? "Cambiar ficha" : "Elegir ficha a mano"}
+            </button>
+            {game.meta && <button onClick={() => run(() => api.clearMetadata(k))}>Quitar ficha</button>}
+          </div>
+        ) : (
+          <>
+            <div className="actions">
+              <input
+                autoFocus
+                value={searchText}
+                onChange={(e) => setSearchText(e.target.value)}
+                onKeyDown={(e) => e.key === "Enter" && search()}
+              />
+              <button className="primary" onClick={search} disabled={searching}>
+                {searching ? "…" : "Buscar"}
+              </button>
+              <button onClick={() => (setSearchText(null), setResults(null))}>Cancelar</button>
+            </div>
+            {results && results.length === 0 && (
+              <p className="hint">Sin resultados. Prueba con {isGame ? "el nombre en inglés" : "el título original"}.</p>
+            )}
+            {results && results.length > 0 && (
+              <ul className="results">
+                {results.map((m) => (
+                  <li key={m.igdbId}>
+                    <button onClick={() => choose(m)}>
+                      {m.coverUrl ? <img src={m.coverUrl} alt="" /> : <span className="thumb" />}
+                      <span>
+                        <strong>{m.name}</strong>
+                        <small>
+                          {[m.releaseYear, m.platforms.join(", "), ...(isGame ? [] : (m.aliases ?? []))]
+                            .filter(Boolean)
+                            .join(" · ") || (isGame ? "Otras plataformas" : "Sin fecha")}
+                        </small>
+                      </span>
+                    </button>
+                  </li>
+                ))}
+              </ul>
+            )}
+          </>
+        )}
+      </div>
+
+      {isGame && (
+      <label>
+        Consola
+        <select value={game.console ?? ""} onChange={(e) => run(() => api.setConsole(k, e.target.value || null))}>
+          <option value="">{game.platform === "manual" ? "Sin indicar" : "La de la tienda"}</option>
+          {DEFAULT_CONSOLES.map((c) => (
+            <option key={c} value={c}>
+              {c}
+            </option>
+          ))}
+        </select>
+      </label>
+      )}
+
+      <TrailerBox
+        platform={game.platform}
+        externalId={game.externalId}
+        title={game.title}
+        trailerUrl={game.trailerUrl}
+        releaseDate={game.releaseDate}
+        onChanged={onChanged}
+        onError={onError}
+      />
+
+      {!isGame && (
+        <div className="watch-box">
+          <div className="watch-head">
+            <strong>Dónde verla</strong>
+          </div>
+          {!game.watch && <p className="hint">Sin datos todavía. Pulsa Actualizar todo.</p>}
+          {game.watch && (
+            <>
+              {[
+                ["Suscripción", game.watch.flatrate],
+                ["Gratis", game.watch.free],
+                ["Alquiler", game.watch.rent],
+                ["Compra", game.watch.buy],
+              ].map(([label, list]) =>
+                (list as string[]).length ? (
+                  <p key={label as string}>
+                    <span className="hint">{label as string}:</span> {(list as string[]).join(", ")}
+                  </p>
+                ) : null,
+              )}
+              {!game.watch.flatrate.length && !game.watch.free.length && !game.watch.rent.length && !game.watch.buy.length && (
+                <p className="hint">No está disponible en ningún servicio en {game.watch.country}.</p>
+              )}
+              <p className="hint small">
+                {game.watch.link && (
+                  <a href="#" onClick={(e) => (e.preventDefault(), openExternal(game.watch!.link!))}>
+                    Ver enlaces
+                  </a>
+                )}{" "}
+                {game.watch.source === "busqueda"
+                  ? "Según una búsqueda web resumida por el modelo local, el"
+                  : "Datos de JustWatch vía TMDB, actualizados el"}{" "}
+                {new Date(game.watch.updatedAt * 1000).toLocaleDateString("es-ES")}.
+              </p>
+            </>
+          )}
+        </div>
+      )}
+
+      {kind === "serie" && (
+        <div className="progress-row">
+          <label>
+            Temporada
+            <input
+              type="number"
+              min={0}
+              value={season}
+              onChange={(e) => setSeason(e.target.value)}
+              onBlur={() => saveProgress()}
+              onKeyDown={(e) => e.key === "Enter" && saveProgress()}
+            />
+          </label>
+          <label>
+            Capítulo
+            <input
+              type="number"
+              min={0}
+              value={episode}
+              onChange={(e) => setEpisode(e.target.value)}
+              onBlur={() => saveProgress()}
+              onKeyDown={(e) => e.key === "Enter" && saveProgress()}
+            />
+          </label>
+          <button onClick={nextEpisode} title="Siguiente capítulo">
+            +1 cap.
+          </button>
+        </div>
+      )}
+
+      <label>
+        Estado
+        <select value={game.status ?? ""} onChange={(e) => changeStatus(e.target.value)}>
+          <option value="">Sin estado</option>
+          {statusesFor(kind).map((s) => (
+            <option key={s} value={s}>
+              {statusLabel(kind, s)}
+            </option>
+          ))}
+        </select>
+      </label>
+
+      <label>
+        {isGame ? "Año de completado" : kind === "serie" ? "Año en que la terminaste" : "Año en que la viste"}
+        <input
+          type="number"
+          min={1970}
+          max={2100}
+          placeholder="Ej. 2024"
+          value={year}
+          onChange={(e) => setYear(e.target.value)}
+          onBlur={saveYear}
+          onKeyDown={(e) => e.key === "Enter" && saveYear()}
+        />
+      </label>
+
+      {isGame && (
+      <label>
+        Horas manuales
+        <input
+          type="text"
+          inputMode="decimal"
+          placeholder={game.platform === "manual" ? "Horas" : "Vacío = horas de la tienda"}
+          value={hours}
+          onChange={(e) => setHours(e.target.value)}
+          onBlur={saveHours}
+          onKeyDown={(e) => e.key === "Enter" && saveHours()}
+        />
+      </label>
+      )}
+
+      <label>
+        Notas
+        <textarea rows={3} value={notes} onChange={(e) => setNotes(e.target.value)} onBlur={saveNotes} />
+      </label>
+
+      <div className="tags">
+        <span className="label">Etiquetas</span>
+        <div className="chips">
+          {game.tags.map((t) => (
+            <span key={t} className="chip">
+              {t}
+              <button onClick={() => run(() => api.removeTag(k, t))} aria-label={`Quitar ${t}`}>
+                ×
+              </button>
+            </span>
+          ))}
+        </div>
+        <input
+          list="tag-suggestions"
+          placeholder="Añadir etiqueta y pulsar Intro"
+          value={newTag}
+          onChange={(e) => setNewTag(e.target.value)}
+          onKeyDown={(e) => e.key === "Enter" && addTag(newTag)}
+        />
+        <datalist id="tag-suggestions">
+          {suggestions.map((t) => (
+            <option key={t.name} value={t.name} />
+          ))}
+        </datalist>
+      </div>
+
+      {isOwn(game.platform) && (
+        <button
+          className="danger"
+          onClick={() =>
+            run(async () => {
+              await api.deleteItem(k);
+              onClose();
+            })
+          }
+        >
+          Quitar de la biblioteca
+        </button>
+      )}
+    </aside>
+  );
+}

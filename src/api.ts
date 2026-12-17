@@ -1,0 +1,432 @@
+import { invoke as tauriInvoke } from "@tauri-apps/api/core";
+import { openUrl } from "@tauri-apps/plugin-opener";
+import { isPreview, previewInvoke } from "./preview";
+
+const invoke = <T>(cmd: string, args?: Record<string, unknown>): Promise<T> =>
+  isPreview ? previewInvoke<T>(cmd, args) : tauriInvoke<T>(cmd, args);
+
+export type Status =
+  | "sin_empezar"
+  | "jugando"
+  | "en_pausa"
+  | "completado"
+  | "completado_100"
+  | "abandonado"
+  | "live_service";
+
+export type Kind = "juego" | "serie" | "pelicula";
+
+export const KINDS: { id: Kind; label: string; one: string }[] = [
+  { id: "juego", label: "Juegos", one: "juego" },
+  { id: "serie", label: "Series", one: "serie" },
+  { id: "pelicula", label: "Películas", one: "película" },
+];
+
+const KIND_STATUS: Record<Kind, Partial<Record<Status, string>>> = {
+  juego: {},
+  serie: {
+    jugando: "Viendo",
+    completado: "Terminada",
+    abandonado: "Abandonada",
+    live_service: "En emisión",
+  },
+  pelicula: { completado: "Vista", abandonado: "Abandonada" },
+};
+
+const KIND_STATUSES: Record<Kind, Status[]> = {
+  juego: ["sin_empezar", "jugando", "en_pausa", "completado", "completado_100", "abandonado", "live_service"],
+  serie: ["sin_empezar", "jugando", "en_pausa", "live_service", "completado", "abandonado"],
+  pelicula: ["sin_empezar", "completado", "abandonado"],
+};
+
+export const statusesFor = (kind: Kind) => KIND_STATUSES[kind];
+export const statusLabel = (kind: Kind, s: Status) => KIND_STATUS[kind][s] ?? STATUS_LABELS[s];
+
+export const STATUS_LABELS: Record<Status, string> = {
+  sin_empezar: "Pendiente",
+  jugando: "En curso",
+  en_pausa: "En pausa",
+  completado: "Completado",
+  completado_100: "Completado al 100%",
+  abandonado: "Abandonado",
+  live_service: "Juego como servicio",
+};
+
+export const PLATFORM_LABELS: Record<string, string> = {
+  steam: "Steam",
+  gog: "GOG",
+  epic: "Epic",
+  ea: "EA",
+  manual: "Excel",
+  manual_serie: "Excel",
+  manual_pelicula: "Excel",
+  propio_juego: "Propio",
+  propio_serie: "Propio",
+  propio_pelicula: "Propio",
+};
+
+export const isOwn = (platform: string) => platform.startsWith("propio_");
+export const isLocal = (platform: string) => isOwn(platform) || platform.startsWith("manual");
+
+export interface Game {
+  kind: Kind;
+  platform: string;
+  externalId: string;
+  title: string;
+  playtimeMinutes: number;
+  lastPlayed: number | null;
+  coverUrl: string | null;
+  status: Status | null;
+  completedYear: number | null;
+  playtimeOverrideMinutes: number | null;
+  notes: string | null;
+  console: string | null;
+  season: number | null;
+  episode: number | null;
+  tags: string[];
+  meta: GameMeta | null;
+  watch?: WatchInfo | null;
+  trailerUrl?: string | null;
+  releaseDate?: string | null;
+  trailerCheckedAt?: number | null;
+}
+
+export interface WatchInfo {
+  tmdbId: number;
+  country: string;
+  link: string | null;
+  flatrate: string[];
+  free: string[];
+  rent: string[];
+  buy: string[];
+  updatedAt: number;
+  /** null: TMDB. "busqueda": sacado por el modelo local de una búsqueda web. */
+  source?: string | null;
+}
+
+/** Resumen corto de dónde ver algo: primero suscripciones, luego gratis, luego alquiler o compra. */
+export function watchSummary(w: WatchInfo | null | undefined): string | null {
+  if (!w) return null;
+  if (w.flatrate.length) return w.flatrate.slice(0, 2).join(", ") + (w.flatrate.length > 2 ? "…" : "");
+  if (w.free.length) return `Gratis en ${w.free[0]}`;
+  if (w.rent.length || w.buy.length) return `Alquiler o compra (${(w.rent[0] ?? w.buy[0])})`;
+  return "No disponible en streaming";
+}
+
+/** Servicios donde se puede ver sin pagar aparte (suscripción o gratis). */
+export const watchServices = (w: WatchInfo | null | undefined) => (w ? [...w.flatrate, ...w.free] : []);
+
+export interface GameMeta {
+  igdbId: number;
+  name: string;
+  coverUrl: string | null;
+  releaseYear: number | null;
+  genres: string[];
+  summary: string | null;
+  platforms: string[];
+  aliases?: string[];
+}
+
+export interface Wish {
+  kind: Kind;
+  platform: string;
+  externalId: string;
+  title: string;
+  addedAt: number | null;
+  priority: number | null;
+  price: string | null;
+  originalPrice: string | null;
+  discountPct: number | null;
+  coverUrl: string | null;
+  storeUrl: string | null;
+  storeLabel: string | null;
+  console: string | null;
+  notes: string | null;
+  watch?: WatchInfo | null;
+  trailerUrl?: string | null;
+  releaseDate?: string | null;
+  trailerCheckedAt?: number | null;
+}
+
+export interface NewWish {
+  kind: Kind;
+  title: string;
+  console: string | null;
+  storeLabel: string | null;
+  url: string | null;
+  notes: string | null;
+}
+
+export interface Tag {
+  name: string;
+  count: number;
+}
+
+export interface Settings {
+  steamApiKeySet: boolean;
+  steamId: string | null;
+  steamLastSync: number | null;
+  igdbConfigured: boolean;
+  tmdbConfigured: boolean;
+  watchSearchConfigured: boolean;
+  appVersion: string;
+  consoles: string[];
+}
+
+export interface OllamaStatus {
+  url: string;
+  model: string;
+  reachable: boolean;
+  modelInstalled: boolean;
+  models: string[];
+}
+
+export interface ChatMessage {
+  role: "user" | "assistant";
+  content: string;
+}
+
+export interface MatchRef {
+  platform: string;
+  externalId: string;
+  title: string;
+  platformMinutes: number;
+}
+
+export interface ImportEntry {
+  kind: Kind;
+  key: string;
+  tags: string[];
+  title: string;
+  years: number[];
+  hours: number | null;
+  status: Status | null;
+  completedYear: number | null;
+  notes: string | null;
+  matches: MatchRef[];
+  warnings: string[];
+}
+
+export interface ImportPreview {
+  sheets: string[];
+  entries: ImportEntry[];
+}
+
+export interface ImportSummary {
+  matched: number;
+  manual: number;
+  keptPlatformHours: number;
+  series: number;
+  movies: number;
+}
+
+export interface AssistantFields {
+  status: Status | null;
+  completedYear: number | null;
+  hours: number | null;
+  console: string | null;
+  season: number | null;
+  episode: number | null;
+  tagsAdd: string[];
+  tagsRemove: string[];
+  notes: string | null;
+}
+
+export interface AssistantAction {
+  action: "add" | "update" | "delete" | "merge";
+  title: string;
+  fields: AssistantFields;
+  target: { platform: string; externalId: string; title: string } | null;
+  into: { platform: string; externalId: string; title: string } | null;
+  summary: string;
+  error: string | null;
+}
+
+export interface AssistantResult {
+  summary: string;
+  ok: boolean;
+  detail: string | null;
+}
+
+export interface UpdateInfo {
+  current: string;
+  latest: string;
+  available: boolean;
+  notes: string | null;
+  publishedAt: string | null;
+  installerUrl: string | null;
+}
+
+export interface SyncResult {
+  games: number;
+  wishlist: number;
+  wishlistError: string | null;
+  linked: number;
+}
+
+/** Horas que se muestran: las manuales mandan sobre las de la tienda. */
+export function effectiveMinutes(g: Game): number {
+  return g.playtimeOverrideMinutes ?? g.playtimeMinutes;
+}
+
+/** Progreso de una serie: "T2 · Cap. 5", "T4", "Cap. 134" o null. */
+export function progressLabel(g: Game): string | null {
+  const parts = [g.season != null ? `T${g.season}` : null, g.episode != null ? `Cap. ${g.episode}` : null];
+  const text = parts.filter(Boolean).join(" · ");
+  return text || null;
+}
+
+/** Etiqueta de origen de un juego: la consola si la sabemos, si no la tienda. */
+export function sourceLabel(g: Game): string | null {
+  // En series se muestra el progreso en lugar del origen; sin progreso, nada (salvo tiendas).
+  if (g.kind === "serie") return progressLabel(g) ?? (isLocal(g.platform) ? null : PLATFORM_LABELS[g.platform] ?? g.platform);
+  // En películas el origen (Excel o añadida a mano) no aporta nada.
+  if (g.kind === "pelicula" && isLocal(g.platform)) return null;
+  if (isLocal(g.platform) && g.console) return g.console;
+  return PLATFORM_LABELS[g.platform] ?? g.platform;
+}
+
+export const DEFAULT_CONSOLES = ["PC", "PS2", "PS3", "GBA", "NDS", "3DS", "Switch"];
+
+/** Backlog: pendientes (del Excel o marcados así) y juegos de tienda sin estado ni horas. */
+export const inBacklog = (g: Game) =>
+  g.status === "sin_empezar" || (g.status == null && effectiveMinutes(g) === 0);
+
+/**
+ * Mostrar en la tarjeta dónde verlo: películas pendientes, y series pendientes o en curso
+ * (viendo, en pausa o en emisión). Lo ya visto o abandonado no lo necesita.
+ */
+export function showsWatchOnCard(g: Game): boolean {
+  const pending = g.status == null || g.status === "sin_empezar";
+  if (g.kind === "pelicula") return pending;
+  if (g.kind === "serie") return pending || g.status === "jugando" || g.status === "en_pausa" || g.status === "live_service";
+  return false;
+}
+
+export function formatHours(minutes: number): string {
+  if (minutes <= 0) return "—";
+  const h = minutes / 60;
+  return `${h >= 10 ? Math.round(h) : h.toFixed(1).replace(".", ",")} h`;
+}
+
+type Key = { platform: string; externalId: string };
+
+export const api = {
+  getSettings: () => invoke<Settings>("get_settings"),
+  saveSteamSettings: (apiKey: string | null, steamUser: string) =>
+    invoke<string>("save_steam_settings", { apiKey, steamUser }),
+  syncSteam: () => invoke<SyncResult>("sync_steam"),
+  listGames: () => invoke<Game[]>("list_games"),
+  listWishlist: () => invoke<Wish[]>("list_wishlist"),
+  listTags: () => invoke<Tag[]>("list_tags"),
+  setStatus: (k: Key, status: Status | null) => invoke<void>("set_status", { ...k, status }),
+  setCompletedYear: (k: Key, year: number | null) => invoke<void>("set_completed_year", { ...k, year }),
+  setManualHours: (k: Key, hours: number | null) => invoke<void>("set_manual_hours", { ...k, hours }),
+  setNotes: (k: Key, notes: string | null) => invoke<void>("set_notes", { ...k, notes }),
+  addTag: (k: Key, tag: string) => invoke<void>("add_tag", { ...k, tag }),
+  removeTag: (k: Key, tag: string) => invoke<void>("remove_tag", { ...k, tag }),
+  previewExcelImport: (path: string) => invoke<ImportPreview>("preview_excel_import", { path }),
+  applyExcelImport: (path: string) => invoke<ImportSummary>("apply_excel_import", { path }),
+  syncWishlists: () => invoke<number>("sync_wishlists"),
+  addWish: (w: NewWish) => invoke<void>("add_wish", { ...w }),
+  removeWish: (platform: string, externalId: string) => invoke<void>("remove_wish", { platform, externalId }),
+  addItem: (kind: Kind, title: string) => invoke<void>("add_item", { kind, title }),
+  deleteItem: (k: Key) => invoke<void>("delete_item", { ...k }),
+  saveTmdbSettings: (key: string) => invoke<void>("save_tmdb_settings", { key }),
+  saveIgdbSettings: (clientId: string, clientSecret: string) =>
+    invoke<void>("save_igdb_settings", { clientId, clientSecret }),
+  searchMetadata: (kind: Kind, title: string) => invoke<GameMeta[]>("search_metadata", { kind, title }),
+  applyMetadata: (k: Key, meta: GameMeta) => invoke<void>("apply_metadata", { ...k, meta }),
+  clearMetadata: (k: Key) => invoke<void>("clear_metadata", { ...k }),
+  setConsole: (k: Key, console: string | null) => invoke<void>("set_console", { ...k, console }),
+  syncWatch: (kind: Kind) => invoke<{ updated: number; withoutMeta: number }>("sync_watch", { kind }),
+  refreshWatch: (k: Key) => invoke<void>("refresh_watch", { ...k }),
+  setProgress: (k: Key, season: number | null, episode: number | null) =>
+    invoke<void>("set_progress", { ...k, season, episode }),
+  fetchMissingMetadata: (kind: Kind) =>
+    invoke<{ found: number; notFound: number }>("fetch_missing_metadata", { kind }),
+  linkExcelGames: () => invoke<number>("link_excel_games"),
+  fetchMissingCovers: () => invoke<number>("fetch_missing_covers"),
+  ollamaStatus: () => invoke<OllamaStatus>("ollama_status"),
+  saveOllamaSettings: (url: string, model: string) => invoke<OllamaStatus>("save_ollama_settings", { url, model }),
+  pullOllamaModel: () => invoke<OllamaStatus>("pull_ollama_model"),
+  saveOllamaSearchKey: (key: string) => invoke<void>("save_ollama_search_key", { key }),
+  refreshItem: (k: Key) => invoke<{ updated: string[]; missing: string[] }>("refresh_item", { ...k }),
+  findTrailer: (k: Key) => invoke<{ url: string | null; releaseDate: string | null }>("find_trailer", { ...k }),
+  setTrailer: (k: Key, url: string | null, releaseDate: string | null) =>
+    invoke<void>("set_trailer", { ...k, url, releaseDate }),
+  fetchMissingTrailers: (kind: Kind) =>
+    invoke<{ found: number; notFound: number }>("fetch_missing_trailers", { kind }),
+  assistantPlan: (kind: Kind, message: string) => invoke<AssistantAction[]>("assistant_plan", { kind, message }),
+  assistantApply: (kind: Kind, actions: AssistantAction[]) =>
+    invoke<AssistantResult[]>("assistant_apply", { kind, actions }),
+  checkUpdate: () => invoke<UpdateInfo>("check_update"),
+  installUpdate: () => invoke<void>("install_update"),
+  backlogChat: (messages: ChatMessage[]) => invoke<string>("backlog_chat", { messages }),
+};
+
+export function importText(r: ImportSummary): string {
+  let msg = `${r.matched} juegos enlazados con tus tiendas, ${r.manual} juegos del Excel, ${r.series} series y ${r.movies} películas.`;
+  if (r.keptPlatformHours) msg += ` En ${r.keptPlatformHours} se mantienen las horas de la tienda.`;
+  return msg;
+}
+
+/** Tras importar: fichas, pósters y dónde ver las series y películas nuevas. */
+export async function enrichAfterImport(s: Settings | null): Promise<string> {
+  if (s?.tmdbConfigured) {
+    const a = await api.fetchMissingMetadata("serie");
+    const b = await api.fetchMissingMetadata("pelicula");
+    return ` Fichas y dónde verlas: ${a.found + b.found} encontradas, ${a.notFound + b.notFound} sin coincidencia.`;
+  }
+  if (s?.watchSearchConfigured) {
+    // Sin TMDB, el modelo local busca dónde ver lo pendiente o en curso.
+    const a = await api.syncWatch("serie");
+    const b = await api.syncWatch("pelicula");
+    return ` Dónde verlas, buscado con el modelo local: ${a.updated + b.updated} títulos.`;
+  }
+  return "";
+}
+
+/** Id de un vídeo de YouTube (watch?v=, youtu.be/, /embed/, /shorts/). */
+export function youtubeId(url: string | null | undefined): string | null {
+  if (!url) return null;
+  const m = url.match(/(?:youtube\.com\/(?:watch\?(?:.*&)?v=|embed\/|shorts\/)|youtu\.be\/)([A-Za-z0-9_-]{11})/);
+  return m ? m[1] : null;
+}
+
+const MONTHS = ["enero", "febrero", "marzo", "abril", "mayo", "junio", "julio", "agosto", "septiembre", "octubre", "noviembre", "diciembre"];
+
+/** "2025-09-25" → "25 de septiembre de 2025"; "2026-03" → "marzo de 2026"; "2027" → "2027". */
+export function formatRelease(date: string | null | undefined): string | null {
+  if (!date) return null;
+  const [y, m, d] = date.split("-").map(Number);
+  if (!m) return String(y);
+  if (!d) return `${MONTHS[m - 1]} de ${y}`;
+  return `${d} de ${MONTHS[m - 1]} de ${y}`;
+}
+
+/** La fecha de salida aún no ha llegado (con solo año o mes, cuenta el final de ese periodo). */
+export function isUpcoming(date: string | null | undefined): boolean {
+  if (!date) return false;
+  const [y, m, d] = date.split("-").map(Number);
+  const end = new Date(y, m ? (d ? m - 1 : m) : 12, d ?? 0, 23, 59);
+  return end.getTime() > Date.now();
+}
+
+/** Mensaje tras "Actualizar todo" en un título. */
+export function refreshText(r: { updated: string[]; missing: string[] }): string {
+  const parts = [];
+  if (r.updated.length) parts.push(`Actualizado: ${r.updated.join(", ")}.`);
+  if (r.missing.length) parts.push(`Sin datos: ${r.missing.join("; ")}.`);
+  return parts.join(" ") || "Nada que actualizar.";
+}
+
+export function errorText(e: unknown): string {
+  return typeof e === "string" ? e : e instanceof Error ? e.message : JSON.stringify(e);
+}
+
+/** Abre un enlace en el navegador del sistema (o en otra pestaña en la vista previa). */
+export function openExternal(url: string) {
+  if (isPreview) window.open(url, "_blank", "noopener");
+  else openUrl(url);
+}

@@ -1,0 +1,443 @@
+import { useEffect, useState } from "react";
+import { open } from "@tauri-apps/plugin-dialog";
+import { api, enrichAfterImport, errorText, ImportPreview, importText, UpdateInfo, Kind, KINDS, OllamaStatus, openExternal, Settings, statusLabel } from "../api";
+import { isPreview } from "../preview";
+
+interface Props {
+  onChanged: () => Promise<void>;
+  onError: (e: string) => void;
+}
+
+export default function SettingsView({ onChanged, onError }: Props) {
+  const [settings, setSettings] = useState<Settings | null>(null);
+  const [apiKey, setApiKey] = useState("");
+  const [steamUser, setSteamUser] = useState("");
+  const [busy, setBusy] = useState<string | null>(null);
+  const [message, setMessage] = useState<string | null>(null);
+  const [excelPath, setExcelPath] = useState<string | null>(null);
+  const [preview, setPreview] = useState<ImportPreview | null>(null);
+  const [igdbId, setIgdbId] = useState("");
+  const [igdbSecret, setIgdbSecret] = useState("");
+  const [tmdbKey, setTmdbKey] = useState("");
+  const [ollama, setOllama] = useState<OllamaStatus | null>(null);
+  const [ollamaUrl, setOllamaUrl] = useState("");
+  const [ollamaModel, setOllamaModel] = useState("");
+  const [searchKey, setSearchKey] = useState("");
+  const [update, setUpdate] = useState<UpdateInfo | null>(null);
+
+  const load = async () => {
+    const s = await api.getSettings();
+    setSettings(s);
+    setSteamUser((u) => u || s.steamId || "");
+  };
+
+  useEffect(() => {
+    load().catch((e) => onError(errorText(e)));
+    api
+      .ollamaStatus()
+      .then((o) => {
+        setOllama(o);
+        setOllamaUrl(o.url);
+        setOllamaModel(o.model);
+      })
+      .catch(() => undefined);
+  }, []);
+
+  const ollamaText = (o: OllamaStatus) =>
+    !o.reachable
+      ? `No encuentro Ollama en ${o.url}.`
+      : o.modelInstalled
+        ? `Ollama responde y el modelo ${o.model} está listo.`
+        : `Ollama responde, pero falta descargar ${o.model}.`;
+
+  const saveOllama = () =>
+    task("ollama-save", async () => {
+      const o = await api.saveOllamaSettings(ollamaUrl, ollamaModel);
+      setOllama(o);
+      return ollamaText(o);
+    });
+
+  const saveSearchKey = () =>
+    task("ollama-search", async () => {
+      await api.saveOllamaSearchKey(searchKey);
+      const cleared = !searchKey.trim();
+      setSearchKey("");
+      return cleared ? "Búsqueda web desactivada." : "Búsqueda web de Ollama conectada.";
+    });
+
+  const updateText = (u: UpdateInfo) =>
+    u.available ? `Hay una versión nueva: ${u.latest} (tienes la ${u.current}).` : `Tienes la última versión (${u.current}).`;
+
+  const checkUpdate = () =>
+    task("update-check", async () => {
+      const u = await api.checkUpdate();
+      setUpdate(u);
+      return updateText(u);
+    });
+
+  const installUpdate = () =>
+    task("update-install", async () => {
+      await api.installUpdate();
+      return "Instalando… la app se cerrará y se abrirá sola con la versión nueva.";
+    });
+
+  const pullOllama = () =>
+    task("ollama-pull", async () => {
+      const o = await api.pullOllamaModel();
+      setOllama(o);
+      return ollamaText(o);
+    });
+
+  const task = async (label: string, f: () => Promise<string>) => {
+    setBusy(label);
+    setMessage(null);
+    try {
+      setMessage(await f());
+      await onChanged();
+      await load();
+    } catch (e) {
+      onError(errorText(e));
+    } finally {
+      setBusy(null);
+    }
+  };
+
+  const saveSteam = () =>
+    task("steam-save", async () => {
+      const id = await api.saveSteamSettings(apiKey.trim() || null, steamUser);
+      setApiKey("");
+      return `Cuenta de Steam guardada (SteamID ${id}).`;
+    });
+
+  const syncSteam = () =>
+    task("steam-sync", async () => {
+      const r = await api.syncSteam();
+      let msg = `Steam sincronizado: ${r.games} juegos y ${r.wishlist} deseados.`;
+      if (r.linked) msg += ` ${r.linked} juegos del Excel enlazados con Steam.`;
+      if (r.wishlistError) msg += ` No se pudo leer la lista de deseados: ${r.wishlistError}`;
+      return msg;
+    });
+
+  const pickExcel = async () => {
+    if (isPreview) {
+      onError("Importar el Excel solo funciona en la app instalada. Esto es una vista previa.");
+      return;
+    }
+    const path = await open({ multiple: false, filters: [{ name: "Excel", extensions: ["xlsx"] }] });
+    if (typeof path !== "string") return;
+    setExcelPath(path);
+    setPreview(null);
+    setBusy("excel-preview");
+    try {
+      setPreview(await api.previewExcelImport(path));
+    } catch (e) {
+      onError(errorText(e));
+    } finally {
+      setBusy(null);
+    }
+  };
+
+  const applyExcel = () =>
+    task("excel-apply", async () => {
+      const r = await api.applyExcelImport(excelPath!);
+      setPreview(null);
+      return `Importado: ${importText(r)}${await enrichAfterImport(settings)}`;
+    });
+
+  const linkExcel = () =>
+    task("excel-link", async () => {
+      const n = await api.linkExcelGames();
+      return n ? `${n} juegos del Excel enlazados con tus tiendas.` : "No hay juegos del Excel nuevos que enlazar.";
+    });
+
+  const saveIgdb = () =>
+    task("igdb-save", async () => {
+      await api.saveIgdbSettings(igdbId, igdbSecret);
+      setIgdbSecret("");
+      return "IGDB conectado.";
+    });
+
+  const saveTmdb = () =>
+    task("tmdb-save", async () => {
+      await api.saveTmdbSettings(tmdbKey);
+      setTmdbKey("");
+      return "TMDB conectado.";
+    });
+
+  const fetchMeta = (kind: Kind) =>
+    task(`meta-${kind}`, async () => {
+      const r = await api.fetchMissingMetadata(kind);
+      const label = KINDS.find((k) => k.id === kind)!.label.toLowerCase();
+      return `Fichas de ${label} encontradas: ${r.found}. Sin coincidencia exacta: ${r.notFound} (puedes buscarlas a mano desde la ficha de cada una).`;
+    });
+
+  const fetchCovers = () =>
+    task("covers", async () => {
+      const n = await api.fetchMissingCovers();
+      return `Portadas encontradas: ${n}.`;
+    });
+
+  const gameEntries = preview?.entries.filter((e) => e.kind === "juego") ?? [];
+  const matched = gameEntries.filter((e) => e.matches.length > 0).length;
+  const count = (k: Kind) => preview?.entries.filter((e) => e.kind === k).length ?? 0;
+  const warnings = preview?.entries.filter((e) => e.warnings.length > 0) ?? [];
+
+  return (
+    <div className="settings">
+      {message && <div className="banner ok">{message}</div>}
+
+      <section className="panel">
+        <h2>Actualizaciones</h2>
+        <p className="hint">
+          Versión instalada: <strong>{settings?.appVersion ?? "…"}</strong>. Cada vez que hay cambios se publica una versión
+          nueva en GitHub. Con <strong>Buscar actualización</strong> la app la descarga, la instala encima y se vuelve a abrir;
+          tus datos no se tocan. Al abrir la app también avisa si hay una nueva.
+        </p>
+        <div className="actions">
+          <button onClick={checkUpdate} disabled={!!busy}>
+            {busy === "update-check" ? "Buscando…" : "Buscar actualización"}
+          </button>
+          {update?.available && (
+            <button className="primary" onClick={installUpdate} disabled={!!busy}>
+              {busy === "update-install" ? "Descargando…" : `Instalar la ${update.latest} y reiniciar`}
+            </button>
+          )}
+        </div>
+        {update?.available && update.notes && <p className="hint">Novedades: {update.notes}</p>}
+      </section>
+
+      <section className="panel">
+        <h2>Steam</h2>
+        <p className="hint">
+          Necesitas una clave API gratuita de Steam.{" "}
+          <a href="#" onClick={(e) => (e.preventDefault(), openExternal("https://steamcommunity.com/dev/apikey"))}>
+            Consíguela aquí
+          </a>{" "}
+          (en dominio puedes poner <code>localhost</code>). La clave se guarda solo en este ordenador.
+        </p>
+        <label>
+          Clave API {settings?.steamApiKeySet && <span className="hint">(guardada; déjala vacía para mantenerla)</span>}
+          <input type="password" value={apiKey} onChange={(e) => setApiKey(e.target.value)} autoComplete="off" />
+        </label>
+        <label>
+          Tu perfil: SteamID64, URL del perfil o nombre de URL personalizada
+          <input value={steamUser} onChange={(e) => setSteamUser(e.target.value)} placeholder="https://steamcommunity.com/id/…" />
+        </label>
+        <div className="actions">
+          <button onClick={saveSteam} disabled={!!busy || !steamUser.trim()}>
+            {busy === "steam-save" ? "Guardando…" : "Guardar"}
+          </button>
+          <button className="primary" onClick={syncSteam} disabled={!!busy || !settings?.steamId}>
+            {busy === "steam-sync" ? "Sincronizando…" : "Sincronizar biblioteca y deseados"}
+          </button>
+        </div>
+        {settings?.steamLastSync && (
+          <p className="hint">Última sincronización: {new Date(settings.steamLastSync * 1000).toLocaleString("es-ES")}</p>
+        )}
+      </section>
+
+      <section className="panel">
+        <h2>Importar desde Excel</h2>
+        <p className="hint">
+          Se leen las hojas cuyo nombre es un año. Juegos: columna A el nombre, B las horas y C las notas. Pelis, series
+          y animes se localizan por su cabecera (PELIS, SERIES, ANIMES); los animes entran como series con la etiqueta
+          "anime" y la temporada del nombre ("S2-S4") pasa a las notas. Las pelis sin color cuentan como vistas. El color del juego marca el
+          estado: verde completado, amarillo en curso, naranja abandonado, azul juego como servicio y sin color pendiente.
+          El año de la hoja en verde es el año de completado. Los juegos que no estén en tus tiendas se añaden como
+          juegos del Excel. Volver a importar sobrescribe estado, año y notas con lo que diga el Excel.
+          Cada vez que sincronizas una tienda, los juegos del Excel que aparezcan en ella se enlazan solos: pasan su
+          estado, año, notas y etiquetas al juego de la tienda y dejan de salir duplicados.
+        </p>
+        <div className="actions">
+          <button onClick={pickExcel} disabled={!!busy}>
+            {busy === "excel-preview" ? "Leyendo…" : "Elegir fichero .xlsx"}
+          </button>
+          <button onClick={linkExcel} disabled={!!busy}>
+            {busy === "excel-link" ? "Enlazando…" : "Enlazar Excel con tiendas"}
+          </button>
+          {preview && (
+            <button className="primary" onClick={applyExcel} disabled={!!busy}>
+              {busy === "excel-apply" ? "Importando…" : `Importar ${preview.entries.length} elementos`}
+            </button>
+          )}
+        </div>
+        {preview && (
+          <div className="preview">
+            <p>
+              Hojas leídas: {preview.sheets.join(", ")}. {gameEntries.length} juegos ({matched} ya están en tus tiendas),{" "}
+              {count("serie")} series (los animes llevan la etiqueta "anime") y {count("pelicula")} películas.
+            </p>
+            {warnings.length > 0 && (
+              <details open>
+                <summary>{warnings.length} avisos para revisar</summary>
+                <ul>
+                  {warnings.map((e) => (
+                    <li key={`${e.kind}:${e.key}`}>
+                      <strong>{e.title}</strong>: {e.warnings.join("; ")}
+                    </li>
+                  ))}
+                </ul>
+              </details>
+            )}
+            <table>
+              <thead>
+                <tr>
+                  <th>Tipo</th>
+                  <th>Título</th>
+                  <th>Años</th>
+                  <th>Horas</th>
+                  <th>Estado</th>
+                  <th>Completado</th>
+                  <th>En tienda</th>
+                </tr>
+              </thead>
+              <tbody>
+                {preview.entries.map((e) => (
+                  <tr key={`${e.kind}:${e.key}`}>
+                    <td>{KINDS.find((k) => k.id === e.kind)?.one}</td>
+                    <td title={e.notes ?? ""}>{e.title}</td>
+                    <td>{e.years.join(", ")}</td>
+                    <td>{e.hours?.toLocaleString("es-ES") ?? "—"}</td>
+                    <td>{e.status ? statusLabel(e.kind, e.status) : "—"}</td>
+                    <td>{e.completedYear ?? "—"}</td>
+                    <td>{e.matches.map((m) => m.platform).join(", ") || "—"}</td>
+                  </tr>
+                ))}
+              </tbody>
+            </table>
+          </div>
+        )}
+      </section>
+
+      <section className="panel">
+        <h2>Fichas y portadas de todas las consolas (IGDB)</h2>
+        <p className="hint">
+          IGDB tiene portada, año, géneros y consolas de juegos de PC, PS2, PS3, GBA, NDS, 3DS, Switch y muchas más. Es
+          gratis pero pide una aplicación de desarrollador de Twitch:{" "}
+          <a href="#" onClick={(e) => (e.preventDefault(), openExternal("https://dev.twitch.tv/console/apps/create"))}>
+            créala aquí
+          </a>{" "}
+          con cualquier nombre, URL de redirección <code>http://localhost</code>, categoría "Application Integration" y
+          tipo "Confidential". Copia su Client ID y genera un Client Secret.
+          {settings?.igdbConfigured && " IGDB ya está conectado."}
+        </p>
+        <label>
+          Client ID
+          <input value={igdbId} onChange={(e) => setIgdbId(e.target.value)} autoComplete="off" />
+        </label>
+        <label>
+          Client Secret
+          <input type="password" value={igdbSecret} onChange={(e) => setIgdbSecret(e.target.value)} autoComplete="off" />
+        </label>
+        <div className="actions">
+          <button onClick={saveIgdb} disabled={!!busy || !igdbId.trim() || !igdbSecret.trim()}>
+            {busy === "igdb-save" ? "Comprobando…" : "Guardar y comprobar"}
+          </button>
+          <button className="primary" onClick={() => fetchMeta("juego")} disabled={!!busy || !settings?.igdbConfigured}>
+            {busy === "meta-juego" ? "Buscando fichas… (unos minutos)" : "Buscar fichas de juegos que faltan"}
+          </button>
+        </div>
+        <p className="hint">
+          La búsqueda automática solo acepta nombres que coinciden exactamente (también en otros idiomas). Para el resto,
+          abre el juego y pulsa "Buscar ficha y portada".
+        </p>
+      </section>
+
+      <section className="panel">
+        <h2>Fichas y pósters de series y películas (TMDB)</h2>
+        <p className="hint">
+          TMDB da póster, año, géneros, sinopsis en español y dónde ver cada título en España (datos de JustWatch). Se
+          consulta al añadir una serie o película, al importar el Excel y con "Actualizar dónde verlo". Es gratis:{" "}
+          <a href="#" onClick={(e) => (e.preventDefault(), openExternal("https://www.themoviedb.org/settings/api"))}>
+            pide una clave aquí
+          </a>{" "}
+          (tipo "Developer", uso personal) y pega la "API Key" o el "API Read Access Token".
+          {settings?.tmdbConfigured && " TMDB ya está conectado."}
+        </p>
+        <label>
+          Clave de TMDB
+          <input type="password" value={tmdbKey} onChange={(e) => setTmdbKey(e.target.value)} autoComplete="off" />
+        </label>
+        <div className="actions">
+          <button onClick={saveTmdb} disabled={!!busy || !tmdbKey.trim()}>
+            {busy === "tmdb-save" ? "Comprobando…" : "Guardar y comprobar"}
+          </button>
+          <button className="primary" onClick={() => fetchMeta("serie")} disabled={!!busy || !settings?.tmdbConfigured}>
+            {busy === "meta-serie" ? "Buscando…" : "Buscar fichas de series"}
+          </button>
+          <button className="primary" onClick={() => fetchMeta("pelicula")} disabled={!!busy || !settings?.tmdbConfigured}>
+            {busy === "meta-pelicula" ? "Buscando…" : "Buscar fichas de películas"}
+          </button>
+        </div>
+      </section>
+
+      <section className="panel">
+        <h2>Chat del backlog (Ollama, en tu PC)</h2>
+        <p className="hint">
+          El chat de la pestaña Backlog usa un modelo abierto que corre en tu PC con{" "}
+          <a href="#" onClick={(e) => (e.preventDefault(), openExternal("https://ollama.com/download"))}>
+            Ollama
+          </a>
+          : gratis y sin enviar nada fuera. Instálalo, déjalo abierto y descarga el modelo con el botón. Por defecto es
+          Qwen 3.5 de 9B (<code>qwen3.5:9b</code>); si tu PC va justo, prueba <code>qwen3.5:4b</code>.
+        </p>
+        {ollama && <p className={ollama.reachable && ollama.modelInstalled ? "ok-text" : "hint"}>{ollamaText(ollama)}</p>}
+        <label>
+          Dirección de Ollama
+          <input value={ollamaUrl} onChange={(e) => setOllamaUrl(e.target.value)} placeholder="http://localhost:11434" />
+        </label>
+        <label>
+          Modelo
+          <input value={ollamaModel} onChange={(e) => setOllamaModel(e.target.value)} placeholder="qwen3.5:9b" list="ollama-models" />
+          <datalist id="ollama-models">
+            {ollama?.models.map((m) => <option key={m} value={m} />)}
+          </datalist>
+        </label>
+        <div className="actions">
+          <button onClick={saveOllama} disabled={!!busy}>
+            {busy === "ollama-save" ? "Comprobando…" : "Guardar y comprobar"}
+          </button>
+          <button
+            className="primary"
+            onClick={pullOllama}
+            disabled={!!busy || !ollama?.reachable || ollama.modelInstalled}
+          >
+            {busy === "ollama-pull" ? "Descargando… puede tardar varios minutos" : "Descargar modelo"}
+          </button>
+        </div>
+        <p className="hint">
+          <strong>Dónde ver series y películas con el modelo local.</strong> Con la búsqueda web de Ollama, el modelo busca
+          dónde ver cada película pendiente y cada serie pendiente o en curso, y resume los resultados. Se usa al añadir,
+          al importar el Excel y con "Actualizar dónde verlo" cuando no hay TMDB o el título no tiene ficha. Es gratis
+          con una cuenta de Ollama:{" "}
+          <a href="#" onClick={(e) => (e.preventDefault(), openExternal("https://ollama.com/settings/keys"))}>
+            crea una clave aquí
+          </a>
+          . Solo se envía el título que se busca.
+          {settings?.watchSearchConfigured && " La búsqueda web ya está conectada."}
+        </p>
+        <label>
+          Clave de búsqueda web de Ollama
+          <input type="password" value={searchKey} onChange={(e) => setSearchKey(e.target.value)} autoComplete="off" />
+        </label>
+        <div className="actions">
+          <button onClick={saveSearchKey} disabled={!!busy || (!searchKey.trim() && !settings?.watchSearchConfigured)}>
+            {busy === "ollama-search" ? "Comprobando…" : searchKey.trim() || !settings?.watchSearchConfigured ? "Guardar y comprobar" : "Quitar clave"}
+          </button>
+        </div>
+      </section>
+
+      <section className="panel">
+        <h2>Portadas sin IGDB</h2>
+        <p className="hint">
+          Sin IGDB, se pueden buscar portadas en la tienda de Steam por nombre. Solo sirve para juegos que existen en PC.
+        </p>
+        <div className="actions">
+          <button onClick={fetchCovers} disabled={!!busy}>
+            {busy === "covers" ? "Buscando portadas…" : "Buscar portadas en Steam"}
+          </button>
+        </div>
+      </section>
+    </div>
+  );
+}

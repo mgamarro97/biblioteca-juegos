@@ -1,2 +1,95 @@
-# biblioteca-juegos
-Biblioteca unificada de juegos (Steam, GOG, Epic, EA) para Windows
+# Biblioteca de juegos
+
+App de escritorio para Windows que junta en un solo sitio tus juegos (de tus tiendas, con sus horas), tus series y
+tus películas, y te deja añadir tu propio estado, año de completado, notas y etiquetas. También lleva tus listas de
+deseados de cada categoría.
+No lanza ni instala juegos. Todo se guarda en local, en una base SQLite dentro de `%APPDATA%\com.mgamarro.bibliotecajuegos`.
+
+## Estado
+
+| Fuente | Biblioteca | Horas | Deseados |
+|---|---|---|---|
+| Steam | ✅ | ✅ | ✅ (con precio y descuento) |
+| Excel de seguimiento | ✅ | ✅ | — |
+| Deseados propios | — | — | ✅ (cualquier consola) |
+| Series y películas | ✅ (Excel o a mano) | — | ✅ (a mano) |
+| Chat del backlog | Qwen en local con Ollama, gratis | — | — |
+| GOG | fase 2 | fase 2 (vía GOG Galaxy) | fase 2 |
+| Epic | fase 3 | fase 3 | por confirmar |
+| EA App | fase 4 | por confirmar | por confirmar |
+
+## Configuración
+
+La guía paso a paso (instalación, Steam, IGDB, TMDB, Excel, chat con Ollama y problemas frecuentes) está en
+[docs/CONFIGURACION.md](docs/CONFIGURACION.md).
+
+## Instalar
+
+Cada push compila un instalador en GitHub Actions: abre la pestaña **Actions**, entra en la última ejecución de
+"Compilar para Windows" y descarga el artefacto `instalador-windows`.
+
+Para compilar en tu PC necesitas [Node.js 22](https://nodejs.org), [Rust](https://rustup.rs) y los
+[requisitos de Tauri para Windows](https://tauri.app/start/prerequisites/). Luego:
+
+```
+npm install
+npm run tauri dev      # abrir en modo desarrollo
+npm run tauri build    # crear el instalador
+```
+
+## Steam
+
+1. Pide una clave API en <https://steamcommunity.com/dev/apikey> (en dominio vale `localhost`).
+2. En **Ajustes** (icono ⚙ arriba a la derecha), pega la clave y tu perfil (SteamID64, URL del perfil o tu nombre de URL personalizada).
+3. Pulsa **Sincronizar biblioteca y deseados**.
+
+La clave se guarda solo en la base local. Las horas de Steam son el total de la cuenta.
+
+## Fichas y portadas (IGDB)
+
+Las portadas, el año, los géneros y las consolas salen de [IGDB](https://www.igdb.com), que cubre PC y consolas
+(PS2, PS3, GBA, NDS, 3DS, Switch…). Hace falta una aplicación de desarrollador de Twitch, gratuita:
+
+1. Entra en <https://dev.twitch.tv/console/apps/create> (necesita una cuenta de Twitch con verificación en dos pasos).
+2. Nombre cualquiera, URL de redirección `http://localhost`, categoría "Application Integration", tipo "Confidential".
+3. Copia el Client ID, genera un Client Secret y pégalos en **Ajustes** (icono ⚙ arriba a la derecha).
+
+"Buscar fichas que faltan" rellena las de todos los juegos cuyo nombre coincide exactamente (también con nombres
+alternativos, como los títulos en español). Para el resto, abre el juego y usa "Buscar ficha y portada". Cada juego
+puede llevar su consola; si la ficha es de una sola consola se pone sola.
+
+## Importar el Excel
+
+- Solo se leen las hojas cuyo nombre es un año (2019, 2020…).
+- Columna A: juego. Columna B: horas de ese año. Columna C: notas.
+- El color de fondo del juego es el estado: verde completado, amarillo en curso, naranja abandonado,
+  azul claro juego como servicio, sin color pendiente.
+- Un juego en verde toma como año de completado el nombre de la hoja. Si la nota dice "PLATINO" o "AL 100%",
+  queda como "Completado al 100%".
+- Si un juego aparece en varios años, se suman las horas y manda el estado del último año.
+- Si un juego está en una tienda sincronizada, se enlaza por título; si la tienda ya tiene horas, se respetan las
+  de la tienda. El resto se añade como juego "Excel".
+- Horas raras: "61,2" se lee como 61,2; "55-65" como 60; "20(?)" como 20; si Excel convirtió "5.10" en una fecha,
+  se recupera como 5,1. La vista previa avisa de cada caso antes de importar.
+
+Si importas el Excel antes de conectar una tienda, no pasa nada: cada sincronización enlaza los juegos del Excel que
+aparezcan en esa tienda (también hay un botón **Enlazar Excel con tiendas**). El juego de la tienda recibe estado, año,
+notas y etiquetas sin pisar lo que ya tuviera, y las horas del Excel solo si la tienda no tiene. El duplicado del Excel
+desaparece.
+
+Volver a importar sobrescribe estado, año y notas con lo que diga el Excel; las etiquetas no se tocan.
+
+## Estructura
+
+```
+src/                 interfaz (React + TypeScript)
+src-tauri/src/
+  db.rs              SQLite: juegos sincronizados aparte de tus datos (estado, año, notas, etiquetas)
+  steam.rs           conector de Steam (Steam Web API)
+  xlsx.rs            lector de .xlsx que también lee el color de las celdas
+  import_excel.rs    traducción del Excel a estados, años y horas
+  covers.rs          búsqueda de portadas para juegos del Excel
+  lib.rs             comandos que usa la interfaz
+```
+
+Pruebas: `cargo test --manifest-path src-tauri/Cargo.toml`.

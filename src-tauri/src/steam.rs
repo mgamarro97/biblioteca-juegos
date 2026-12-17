@@ -1,0 +1,338 @@
+//! Conector de Steam basado en la Steam Web API oficial.
+//!
+//! - Biblioteca y horas: `IPlayerService/GetOwnedGames` (necesita clave API).
+//! - Deseados: `IWishlistService/GetWishlist` + `IStoreBrowseService/GetItems`
+//!   para nombres y precios.
+//!
+//! El perfil y los "detalles de juego" tienen que ser visibles para la clave
+//! usada. Con la clave de tu propia cuenta lo son siempre.
+
+use serde::Deserialize;
+use serde_json::json;
+
+use crate::db::{SyncedGame, SyncedWish};
+use crate::error::{AppError, AppResult};
+
+const API: &str = "https://api.steampowered.com";
+pub const PLATFORM: &str = "steam";
+
+pub fn cover_url(appid: u64) -> String {
+    format!("https://cdn.akamai.steamstatic.com/steam/apps/{appid}/header.jpg")
+}
+
+pub fn store_url(appid: u64) -> String {
+    format!("https://store.steampowered.com/app/{appid}/")
+}
+
+/// Acepta un SteamID64, una URL de perfil o un nombre de URL personalizada.
+pub enum SteamIdInput {
+    Id(String),
+    Vanity(String),
+}
+
+pub fn parse_steam_id_input(input: &str) -> AppResult<SteamIdInput> {
+    let s = input.trim().trim_end_matches('/');
+    if s.is_empty() {
+        return Err(AppError::Invalid("Falta tu SteamID o la URL de tu perfil".into()));
+    }
+    let last = s.rsplit('/').next().unwrap_or(s);
+    let is_id = |v: &str| v.len() == 17 && v.starts_with("7656") && v.chars().all(|c| c.is_ascii_digit());
+    if s.contains("/profiles/") {
+        return if is_id(last) {
+            Ok(SteamIdInput::Id(last.into()))
+        } else {
+            Err(AppError::Invalid("La URL de perfil no contiene un SteamID válido".into()))
+        };
+    }
+    if is_id(last) {
+        return Ok(SteamIdInput::Id(last.into()));
+    }
+    Ok(SteamIdInput::Vanity(last.into()))
+}
+
+pub async fn resolve_steam_id(client: &reqwest::Client, key: &str, input: &str) -> AppResult<String> {
+    match parse_steam_id_input(input)? {
+        SteamIdInput::Id(id) => Ok(id),
+        SteamIdInput::Vanity(name) => {
+            #[derive(Deserialize)]
+            struct R {
+                response: Inner,
+            }
+            #[derive(Deserialize)]
+            struct Inner {
+                success: i64,
+                steamid: Option<String>,
+            }
+            let r: R = client
+                .get(format!("{API}/ISteamUser/ResolveVanityURL/v1/"))
+                .query(&[("key", key), ("vanityurl", name.as_str())])
+                .send()
+                .await?
+                .error_for_status()
+                .map_err(map_status)?
+                .json()
+                .await?;
+            match (r.response.success, r.response.steamid) {
+                (1, Some(id)) => Ok(id),
+                _ => Err(AppError::Steam(format!("No encuentro el perfil de Steam \"{name}\""))),
+            }
+        }
+    }
+}
+
+fn map_status(e: reqwest::Error) -> AppError {
+    match e.status().map(|s| s.as_u16()) {
+        Some(401) | Some(403) => AppError::Steam("Steam rechazó la clave API. Revísala en Ajustes.".into()),
+        Some(429) => AppError::Steam("Steam está limitando las peticiones. Prueba en unos minutos.".into()),
+        _ => AppError::Http(e),
+    }
+}
+
+// ---------- Biblioteca ----------
+
+#[derive(Deserialize)]
+struct OwnedGamesResponse {
+    response: OwnedGamesInner,
+}
+
+#[derive(Deserialize)]
+struct OwnedGamesInner {
+    games: Option<Vec<OwnedGame>>,
+}
+
+#[derive(Deserialize)]
+struct OwnedGame {
+    appid: u64,
+    name: Option<String>,
+    #[serde(default)]
+    playtime_forever: i64,
+    rtime_last_played: Option<i64>,
+}
+
+pub fn parse_owned_games(body: &str) -> AppResult<Vec<SyncedGame>> {
+    let r: OwnedGamesResponse = serde_json::from_str(body)?;
+    let games = r.response.games.ok_or_else(|| {
+        AppError::Steam(
+            "Steam no devolvió juegos. Comprueba que los \"detalles de juego\" de tu perfil no son privados, \
+             o usa la clave API de tu propia cuenta."
+                .into(),
+        )
+    })?;
+    Ok(games
+        .into_iter()
+        .map(|g| SyncedGame {
+            external_id: g.appid.to_string(),
+            title: g.name.unwrap_or_else(|| format!("App {}", g.appid)),
+            playtime_minutes: g.playtime_forever,
+            last_played: g.rtime_last_played.filter(|t| *t > 0),
+            cover_url: Some(cover_url(g.appid)),
+        })
+        .collect())
+}
+
+pub async fn fetch_owned_games(client: &reqwest::Client, key: &str, steam_id: &str) -> AppResult<Vec<SyncedGame>> {
+    let body = client
+        .get(format!("{API}/IPlayerService/GetOwnedGames/v1/"))
+        .query(&[
+            ("key", key),
+            ("steamid", steam_id),
+            ("include_appinfo", "1"),
+            ("include_played_free_games", "1"),
+            ("format", "json"),
+        ])
+        .send()
+        .await?
+        .error_for_status()
+        .map_err(map_status)?
+        .text()
+        .await?;
+    parse_owned_games(&body)
+}
+
+// ---------- Deseados ----------
+
+#[derive(Deserialize)]
+struct WishlistResponse {
+    response: WishlistInner,
+}
+
+#[derive(Deserialize)]
+struct WishlistInner {
+    #[serde(default)]
+    items: Vec<WishlistItem>,
+}
+
+#[derive(Deserialize, Debug, PartialEq)]
+pub struct WishlistItem {
+    pub appid: u64,
+    pub priority: Option<i64>,
+    pub date_added: Option<i64>,
+}
+
+pub fn parse_wishlist(body: &str) -> AppResult<Vec<WishlistItem>> {
+    let r: WishlistResponse = serde_json::from_str(body)?;
+    Ok(r.response.items)
+}
+
+#[derive(Deserialize)]
+struct StoreItemsResponse {
+    response: StoreItemsInner,
+}
+
+#[derive(Deserialize)]
+struct StoreItemsInner {
+    #[serde(default)]
+    store_items: Vec<StoreItem>,
+}
+
+#[derive(Deserialize, Debug, Default)]
+pub struct StoreItem {
+    pub appid: Option<u64>,
+    pub name: Option<String>,
+    pub best_purchase_option: Option<PurchaseOption>,
+    pub is_free: Option<bool>,
+}
+
+#[derive(Deserialize, Debug, Default)]
+pub struct PurchaseOption {
+    pub formatted_final_price: Option<String>,
+    pub formatted_original_price: Option<String>,
+    pub discount_pct: Option<i64>,
+}
+
+pub fn parse_store_items(body: &str) -> AppResult<Vec<StoreItem>> {
+    let r: StoreItemsResponse = serde_json::from_str(body)?;
+    Ok(r.response.store_items)
+}
+
+pub fn build_wishlist(items: Vec<WishlistItem>, details: &[StoreItem]) -> Vec<SyncedWish> {
+    items
+        .into_iter()
+        .map(|it| {
+            let d = details.iter().find(|d| d.appid == Some(it.appid));
+            let price_opt = d.and_then(|d| d.best_purchase_option.as_ref());
+            let free = d.and_then(|d| d.is_free).unwrap_or(false);
+            SyncedWish {
+                external_id: it.appid.to_string(),
+                title: d
+                    .and_then(|d| d.name.clone())
+                    .unwrap_or_else(|| format!("App {}", it.appid)),
+                added_at: it.date_added,
+                // Steam usa prioridad 0 para "sin ordenar".
+                priority: it.priority.filter(|p| *p > 0),
+                price: if free {
+                    Some("Gratis".into())
+                } else {
+                    price_opt.and_then(|p| p.formatted_final_price.clone())
+                },
+                original_price: price_opt.and_then(|p| p.formatted_original_price.clone()),
+                discount_pct: price_opt.and_then(|p| p.discount_pct).filter(|d| *d > 0),
+                cover_url: Some(cover_url(it.appid)),
+                store_url: Some(store_url(it.appid)),
+            }
+        })
+        .collect()
+}
+
+pub async fn fetch_wishlist(client: &reqwest::Client, key: &str, steam_id: &str) -> AppResult<Vec<SyncedWish>> {
+    let body = client
+        .get(format!("{API}/IWishlistService/GetWishlist/v1/"))
+        .query(&[("key", key), ("steamid", steam_id)])
+        .send()
+        .await?
+        .error_for_status()
+        .map_err(map_status)?
+        .text()
+        .await?;
+    let items = parse_wishlist(&body)?;
+
+    let mut details = Vec::new();
+    for chunk in items.chunks(100) {
+        let input = json!({
+            "ids": chunk.iter().map(|i| json!({ "appid": i.appid })).collect::<Vec<_>>(),
+            "context": { "language": "spanish", "country_code": "ES" },
+            "data_request": { "include_all_purchase_options": true }
+        });
+        let res = client
+            .get(format!("{API}/IStoreBrowseService/GetItems/v1/"))
+            .query(&[("input_json", input.to_string())])
+            .send()
+            .await?;
+        // Si falla la consulta de nombres, la lista se guarda igualmente con los ids.
+        if let Ok(res) = res.error_for_status()
+            && let Ok(items) = parse_store_items(&res.text().await?) {
+                details.extend(items);
+            }
+    }
+    Ok(build_wishlist(items, &details))
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn steam_id_inputs() {
+        let id = "76561197960287930";
+        assert!(matches!(parse_steam_id_input(id).unwrap(), SteamIdInput::Id(v) if v == id));
+        assert!(matches!(
+            parse_steam_id_input(&format!("https://steamcommunity.com/profiles/{id}/")).unwrap(),
+            SteamIdInput::Id(v) if v == id
+        ));
+        assert!(matches!(
+            parse_steam_id_input("https://steamcommunity.com/id/mario/").unwrap(),
+            SteamIdInput::Vanity(v) if v == "mario"
+        ));
+        assert!(matches!(parse_steam_id_input("mario").unwrap(), SteamIdInput::Vanity(v) if v == "mario"));
+        assert!(parse_steam_id_input("  ").is_err());
+        assert!(parse_steam_id_input("https://steamcommunity.com/profiles/123/").is_err());
+    }
+
+    #[test]
+    fn owned_games_parse() {
+        let body = r#"{"response":{"game_count":2,"games":[
+            {"appid":620,"name":"Portal 2","playtime_forever":754,"rtime_last_played":1700000000,"img_icon_url":"x"},
+            {"appid":10,"playtime_forever":0,"rtime_last_played":0}
+        ]}}"#;
+        let games = parse_owned_games(body).unwrap();
+        assert_eq!(games.len(), 2);
+        assert_eq!(games[0].title, "Portal 2");
+        assert_eq!(games[0].playtime_minutes, 754);
+        assert_eq!(games[0].last_played, Some(1700000000));
+        assert_eq!(games[1].title, "App 10");
+        assert_eq!(games[1].last_played, None);
+    }
+
+    #[test]
+    fn private_profile_is_reported() {
+        let err = parse_owned_games(r#"{"response":{}}"#).unwrap_err();
+        assert!(err.to_string().contains("privados"));
+    }
+
+    #[test]
+    fn wishlist_with_details() {
+        let items = parse_wishlist(
+            r#"{"response":{"items":[{"appid":1,"priority":2,"date_added":5},{"appid":2,"priority":0,"date_added":6},{"appid":3,"priority":1}]}}"#,
+        )
+        .unwrap();
+        let details = parse_store_items(
+            r#"{"response":{"store_items":[
+              {"appid":1,"name":"Uno","best_purchase_option":{"formatted_final_price":"9,99€","formatted_original_price":"19,99€","discount_pct":50}},
+              {"appid":2,"name":"Dos","is_free":true}
+            ]}}"#,
+        )
+        .unwrap();
+        let w = build_wishlist(items, &details);
+        assert_eq!(w[0].title, "Uno");
+        assert_eq!(w[0].price.as_deref(), Some("9,99€"));
+        assert_eq!(w[0].discount_pct, Some(50));
+        assert_eq!(w[1].price.as_deref(), Some("Gratis"));
+        assert_eq!(w[1].priority, None);
+        assert_eq!(w[2].title, "App 3");
+    }
+
+    #[test]
+    fn empty_wishlist() {
+        assert!(parse_wishlist(r#"{"response":{}}"#).unwrap().is_empty());
+    }
+}

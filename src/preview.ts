@@ -1,0 +1,316 @@
+// Modo vista previa: cuando la interfaz se abre en un navegador normal (fuera de la app),
+// los comandos se resuelven aquí con datos de ejemplo guardados en localStorage.
+// Sirve para enseñar y revisar la UI sin instalar nada.
+import type { Game, ImportPreview, ImportSummary, Kind, OllamaStatus, Settings, SyncResult, Tag, Wish } from "./api";
+
+const kindOf = (platform: string): Kind =>
+  platform.endsWith("_serie") ? "serie" : platform.endsWith("_pelicula") ? "pelicula" : "juego";
+
+export const isPreview = typeof window !== "undefined" && !("__TAURI_INTERNALS__" in window);
+
+const STORE = "biblioteca-preview-v1";
+
+interface State {
+  games: Game[];
+  wishes: Wish[];
+}
+
+const SAMPLE: State = {
+  games: [
+    sample("steam", "2379780", "Balatro", 21000, "completado_100", 2025, ["roguelike"]),
+    sample("steam", "1145350", "Hades II", 13000, "live_service", 2025, ["roguelike"]),
+    sample("steam", "1030300", "Hollow Knight: Silksong", 8300, "completado_100", 2025, ["metroidvania"]),
+    sample("steam", "2246340", "Monster Hunter Wilds", 2350, "completado", 2025, []),
+    sample("manual", "nier automata", "NieR: Automata", 2085, "jugando", null, []),
+    sample("manual", "alan wake 2", "Alan Wake 2", 0, "sin_empezar", null, []),
+  ],
+  wishes: [
+    {
+      kind: "juego",
+      platform: "steam",
+      externalId: "1245620",
+      title: "Elden Ring",
+      addedAt: 1700000000,
+      priority: 1,
+      price: "23,99€",
+      originalPrice: "59,99€",
+      discountPct: 60,
+      coverUrl: "https://cdn.akamai.steamstatic.com/steam/apps/1245620/header.jpg",
+      storeUrl: "https://store.steampowered.com/app/1245620/",
+      storeLabel: null,
+      console: null,
+      notes: null,
+    },
+  ],
+};
+
+function sample(
+  platform: string,
+  id: string,
+  title: string,
+  minutes: number,
+  status: Game["status"],
+  year: number | null,
+  tags: string[],
+): Game {
+  return {
+    kind: kindOf(platform),
+    platform,
+    externalId: id,
+    title,
+    playtimeMinutes: minutes,
+    lastPlayed: null,
+    coverUrl: platform === "steam" ? `https://cdn.akamai.steamstatic.com/steam/apps/${id}/header.jpg` : null,
+    status,
+    completedYear: year,
+    playtimeOverrideMinutes: null,
+    notes: null,
+    console: null,
+    season: null,
+    episode: null,
+    tags,
+    meta: null,
+  };
+}
+
+let state: State | null = null;
+
+async function load(): Promise<State> {
+  if (state) return state;
+  let saved: string | null = null;
+  try {
+    saved = localStorage.getItem(STORE);
+  } catch {
+    /* almacenamiento no disponible */
+  }
+  if (saved) {
+    state = JSON.parse(saved) as State;
+    return state;
+  }
+  // Si junto a la página hay un preview-data.json, se usa en lugar de los ejemplos.
+  try {
+    const res = await fetch("./preview-data.json");
+    if (res.ok) state = (await res.json()) as State;
+  } catch {
+    /* sin datos externos */
+  }
+  state ??= structuredClone(SAMPLE);
+  // Datos guardados por versiones anteriores de la vista previa: sin tipo.
+  state.games.forEach((g) => (g.kind ??= kindOf(g.platform)));
+  state.wishes.forEach((w) => (w.kind ??= kindOf(w.platform)));
+  return state;
+}
+
+function save() {
+  try {
+    if (state) localStorage.setItem(STORE, JSON.stringify(state));
+  } catch {
+    /* almacenamiento no disponible: los cambios duran hasta recargar */
+  }
+}
+
+export function resetPreview() {
+  try {
+    localStorage.removeItem(STORE);
+  } catch {
+    /* nada que borrar */
+  }
+  state = null;
+}
+
+type Args = Record<string, unknown>;
+
+async function update(args: Args, f: (g: Game) => void) {
+  const s = await load();
+  const g = s.games.find((x) => x.platform === args.platform && x.externalId === args.externalId);
+  if (g) f(g);
+  save();
+}
+
+const onlyInApp = (what: string) => Promise.reject(`${what} solo funciona en la app instalada. Esto es una vista previa.`);
+
+export async function previewInvoke<T>(cmd: string, args: Args = {}): Promise<T> {
+  const s = await load();
+  const r = (v: unknown) => v as T;
+  switch (cmd) {
+    case "get_settings":
+      return r({
+        steamApiKeySet: false,
+        steamId: null,
+        steamLastSync: null,
+        igdbConfigured: false,
+        tmdbConfigured: false,
+        watchSearchConfigured: false,
+        appVersion: "vista previa",
+        consoles: ["PC", "PS2", "PS3", "GBA", "NDS", "3DS", "Switch"],
+      } satisfies Settings);
+    case "list_games":
+      return r([...s.games].sort((a, b) => a.title.localeCompare(b.title, "es", { sensitivity: "base" })));
+    case "list_wishlist":
+      return r(s.wishes);
+    case "list_tags": {
+      const counts = new Map<string, number>();
+      s.games.forEach((g) => g.tags.forEach((t) => counts.set(t, (counts.get(t) ?? 0) + 1)));
+      return r(
+        [...counts]
+          .map(([name, count]) => ({ name, count }) satisfies Tag)
+          .sort((a, b) => a.name.localeCompare(b.name, "es", { sensitivity: "base" })),
+      );
+    }
+    case "set_status":
+      await update(args, (g) => (g.status = (args.status as Game["status"]) ?? null));
+      return r(undefined);
+    case "set_completed_year":
+      await update(args, (g) => (g.completedYear = (args.year as number | null) ?? null));
+      return r(undefined);
+    case "set_manual_hours":
+      await update(args, (g) => {
+        const h = args.hours as number | null;
+        g.playtimeOverrideMinutes = h == null ? null : Math.round(h * 60);
+      });
+      return r(undefined);
+    case "set_notes":
+      await update(args, (g) => (g.notes = (args.notes as string | null) ?? null));
+      return r(undefined);
+    case "add_tag":
+      await update(args, (g) => {
+        const t = String(args.tag).trim();
+        const existing = s.games.flatMap((x) => x.tags).find((x) => x.toLowerCase() === t.toLowerCase());
+        const name = existing ?? t;
+        if (t && !g.tags.includes(name)) g.tags = [...g.tags, name].sort((a, b) => a.localeCompare(b, "es"));
+      });
+      return r(undefined);
+    case "remove_tag":
+      await update(args, (g) => (g.tags = g.tags.filter((t) => t !== args.tag)));
+      return r(undefined);
+    case "save_steam_settings":
+      return onlyInApp("Conectar Steam");
+    case "sync_steam":
+      return onlyInApp("Sincronizar Steam") as Promise<T & SyncResult>;
+    case "preview_excel_import":
+      return onlyInApp("Importar el Excel") as Promise<T & ImportPreview>;
+    case "apply_excel_import":
+      return onlyInApp("Importar el Excel") as Promise<T & ImportSummary>;
+    case "sync_wishlists":
+      return onlyInApp("Sincronizar deseados");
+    case "add_wish": {
+      const title = String(args.title ?? "").trim();
+      if (!title) return Promise.reject("Escribe el nombre del juego");
+      const url = (args.url as string | null)?.trim() || null;
+      if (url && !/^https?:\/\//.test(url)) return Promise.reject("El enlace tiene que empezar por https://");
+      const kind = (args.kind as Kind) ?? "juego";
+      s.wishes.push({
+        kind,
+        platform: `propio_${kind}`,
+        externalId: String(Date.now()),
+        title,
+        addedAt: Math.floor(Date.now() / 1000),
+        priority: null,
+        price: null,
+        originalPrice: null,
+        discountPct: null,
+        coverUrl: null,
+        storeUrl: url,
+        storeLabel: (args.storeLabel as string | null)?.trim() || null,
+        console: (args.console as string | null) || null,
+        notes: (args.notes as string | null)?.trim() || null,
+      });
+      save();
+      return r(undefined);
+    }
+    case "remove_wish":
+      s.wishes = s.wishes.filter((w) => !(w.platform === args.platform && w.externalId === args.externalId));
+      save();
+      return r(undefined);
+    case "add_item": {
+      const kind = args.kind as Kind;
+      const title = String(args.title ?? "").trim();
+      if (!title) return Promise.reject("Escribe el nombre");
+      const id = title.toLowerCase();
+      if (s.games.some((g) => g.kind === kind && g.title.toLowerCase() === id))
+        return Promise.reject(`"${title}" ya está en la biblioteca`);
+      s.games.push({ ...sample(`propio_${kind}`, id, title, 0, null, null, []), kind });
+      save();
+      return r(undefined);
+    }
+    case "delete_item":
+      s.games = s.games.filter((g) => !(g.platform === args.platform && g.externalId === args.externalId));
+      save();
+      return r(undefined);
+    case "save_tmdb_settings":
+      return onlyInApp("Conectar TMDB");
+    case "sync_watch":
+    case "refresh_watch":
+      return onlyInApp("Saber dónde ver series y películas (TMDB)");
+    case "set_progress":
+      await update(args, (g) => {
+        g.season = (args.season as number | null) ?? null;
+        g.episode = (args.episode as number | null) ?? null;
+      });
+      return r(undefined);
+    case "set_console":
+      await update(args, (g) => (g.console = (args.console as string | null) || null));
+      return r(undefined);
+    case "clear_metadata":
+      await update(args, (g) => (g.meta = null));
+      return r(undefined);
+    case "save_igdb_settings":
+      return onlyInApp("Conectar IGDB");
+    case "search_metadata":
+    case "apply_metadata":
+      return onlyInApp("Buscar fichas en IGDB");
+    case "fetch_missing_metadata":
+      return onlyInApp("Buscar fichas en IGDB");
+    case "link_excel_games":
+      return onlyInApp("Enlazar con las tiendas");
+    case "fetch_missing_covers":
+      return onlyInApp("Buscar portadas");
+    case "ollama_status":
+    case "save_ollama_settings":
+    case "pull_ollama_model":
+      return r({
+        url: "http://localhost:11434",
+        model: "qwen3.5:9b",
+        reachable: true,
+        modelInstalled: true,
+        models: ["qwen3.5:9b"],
+      } satisfies OllamaStatus);
+    case "check_update":
+    case "install_update":
+      return onlyInApp("Buscar actualizaciones");
+    case "assistant_plan":
+    case "assistant_apply":
+      return onlyInApp("El asistente con el modelo local");
+    case "refresh_item":
+      return onlyInApp("Actualizar un título");
+    case "find_trailer":
+    case "fetch_missing_trailers":
+      return onlyInApp("Buscar tráileres con el modelo local");
+    case "set_trailer": {
+      const url = (args.url as string | null) ?? null;
+      const releaseDate = (args.releaseDate as string | null) ?? null;
+      await update(args, (g) => Object.assign(g, { trailerUrl: url, releaseDate, trailerCheckedAt: Date.now() / 1000 }));
+      const w = s.wishes.find((x) => x.platform === args.platform && x.externalId === args.externalId);
+      if (w) Object.assign(w, { trailerUrl: url, releaseDate });
+      save();
+      return r(undefined);
+    }
+    case "save_ollama_search_key":
+      return onlyInApp("La búsqueda web de Ollama");
+    case "backlog_chat": {
+      // Sin modelo en el navegador: respuesta de ejemplo con tres juegos del backlog.
+      await new Promise((ok) => setTimeout(ok, 900));
+      const pending = s.games.filter(
+        (g) => g.kind === "juego" && (g.status === "sin_empezar" || (g.status == null && (g.playtimeOverrideMinutes ?? g.playtimeMinutes) === 0)),
+      );
+      const picks = [...pending].sort(() => Math.random() - 0.5).slice(0, 3);
+      if (!picks.length) return r("Tu backlog está vacío, ¡no hay nada que elegir!");
+      return r(
+        "(Vista previa: respuesta de ejemplo. En la app contesta Qwen desde tu PC.)\n\nTe propongo:\n" +
+          picks.map((g, i) => `${i + 1}. ${g.title}: encaja con lo que buscas.`).join("\n"),
+      );
+    }
+    default:
+      return Promise.reject(`Comando desconocido: ${cmd}`);
+  }
+}

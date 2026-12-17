@@ -1,0 +1,290 @@
+//! Fichas de series y películas (póster, año, géneros, sinopsis) desde TMDB.
+//!
+//! TMDB es gratuita para uso personal. Acepta tanto la "API Key" corta (v3) como
+//! el "API Read Access Token" largo (v4); la app detecta cuál es.
+
+use std::collections::HashMap;
+use std::sync::Mutex;
+
+use serde::{Deserialize, Serialize};
+
+use crate::db::GameMeta;
+use crate::error::{AppError, AppResult};
+use crate::kinds;
+
+const API: &str = "https://api.themoviedb.org/3";
+
+pub fn poster_url(path: &str) -> String {
+    format!("https://image.tmdb.org/t/p/w342{path}")
+}
+
+#[derive(Deserialize)]
+struct SearchResponse {
+    #[serde(default)]
+    results: Vec<Item>,
+}
+
+#[derive(Deserialize)]
+struct Item {
+    id: i64,
+    // Películas
+    title: Option<String>,
+    original_title: Option<String>,
+    release_date: Option<String>,
+    // Series
+    name: Option<String>,
+    original_name: Option<String>,
+    first_air_date: Option<String>,
+    poster_path: Option<String>,
+    overview: Option<String>,
+    #[serde(default)]
+    genre_ids: Vec<i64>,
+}
+
+#[derive(Deserialize)]
+struct GenreList {
+    #[serde(default)]
+    genres: Vec<Genre>,
+}
+
+#[derive(Deserialize)]
+struct Genre {
+    id: i64,
+    name: String,
+}
+
+pub fn parse_search(body: &str, genres: &HashMap<i64, String>) -> AppResult<Vec<GameMeta>> {
+    let r: SearchResponse = serde_json::from_str(body)?;
+    Ok(r.results
+        .into_iter()
+        .filter_map(|i| {
+            let name = i.title.or(i.name)?;
+            let original = i.original_title.or(i.original_name).filter(|o| *o != name);
+            let date = i.release_date.or(i.first_air_date).unwrap_or_default();
+            Some(GameMeta {
+                igdb_id: i.id,
+                name,
+                cover_url: i.poster_path.as_deref().map(poster_url),
+                release_year: date.get(..4).and_then(|y| y.parse().ok()),
+                release_date: (date.len() == 10).then(|| date.clone()),
+                genres: i.genre_ids.iter().filter_map(|g| genres.get(g).cloned()).collect(),
+                summary: i.overview.filter(|o| !o.trim().is_empty()),
+                platforms: Vec::new(),
+                aliases: original.into_iter().collect(),
+            })
+        })
+        .collect())
+}
+
+/// Dónde ver un título en un país (datos de JustWatch servidos por TMDB).
+#[derive(Debug, Clone, Default, Serialize, Deserialize, PartialEq)]
+#[serde(rename_all = "camelCase")]
+pub struct WatchInfo {
+    pub tmdb_id: i64,
+    pub country: String,
+    /// Página de TMDB con los enlaces a cada servicio.
+    pub link: Option<String>,
+    /// Incluido en una suscripción (Netflix, Max…).
+    pub flatrate: Vec<String>,
+    /// Gratis, con o sin anuncios.
+    pub free: Vec<String>,
+    pub rent: Vec<String>,
+    pub buy: Vec<String>,
+    pub updated_at: i64,
+    /// None: datos de TMDB. "busqueda": sacado por el modelo local de una búsqueda web.
+    #[serde(default)]
+    pub source: Option<String>,
+}
+
+#[derive(Deserialize)]
+struct ProvidersResponse {
+    #[serde(default)]
+    results: HashMap<String, CountryProviders>,
+}
+
+#[derive(Deserialize, Default)]
+struct CountryProviders {
+    link: Option<String>,
+    #[serde(default)]
+    flatrate: Vec<Provider>,
+    #[serde(default)]
+    free: Vec<Provider>,
+    #[serde(default)]
+    ads: Vec<Provider>,
+    #[serde(default)]
+    rent: Vec<Provider>,
+    #[serde(default)]
+    buy: Vec<Provider>,
+}
+
+#[derive(Deserialize)]
+struct Provider {
+    provider_name: String,
+    #[serde(default)]
+    display_priority: i64,
+}
+
+fn names(mut list: Vec<Provider>) -> Vec<String> {
+    list.sort_by_key(|p| p.display_priority);
+    let mut out: Vec<String> = Vec::new();
+    for p in list {
+        if !out.contains(&p.provider_name) {
+            out.push(p.provider_name);
+        }
+    }
+    out
+}
+
+pub fn parse_providers(body: &str, tmdb_id: i64, country: &str, now: i64) -> AppResult<WatchInfo> {
+    let mut r: ProvidersResponse = serde_json::from_str(body)?;
+    let c = r.results.remove(country).unwrap_or_default();
+    let mut free = c.free;
+    free.extend(c.ads);
+    Ok(WatchInfo {
+        tmdb_id,
+        country: country.to_owned(),
+        link: c.link,
+        flatrate: names(c.flatrate),
+        free: names(free),
+        rent: names(c.rent),
+        buy: names(c.buy),
+        updated_at: now,
+        source: None,
+    })
+}
+
+pub struct Tmdb {
+    genres: Mutex<HashMap<&'static str, HashMap<i64, String>>>,
+}
+
+fn with_auth(req: reqwest::RequestBuilder, key: &str) -> reqwest::RequestBuilder {
+    // El token de lectura (v4) es un JWT largo; la API key (v3) son 32 caracteres.
+    if key.len() > 60 {
+        req.bearer_auth(key)
+    } else {
+        req.query(&[("api_key", key)])
+    }
+}
+
+fn path_for(kind: &str) -> AppResult<&'static str> {
+    match kind {
+        kinds::MOVIE => Ok("movie"),
+        kinds::SERIES => Ok("tv"),
+        _ => Err(AppError::Invalid("TMDB solo tiene series y películas".into())),
+    }
+}
+
+impl Tmdb {
+    pub fn new() -> Self {
+        Self { genres: Mutex::new(HashMap::new()) }
+    }
+
+    async fn genres(&self, http: &reqwest::Client, key: &str, path: &'static str) -> HashMap<i64, String> {
+        if let Some(g) = self.genres.lock().unwrap_or_else(|e| e.into_inner()).get(path) {
+            return g.clone();
+        }
+        let req = with_auth(http.get(format!("{API}/genre/{path}/list")), key).query(&[("language", "es-ES")]);
+        let map: HashMap<i64, String> = match req.send().await {
+            Ok(res) if res.status().is_success() => res
+                .json::<GenreList>()
+                .await
+                .map(|l| l.genres.into_iter().map(|g| (g.id, g.name)).collect())
+                .unwrap_or_default(),
+            _ => HashMap::new(),
+        };
+        if !map.is_empty() {
+            self.genres.lock().unwrap_or_else(|e| e.into_inner()).insert(path, map.clone());
+        }
+        map
+    }
+
+    pub async fn watch_providers(
+        &self,
+        http: &reqwest::Client,
+        key: &str,
+        kind: &str,
+        tmdb_id: i64,
+        country: &str,
+    ) -> AppResult<WatchInfo> {
+        let path = path_for(kind)?;
+        let res = with_auth(http.get(format!("{API}/{path}/{tmdb_id}/watch/providers")), key).send().await?;
+        if res.status().as_u16() == 401 {
+            return Err(AppError::Invalid("TMDB rechazó la clave. Revísala en Ajustes.".into()));
+        }
+        parse_providers(&res.error_for_status()?.text().await?, tmdb_id, country, crate::db::now())
+    }
+
+    pub async fn search(&self, http: &reqwest::Client, key: &str, kind: &str, title: &str) -> AppResult<Vec<GameMeta>> {
+        let path = path_for(kind)?;
+        let req = with_auth(http.get(format!("{API}/search/{path}")), key)
+            .query(&[("query", title.trim()), ("language", "es-ES"), ("include_adult", "false")]);
+        let res = req.send().await?;
+        match res.status().as_u16() {
+            401 => Err(AppError::Invalid("TMDB rechazó la clave. Revísala en Ajustes.".into())),
+            429 => Err(AppError::Invalid("TMDB está limitando las peticiones. Prueba en un minuto.".into())),
+            _ => {
+                let body = res.error_for_status()?.text().await?;
+                let genres = self.genres(http, key, path).await;
+                parse_search(&body, &genres)
+            }
+        }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn parses_movies_and_series() {
+        let genres = HashMap::from([(16, "Animación".to_string()), (878, "Ciencia ficción".to_string())]);
+        let movies = parse_search(
+            r#"{"page":1,"results":[{"id":149,"title":"Akira","original_title":"アキラ","release_date":"1988-07-16",
+               "poster_path":"/abc.jpg","overview":"Neo-Tokio...","genre_ids":[16,878,99]},
+               {"id":2,"title":"Sin fecha","release_date":"","overview":""}]}"#,
+            &genres,
+        )
+        .unwrap();
+        assert_eq!(movies[0].name, "Akira");
+        assert_eq!(movies[0].release_year, Some(1988));
+        assert_eq!(movies[0].release_date.as_deref(), Some("1988-07-16"));
+        assert_eq!(movies[0].cover_url.as_deref(), Some("https://image.tmdb.org/t/p/w342/abc.jpg"));
+        assert_eq!(movies[0].genres, vec!["Animación", "Ciencia ficción"]);
+        assert_eq!(movies[0].aliases, vec!["アキラ"]);
+        assert_eq!(movies[1].release_year, None);
+        assert_eq!(movies[1].summary, None);
+
+        let series = parse_search(
+            r#"{"results":[{"id":1,"name":"Frieren","original_name":"葬送のフリーレン","first_air_date":"2023-09-29"}]}"#,
+            &HashMap::new(),
+        )
+        .unwrap();
+        assert_eq!(series[0].name, "Frieren");
+        assert_eq!(series[0].release_year, Some(2023));
+    }
+
+    #[test]
+    fn parses_watch_providers() {
+        let body = r#"{"id":149,"results":{
+          "ES":{"link":"https://www.themoviedb.org/movie/149/watch?locale=ES",
+                "flatrate":[{"provider_name":"Filmin","display_priority":5},{"provider_name":"Netflix","display_priority":1}],
+                "ads":[{"provider_name":"Pluto TV","display_priority":9}],
+                "rent":[{"provider_name":"Apple TV","display_priority":2}],
+                "buy":[{"provider_name":"Apple TV","display_priority":2},{"provider_name":"Apple TV","display_priority":3}]},
+          "US":{"flatrate":[{"provider_name":"Hulu","display_priority":1}]}}}"#;
+        let w = parse_providers(body, 149, "ES", 10).unwrap();
+        assert_eq!(w.flatrate, vec!["Netflix", "Filmin"]);
+        assert_eq!(w.free, vec!["Pluto TV"]);
+        assert_eq!(w.rent, vec!["Apple TV"]);
+        assert_eq!(w.buy, vec!["Apple TV"]);
+        assert!(w.link.unwrap().contains("locale=ES"));
+        let none = parse_providers(r#"{"id":1,"results":{}}"#, 1, "ES", 10).unwrap();
+        assert!(none.flatrate.is_empty() && none.link.is_none());
+    }
+
+    #[test]
+    fn games_are_not_tmdb() {
+        assert!(path_for(kinds::GAME).is_err());
+        assert_eq!(path_for(kinds::SERIES).unwrap(), "tv");
+    }
+}
