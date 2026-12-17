@@ -79,7 +79,6 @@ export default function Library({ kind, games, tags, onChanged, onError, backlog
   const [platform, setPlatform] = useState("");
   const [status, setStatus] = useState("");
   const [tag, setTag] = useState("");
-  const [year, setYear] = useState("");
   const [consoleF, setConsoleF] = useState("");
   const [service, setService] = useState("");
   const [syncing, setSyncing] = useState(false);
@@ -110,10 +109,6 @@ export default function Library({ kind, games, tags, onChanged, onError, backlog
     () => [...new Set(games.map((g) => g.console).filter((c): c is string => !!c))].sort(),
     [games],
   );
-  const years = useMemo(
-    () => [...new Set(games.map((g) => g.completedYear).filter((y): y is number => y != null))].sort((a, b) => b - a),
-    [games],
-  );
 
   const shown = useMemo(() => {
     const q = query.trim().toLowerCase();
@@ -124,8 +119,7 @@ export default function Library({ kind, games, tags, onChanged, onError, backlog
         (!consoleF || g.console === consoleF) &&
         (!service || watchServices(g.watch).includes(service)) &&
         (!status || (status === "_none" ? g.status == null : g.status === status)) &&
-        (!tag || g.tags.includes(tag)) &&
-        (isGame || !year || String(g.completedYear) === year),
+        (!tag || g.tags.includes(tag)),
     );
     const byTitle = (a: Game, b: Game) => a.title.localeCompare(b.title, "es", { sensitivity: "base" });
     switch (sort) {
@@ -138,7 +132,7 @@ export default function Library({ kind, games, tags, onChanged, onError, backlog
       default:
         return list.sort(byTitle);
     }
-  }, [games, query, platform, consoleF, service, status, tag, year, sort]);
+  }, [games, query, platform, consoleF, service, status, tag, sort]);
 
   const totalMinutes = shown.reduce((s, g) => s + effectiveMinutes(g), 0);
   const current = games.find((g) => `${g.platform}:${g.externalId}` === selected) ?? null;
@@ -206,17 +200,6 @@ export default function Library({ kind, games, tags, onChanged, onError, backlog
               </option>
             ))}
           </select>
-          {/* En juegos no se filtra por año. */}
-          {!isGame && (
-            <select value={year} onChange={(e) => setYear(e.target.value)}>
-              <option value="">Cualquier año</option>
-              {years.map((y) => (
-                <option key={y} value={y}>
-                  Terminado en {y}
-                </option>
-              ))}
-            </select>
-          )}
           <select value={tag} onChange={(e) => setTag(e.target.value)}>
             <option value="">Todas las etiquetas</option>
             {kindTags.map((t) => (
