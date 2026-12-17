@@ -206,8 +206,6 @@ export default function Dashboard({ games, wishes, onOpen, onChanged, onError }:
 
 function PlayingCard({ g, onOpen }: { g: Game; onOpen: () => void }) {
   const minutes = effectiveMinutes(g);
-  const main = g.hltb?.main ?? null;
-  const pct = main ? Math.min(100, Math.round((minutes / main) * 100)) : null;
   const last = since(g.lastPlayed);
   return (
     <button className="dash-card" onClick={onOpen}>
@@ -218,14 +216,6 @@ function PlayingCard({ g, onOpen }: { g: Game; onOpen: () => void }) {
           {sourceLabel(g)} · {formatHours(minutes)}
           {last ? ` · ${last}` : ""}
         </span>
-        {pct != null && (
-          <span className="dash-progress" title={`Historia principal: ${formatHours(main!)} según HowLongToBeat`}>
-            <span className="bar">
-              <span style={{ width: `${pct}%` }} />
-            </span>
-            <small>{pct >= 100 ? "Ya pasas la duración de la historia" : `~${pct} % de la historia (${formatHours(main!)})`}</small>
-          </span>
-        )}
       </div>
     </button>
   );

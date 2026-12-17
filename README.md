@@ -8,7 +8,7 @@ No lanza ni instala juegos. Todo se guarda en local, en una base SQLite dentro d
 ## Funcionalidades principales
 
 **Inicio**
-- Panel que se abre al arrancar (🏠 Inicio o **Ctrl+0**) con lo que tienes a medias: juegos **en curso** (horas, última partida y progreso frente a la historia de HowLongToBeat), series con **capítulos ya emitidos por ver** (con su **+1**) y próximos estrenos, y deseados en **mínimo histórico** o cerca según gg.deals. Al pulsar uno se abre su ficha.
+- Panel que se abre al arrancar (🏠 Inicio o **Ctrl+0**) con lo que tienes a medias: juegos **en curso** (horas y última partida), series con **capítulos ya emitidos por ver** (con su **+1**) y próximos estrenos, y deseados en **mínimo histórico** o cerca según gg.deals. Al pulsar uno se abre su ficha.
 
 **Biblioteca**
 - Juegos, series y películas en una sola app, con un selector para cambiar de categoría.
