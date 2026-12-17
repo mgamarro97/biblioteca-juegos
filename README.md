@@ -10,6 +10,7 @@ No lanza ni instala juegos. Todo se guarda en local, en una base SQLite dentro d
 |---|---|---|---|
 | Steam | ✅ | ✅ | ✅ (con precio y descuento) |
 | Excel de seguimiento | ✅ | ✅ | — |
+| Deseados propios | — | — | ✅ (cualquier consola) |
 | GOG | fase 2 | fase 2 (vía GOG Galaxy) | fase 2 |
 | Epic | fase 3 | fase 3 | por confirmar |
 | EA App | fase 4 | por confirmar | por confirmar |
@@ -35,6 +36,19 @@ npm run tauri build    # crear el instalador
 3. Pulsa **Sincronizar biblioteca y deseados**.
 
 La clave se guarda solo en la base local. Las horas de Steam son el total de la cuenta.
+
+## Fichas y portadas (IGDB)
+
+Las portadas, el año, los géneros y las consolas salen de [IGDB](https://www.igdb.com), que cubre PC y consolas
+(PS2, PS3, GBA, NDS, 3DS, Switch…). Hace falta una aplicación de desarrollador de Twitch, gratuita:
+
+1. Entra en <https://dev.twitch.tv/console/apps/create> (necesita una cuenta de Twitch con verificación en dos pasos).
+2. Nombre cualquiera, URL de redirección `http://localhost`, categoría "Application Integration", tipo "Confidential".
+3. Copia el Client ID, genera un Client Secret y pégalos en **Ajustes e importación**.
+
+"Buscar fichas que faltan" rellena las de todos los juegos cuyo nombre coincide exactamente (también con nombres
+alternativos, como los títulos en español). Para el resto, abre el juego y usa "Buscar ficha y portada". Cada juego
+puede llevar su consola; si la ficha es de una sola consola se pone sola.
 
 ## Importar el Excel
 

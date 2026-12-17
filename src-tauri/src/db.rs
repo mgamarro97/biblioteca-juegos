@@ -40,6 +40,8 @@ CREATE TABLE IF NOT EXISTS user_data (
     status      TEXT,
     completed_year INTEGER,
     notes       TEXT,
+    -- Consola en la que lo juegas (útil para los juegos que no son de una tienda de PC).
+    console     TEXT,
     -- Horas introducidas a mano o importadas; si existen, mandan sobre las sincronizadas.
     playtime_override_minutes INTEGER,
     PRIMARY KEY (platform, external_id)
@@ -67,8 +69,22 @@ CREATE TABLE IF NOT EXISTS wishlist (
     store_url      TEXT,
     -- Solo en deseados añadidos a mano: dónde lo quieres comprar y notas.
     store_label    TEXT,
+    console        TEXT,
     notes          TEXT,
     synced_at      INTEGER NOT NULL,
+    PRIMARY KEY (platform, external_id)
+);
+-- Ficha del juego sacada de IGDB (portada, año, géneros, consolas).
+CREATE TABLE IF NOT EXISTS game_meta (
+    platform     TEXT NOT NULL,
+    external_id  TEXT NOT NULL,
+    igdb_id      INTEGER NOT NULL,
+    name         TEXT NOT NULL,
+    cover_url    TEXT,
+    release_year INTEGER,
+    genres       TEXT,
+    summary      TEXT,
+    platforms    TEXT,
     PRIMARY KEY (platform, external_id)
 );
 CREATE TABLE IF NOT EXISTS settings (
@@ -114,7 +130,26 @@ pub struct GameView {
     pub completed_year: Option<i64>,
     pub playtime_override_minutes: Option<i64>,
     pub notes: Option<String>,
+    pub console: Option<String>,
     pub tags: Vec<String>,
+    pub meta: Option<GameMeta>,
+}
+
+/// Ficha de un juego en IGDB.
+#[derive(Debug, Clone, Serialize, Deserialize, PartialEq)]
+#[serde(rename_all = "camelCase")]
+pub struct GameMeta {
+    pub igdb_id: i64,
+    pub name: String,
+    pub cover_url: Option<String>,
+    pub release_year: Option<i64>,
+    pub genres: Vec<String>,
+    pub summary: Option<String>,
+    /// Consolas en las que salió, con los nombres cortos de la app (PS2, GBA…).
+    pub platforms: Vec<String>,
+    /// Otros nombres del juego (traducciones, regiones). Solo para buscar; no se guarda.
+    #[serde(default)]
+    pub aliases: Vec<String>,
 }
 
 #[derive(Debug, Serialize, PartialEq)]
@@ -131,6 +166,7 @@ pub struct WishView {
     pub cover_url: Option<String>,
     pub store_url: Option<String>,
     pub store_label: Option<String>,
+    pub console: Option<String>,
     pub notes: Option<String>,
 }
 
@@ -153,6 +189,8 @@ fn migrate(conn: &Connection) -> AppResult<()> {
         ("user_data", "notes", "TEXT"),
         ("user_data", "completed_year", "INTEGER"),
         ("user_data", "playtime_override_minutes", "INTEGER"),
+        ("user_data", "console", "TEXT"),
+        ("wishlist", "console", "TEXT"),
     ];
     for (table, col, ty) in wanted {
         let exists: bool = conn.query_row(
@@ -165,6 +203,15 @@ fn migrate(conn: &Connection) -> AppResult<()> {
         }
     }
     Ok(())
+}
+
+fn split_list(v: Option<String>) -> Vec<String> {
+    v.map(|s| s.split('\u{1f}').filter(|p| !p.is_empty()).map(str::to_owned).collect())
+        .unwrap_or_default()
+}
+
+fn join_list(v: &[String]) -> Option<String> {
+    (!v.is_empty()).then(|| v.join("\u{1f}"))
 }
 
 pub fn now() -> i64 {
@@ -270,12 +317,14 @@ impl Db {
     pub fn list_games(&self) -> AppResult<Vec<GameView>> {
         let conn = self.conn();
         let mut stmt = conn.prepare(
-            "SELECT g.platform, g.external_id, g.title, g.playtime_minutes, g.last_played, g.cover_url,
+            "SELECT g.platform, g.external_id, g.title, g.playtime_minutes, g.last_played, COALESCE(g.cover_url, m.cover_url),
                     u.status, u.completed_year, u.playtime_override_minutes, u.notes,
                     (SELECT group_concat(t.name, char(31)) FROM game_tags gt JOIN tags t ON t.id = gt.tag_id
-                      WHERE gt.platform = g.platform AND gt.external_id = g.external_id)
+                      WHERE gt.platform = g.platform AND gt.external_id = g.external_id),
+                    u.console, m.igdb_id, m.name, m.cover_url, m.release_year, m.genres, m.summary, m.platforms
              FROM games g
              LEFT JOIN user_data u ON u.platform = g.platform AND u.external_id = g.external_id
+             LEFT JOIN game_meta m ON m.platform = g.platform AND m.external_id = g.external_id
              ORDER BY g.title COLLATE NOCASE",
         )?;
         let rows = stmt.query_map([], |r| {
@@ -296,6 +345,20 @@ impl Db {
                 playtime_override_minutes: r.get(8)?,
                 notes: r.get(9)?,
                 tags,
+                console: r.get(11)?,
+                meta: match r.get::<_, Option<i64>>(12)? {
+                    Some(igdb_id) => Some(GameMeta {
+                        igdb_id,
+                        name: r.get(13)?,
+                        cover_url: r.get(14)?,
+                        release_year: r.get(15)?,
+                        genres: split_list(r.get(16)?),
+                        summary: r.get(17)?,
+                        platforms: split_list(r.get(18)?),
+                        aliases: Vec::new(),
+                    }),
+                    None => None,
+                },
             })
         })?;
         Ok(rows.collect::<Result<_, _>>()?)
@@ -305,6 +368,7 @@ impl Db {
     pub fn add_manual_wish(
         &self,
         title: &str,
+        console: Option<&str>,
         store_label: Option<&str>,
         url: Option<&str>,
         notes: Option<&str>,
@@ -323,9 +387,9 @@ impl Db {
         let ts = now();
         let id = format!("{ts}-{}", conn.query_row("SELECT COUNT(*) FROM wishlist", [], |r| r.get::<_, i64>(0))?);
         conn.execute(
-            "INSERT INTO wishlist (platform, external_id, title, added_at, store_url, store_label, notes, synced_at)
-             VALUES ('manual', ?1, ?2, ?3, ?4, ?5, ?6, ?3)",
-            params![id, title, ts, url, clean(store_label), clean(notes)],
+            "INSERT INTO wishlist (platform, external_id, title, added_at, store_url, store_label, notes, console, synced_at)
+             VALUES ('manual', ?1, ?2, ?3, ?4, ?5, ?6, ?7, ?3)",
+            params![id, title, ts, url, clean(store_label), clean(notes), clean(console)],
         )?;
         Ok(id)
     }
@@ -351,7 +415,7 @@ impl Db {
         let conn = self.conn();
         let mut stmt = conn.prepare(
             "SELECT platform, external_id, title, added_at, priority, price, original_price, discount_pct, cover_url, store_url,
-                    store_label, notes
+                    store_label, notes, console
              FROM wishlist ORDER BY COALESCE(priority, 1e9), title COLLATE NOCASE",
         )?;
         let rows = stmt.query_map([], |r| {
@@ -368,6 +432,7 @@ impl Db {
                 store_url: r.get(9)?,
                 store_label: r.get(10)?,
                 notes: r.get(11)?,
+                console: r.get(12)?,
             })
         })?;
         Ok(rows.collect::<Result<_, _>>()?)
@@ -380,8 +445,8 @@ impl Db {
         let mut conn = self.conn();
         let tx = conn.transaction()?;
         tx.execute(
-            "INSERT INTO user_data (platform, external_id, status, completed_year, notes, playtime_override_minutes)
-             SELECT ?3, ?4, u.status, u.completed_year, u.notes,
+            "INSERT INTO user_data (platform, external_id, status, completed_year, notes, console, playtime_override_minutes)
+             SELECT ?3, ?4, u.status, u.completed_year, u.notes, u.console,
                     CASE WHEN COALESCE(t.playtime_minutes, 0) = 0
                          THEN COALESCE(u.playtime_override_minutes, NULLIF(f.playtime_minutes, 0)) END
              FROM (SELECT ?1 AS platform, ?2 AS external_id) k
@@ -393,7 +458,14 @@ impl Db {
                status = COALESCE(user_data.status, excluded.status),
                completed_year = COALESCE(user_data.completed_year, excluded.completed_year),
                notes = COALESCE(user_data.notes, excluded.notes),
+               console = COALESCE(user_data.console, excluded.console),
                playtime_override_minutes = COALESCE(user_data.playtime_override_minutes, excluded.playtime_override_minutes)",
+            params![from.0, from.1, to.0, to.1],
+        )?;
+        tx.execute(
+            "INSERT OR IGNORE INTO game_meta (platform, external_id, igdb_id, name, cover_url, release_year, genres, summary, platforms)
+             SELECT ?3, ?4, igdb_id, name, cover_url, release_year, genres, summary, platforms
+             FROM game_meta WHERE platform = ?1 AND external_id = ?2",
             params![from.0, from.1, to.0, to.1],
         )?;
         tx.execute(
@@ -409,7 +481,7 @@ impl Db {
     pub fn delete_game(&self, platform: &str, external_id: &str) -> AppResult<()> {
         let mut conn = self.conn();
         let tx = conn.transaction()?;
-        for table in ["games", "user_data", "game_tags"] {
+        for table in ["games", "user_data", "game_tags", "game_meta"] {
             tx.execute(
                 &format!("DELETE FROM {table} WHERE platform = ?1 AND external_id = ?2"),
                 params![platform, external_id],
@@ -424,6 +496,43 @@ impl Db {
         self.conn().execute(
             "UPDATE games SET cover_url = ?3 WHERE platform = ?1 AND external_id = ?2",
             params![platform, external_id, url],
+        )?;
+        Ok(())
+    }
+
+    pub fn set_meta(&self, platform: &str, external_id: &str, meta: &GameMeta) -> AppResult<()> {
+        self.conn().execute(
+            "INSERT OR REPLACE INTO game_meta (platform, external_id, igdb_id, name, cover_url, release_year, genres, summary, platforms)
+             VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9)",
+            params![
+                platform,
+                external_id,
+                meta.igdb_id,
+                meta.name,
+                meta.cover_url,
+                meta.release_year,
+                join_list(&meta.genres),
+                meta.summary,
+                join_list(&meta.platforms)
+            ],
+        )?;
+        Ok(())
+    }
+
+    pub fn clear_meta(&self, platform: &str, external_id: &str) -> AppResult<()> {
+        self.conn().execute(
+            "DELETE FROM game_meta WHERE platform = ?1 AND external_id = ?2",
+            params![platform, external_id],
+        )?;
+        Ok(())
+    }
+
+    pub fn set_console(&self, platform: &str, external_id: &str, console: Option<&str>) -> AppResult<()> {
+        let console = console.map(str::trim).filter(|c| !c.is_empty());
+        self.conn().execute(
+            "INSERT INTO user_data (platform, external_id, console) VALUES (?1, ?2, ?3)
+             ON CONFLICT(platform, external_id) DO UPDATE SET console = excluded.console",
+            params![platform, external_id, console],
         )?;
         Ok(())
     }
@@ -641,14 +750,15 @@ mod tests {
     #[test]
     fn manual_wishes_survive_store_sync() {
         let db = Db::open_in_memory().unwrap();
-        let id = db.add_manual_wish("  Metroid Prime 4 ", Some("Switch"), None, Some("de salida")).unwrap();
-        assert!(db.add_manual_wish(" ", None, None, None).is_err());
-        assert!(db.add_manual_wish("X", None, Some("javascript:alert(1)"), None).is_err());
+        let id = db.add_manual_wish("  Metroid Prime 4 ", Some("Switch"), Some("eShop"), None, Some("de salida")).unwrap();
+        assert!(db.add_manual_wish(" ", None, None, None, None).is_err());
+        assert!(db.add_manual_wish("X", None, None, Some("javascript:alert(1)"), None).is_err());
         db.replace_wishlist("steam", &[]).unwrap();
         let w = db.list_wishlist().unwrap();
         assert_eq!(w.len(), 1);
         assert_eq!(w[0].title, "Metroid Prime 4");
-        assert_eq!(w[0].store_label.as_deref(), Some("Switch"));
+        assert_eq!(w[0].console.as_deref(), Some("Switch"));
+        assert_eq!(w[0].store_label.as_deref(), Some("eShop"));
         db.remove_manual_wish(&id).unwrap();
         assert!(db.list_wishlist().unwrap().is_empty());
     }
@@ -663,7 +773,31 @@ mod tests {
         )
         .unwrap();
         let db = Db::init(conn).unwrap();
-        db.add_manual_wish("Uno", None, None, None).unwrap();
+        db.add_manual_wish("Uno", None, None, None, None).unwrap();
+    }
+
+    #[test]
+    fn meta_cover_is_fallback_and_follows_links() {
+        let db = Db::open_in_memory().unwrap();
+        db.replace_games("manual", &[game("golden sun", "Golden Sun", 0)]).unwrap();
+        let meta = GameMeta {
+            igdb_id: 1,
+            name: "Golden Sun".into(),
+            cover_url: Some("https://images.igdb.com/x.jpg".into()),
+            release_year: Some(2001),
+            genres: vec!["RPG".into()],
+            summary: None,
+            platforms: vec!["GBA".into()],
+            aliases: vec![],
+        };
+        db.set_meta("manual", "golden sun", &meta).unwrap();
+        db.set_console("manual", "golden sun", Some("GBA")).unwrap();
+        let g = &db.list_games().unwrap()[0];
+        assert_eq!(g.cover_url.as_deref(), Some("https://images.igdb.com/x.jpg"));
+        assert_eq!(g.meta.as_ref().unwrap(), &meta);
+        assert_eq!(g.console.as_deref(), Some("GBA"));
+        db.clear_meta("manual", "golden sun").unwrap();
+        assert!(db.list_games().unwrap()[0].meta.is_none());
     }
 
     #[test]

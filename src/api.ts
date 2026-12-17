@@ -43,7 +43,20 @@ export interface Game {
   completedYear: number | null;
   playtimeOverrideMinutes: number | null;
   notes: string | null;
+  console: string | null;
   tags: string[];
+  meta: GameMeta | null;
+}
+
+export interface GameMeta {
+  igdbId: number;
+  name: string;
+  coverUrl: string | null;
+  releaseYear: number | null;
+  genres: string[];
+  summary: string | null;
+  platforms: string[];
+  aliases?: string[];
 }
 
 export interface Wish {
@@ -58,11 +71,13 @@ export interface Wish {
   coverUrl: string | null;
   storeUrl: string | null;
   storeLabel: string | null;
+  console: string | null;
   notes: string | null;
 }
 
 export interface NewWish {
   title: string;
+  console: string | null;
   storeLabel: string | null;
   url: string | null;
   notes: string | null;
@@ -77,6 +92,8 @@ export interface Settings {
   steamApiKeySet: boolean;
   steamId: string | null;
   steamLastSync: number | null;
+  igdbConfigured: boolean;
+  consoles: string[];
 }
 
 export interface MatchRef {
@@ -121,6 +138,14 @@ export function effectiveMinutes(g: Game): number {
   return g.playtimeOverrideMinutes ?? g.playtimeMinutes;
 }
 
+/** Etiqueta de origen de un juego: la consola si la sabemos, si no la tienda. */
+export function sourceLabel(g: Game): string {
+  if (g.platform === "manual") return g.console ?? "Excel";
+  return PLATFORM_LABELS[g.platform] ?? g.platform;
+}
+
+export const DEFAULT_CONSOLES = ["PC", "PS2", "PS3", "GBA", "NDS", "3DS", "Switch"];
+
 export function formatHours(minutes: number): string {
   if (minutes <= 0) return "—";
   const h = minutes / 60;
@@ -148,6 +173,13 @@ export const api = {
   syncWishlists: () => invoke<number>("sync_wishlists"),
   addWish: (w: NewWish) => invoke<void>("add_wish", { ...w }),
   removeWish: (externalId: string) => invoke<void>("remove_wish", { externalId }),
+  saveIgdbSettings: (clientId: string, clientSecret: string) =>
+    invoke<void>("save_igdb_settings", { clientId, clientSecret }),
+  searchMetadata: (title: string) => invoke<GameMeta[]>("search_metadata", { title }),
+  applyMetadata: (k: Key, meta: GameMeta) => invoke<void>("apply_metadata", { ...k, meta }),
+  clearMetadata: (k: Key) => invoke<void>("clear_metadata", { ...k }),
+  setConsole: (k: Key, console: string | null) => invoke<void>("set_console", { ...k, console }),
+  fetchMissingMetadata: () => invoke<{ found: number; notFound: number }>("fetch_missing_metadata"),
   linkExcelGames: () => invoke<number>("link_excel_games"),
   fetchMissingCovers: () => invoke<number>("fetch_missing_covers"),
 };

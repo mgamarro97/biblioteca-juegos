@@ -16,6 +16,8 @@ export default function SettingsView({ onChanged, onError }: Props) {
   const [message, setMessage] = useState<string | null>(null);
   const [excelPath, setExcelPath] = useState<string | null>(null);
   const [preview, setPreview] = useState<ImportPreview | null>(null);
+  const [igdbId, setIgdbId] = useState("");
+  const [igdbSecret, setIgdbSecret] = useState("");
 
   const load = async () => {
     const s = await api.getSettings();
@@ -89,6 +91,19 @@ export default function SettingsView({ onChanged, onError }: Props) {
     task("excel-link", async () => {
       const n = await api.linkExcelGames();
       return n ? `${n} juegos del Excel enlazados con tus tiendas.` : "No hay juegos del Excel nuevos que enlazar.";
+    });
+
+  const saveIgdb = () =>
+    task("igdb-save", async () => {
+      await api.saveIgdbSettings(igdbId, igdbSecret);
+      setIgdbSecret("");
+      return "IGDB conectado.";
+    });
+
+  const fetchMeta = () =>
+    task("meta", async () => {
+      const r = await api.fetchMissingMetadata();
+      return `Fichas encontradas: ${r.found}. Sin coincidencia exacta: ${r.notFound} (puedes buscarlas a mano desde la ficha de cada juego).`;
     });
 
   const fetchCovers = () =>
@@ -204,14 +219,47 @@ export default function SettingsView({ onChanged, onError }: Props) {
       </section>
 
       <section className="panel">
-        <h2>Portadas</h2>
+        <h2>Fichas y portadas de todas las consolas (IGDB)</h2>
         <p className="hint">
-          Los juegos de Steam ya traen portada. Para los del Excel se buscan en la tienda de Steam por nombre; los que
-          solo existen en consola se quedan sin portada por ahora.
+          IGDB tiene portada, año, géneros y consolas de juegos de PC, PS2, PS3, GBA, NDS, 3DS, Switch y muchas más. Es
+          gratis pero pide una aplicación de desarrollador de Twitch:{" "}
+          <a href="#" onClick={(e) => (e.preventDefault(), openExternal("https://dev.twitch.tv/console/apps/create"))}>
+            créala aquí
+          </a>{" "}
+          con cualquier nombre, URL de redirección <code>http://localhost</code>, categoría "Application Integration" y
+          tipo "Confidential". Copia su Client ID y genera un Client Secret.
+          {settings?.igdbConfigured && " IGDB ya está conectado."}
+        </p>
+        <label>
+          Client ID
+          <input value={igdbId} onChange={(e) => setIgdbId(e.target.value)} autoComplete="off" />
+        </label>
+        <label>
+          Client Secret
+          <input type="password" value={igdbSecret} onChange={(e) => setIgdbSecret(e.target.value)} autoComplete="off" />
+        </label>
+        <div className="actions">
+          <button onClick={saveIgdb} disabled={!!busy || !igdbId.trim() || !igdbSecret.trim()}>
+            {busy === "igdb-save" ? "Comprobando…" : "Guardar y comprobar"}
+          </button>
+          <button className="primary" onClick={fetchMeta} disabled={!!busy || !settings?.igdbConfigured}>
+            {busy === "meta" ? "Buscando fichas… (unos minutos)" : "Buscar fichas que faltan"}
+          </button>
+        </div>
+        <p className="hint">
+          La búsqueda automática solo acepta nombres que coinciden exactamente (también en otros idiomas). Para el resto,
+          abre el juego y pulsa "Buscar ficha y portada".
+        </p>
+      </section>
+
+      <section className="panel">
+        <h2>Portadas sin IGDB</h2>
+        <p className="hint">
+          Sin IGDB, se pueden buscar portadas en la tienda de Steam por nombre. Solo sirve para juegos que existen en PC.
         </p>
         <div className="actions">
           <button onClick={fetchCovers} disabled={!!busy}>
-            {busy === "covers" ? "Buscando portadas…" : "Buscar portadas que faltan"}
+            {busy === "covers" ? "Buscando portadas…" : "Buscar portadas en Steam"}
           </button>
         </div>
       </section>

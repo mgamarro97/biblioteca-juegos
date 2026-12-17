@@ -1,5 +1,5 @@
 import { useMemo, useState } from "react";
-import { effectiveMinutes, formatHours, Game, PLATFORM_LABELS, Status, STATUS_LABELS, Tag } from "../api";
+import { effectiveMinutes, formatHours, Game, PLATFORM_LABELS, sourceLabel, Status, STATUS_LABELS, Tag } from "../api";
 import Cover from "./Cover";
 import GameDetail from "./GameDetail";
 
@@ -18,10 +18,15 @@ export default function Library({ games, tags, onChanged, onError }: Props) {
   const [status, setStatus] = useState("");
   const [tag, setTag] = useState("");
   const [year, setYear] = useState("");
+  const [consoleF, setConsoleF] = useState("");
   const [sort, setSort] = useState<Sort>("titulo");
   const [selected, setSelected] = useState<string | null>(null);
 
   const platforms = useMemo(() => [...new Set(games.map((g) => g.platform))].sort(), [games]);
+  const consoles = useMemo(
+    () => [...new Set(games.map((g) => g.console).filter((c): c is string => !!c))].sort(),
+    [games],
+  );
   const years = useMemo(
     () => [...new Set(games.map((g) => g.completedYear).filter((y): y is number => y != null))].sort((a, b) => b - a),
     [games],
@@ -33,6 +38,7 @@ export default function Library({ games, tags, onChanged, onError }: Props) {
       (g) =>
         (!q || g.title.toLowerCase().includes(q)) &&
         (!platform || g.platform === platform) &&
+        (!consoleF || g.console === consoleF) &&
         (!status || (status === "_none" ? g.status == null : g.status === status)) &&
         (!tag || g.tags.includes(tag)) &&
         (!year || String(g.completedYear) === year),
@@ -48,7 +54,7 @@ export default function Library({ games, tags, onChanged, onError }: Props) {
       default:
         return list.sort(byTitle);
     }
-  }, [games, query, platform, status, tag, year, sort]);
+  }, [games, query, platform, consoleF, status, tag, year, sort]);
 
   const totalMinutes = shown.reduce((s, g) => s + effectiveMinutes(g), 0);
   const current = games.find((g) => `${g.platform}:${g.externalId}` === selected) ?? null;
@@ -75,6 +81,16 @@ export default function Library({ games, tags, onChanged, onError }: Props) {
               </option>
             ))}
           </select>
+          {consoles.length > 0 && (
+            <select value={consoleF} onChange={(e) => setConsoleF(e.target.value)}>
+              <option value="">Todas las consolas</option>
+              {consoles.map((c) => (
+                <option key={c} value={c}>
+                  {c}
+                </option>
+              ))}
+            </select>
+          )}
           <select value={status} onChange={(e) => setStatus(e.target.value)}>
             <option value="">Todos los estados</option>
             <option value="_none">Sin estado</option>
@@ -121,7 +137,7 @@ export default function Library({ games, tags, onChanged, onError }: Props) {
                     {g.title}
                   </span>
                   <span className="meta">
-                    <span className={`platform p-${g.platform}`}>{PLATFORM_LABELS[g.platform] ?? g.platform}</span>
+                    <span className={`platform p-${g.platform}`}>{sourceLabel(g)}</span>
                     <span>{formatHours(effectiveMinutes(g))}</span>
                   </span>
                   {g.status && (

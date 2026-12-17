@@ -1,5 +1,16 @@
 import { useState } from "react";
-import { api, errorText, formatHours, Game, PLATFORM_LABELS, Status, STATUS_LABELS, Tag } from "../api";
+import {
+  api,
+  DEFAULT_CONSOLES,
+  errorText,
+  formatHours,
+  Game,
+  GameMeta,
+  sourceLabel,
+  Status,
+  STATUS_LABELS,
+  Tag,
+} from "../api";
 import Cover from "./Cover";
 
 interface Props {
@@ -18,6 +29,28 @@ export default function GameDetail({ game, allTags, onClose, onChanged, onError 
   );
   const [notes, setNotes] = useState(game.notes ?? "");
   const [newTag, setNewTag] = useState("");
+  const [searchText, setSearchText] = useState<string | null>(null);
+  const [results, setResults] = useState<GameMeta[] | null>(null);
+  const [searching, setSearching] = useState(false);
+
+  const search = async () => {
+    if (!searchText?.trim()) return;
+    setSearching(true);
+    try {
+      setResults(await api.searchMetadata(searchText.trim()));
+    } catch (e) {
+      onError(errorText(e));
+    } finally {
+      setSearching(false);
+    }
+  };
+
+  const choose = (meta: GameMeta) =>
+    run(async () => {
+      await api.applyMetadata(k, meta);
+      setResults(null);
+      setSearchText(null);
+    });
 
   const run = async (f: () => Promise<void>) => {
     try {
@@ -65,10 +98,75 @@ export default function GameDetail({ game, allTags, onClose, onChanged, onError 
       <Cover url={game.coverUrl} title={game.title} />
       <h2>{game.title}</h2>
       <p className="meta">
-        <span className={`platform p-${game.platform}`}>{PLATFORM_LABELS[game.platform] ?? game.platform}</span>
+        <span className={`platform p-${game.platform}`}>{sourceLabel(game)}</span>
+        {game.meta?.releaseYear && <span>{game.meta.releaseYear}</span>}
         {game.platform !== "manual" && <span>{formatHours(game.playtimeMinutes)} según la tienda</span>}
         {game.lastPlayed && <span>Última vez: {new Date(game.lastPlayed * 1000).toLocaleDateString("es-ES")}</span>}
       </p>
+
+      {game.meta && (
+        <div className="meta-info">
+          {game.meta.genres.length > 0 && <p className="hint">{game.meta.genres.join(" · ")}</p>}
+          {game.meta.platforms.length > 0 && <p className="hint">Salió en: {game.meta.platforms.join(", ")}</p>}
+          {game.meta.summary && <p className="summary-text">{game.meta.summary}</p>}
+        </div>
+      )}
+
+      <div className="meta-search">
+        {searchText == null ? (
+          <div className="actions">
+            <button onClick={() => (setSearchText(game.title), setResults(null))}>
+              {game.meta ? "Cambiar ficha" : "Buscar ficha y portada"}
+            </button>
+            {game.meta && <button onClick={() => run(() => api.clearMetadata(k))}>Quitar ficha</button>}
+          </div>
+        ) : (
+          <>
+            <div className="actions">
+              <input
+                autoFocus
+                value={searchText}
+                onChange={(e) => setSearchText(e.target.value)}
+                onKeyDown={(e) => e.key === "Enter" && search()}
+              />
+              <button className="primary" onClick={search} disabled={searching}>
+                {searching ? "…" : "Buscar"}
+              </button>
+              <button onClick={() => (setSearchText(null), setResults(null))}>Cancelar</button>
+            </div>
+            {results && results.length === 0 && <p className="hint">Sin resultados. Prueba con el nombre en inglés.</p>}
+            {results && results.length > 0 && (
+              <ul className="results">
+                {results.map((m) => (
+                  <li key={m.igdbId}>
+                    <button onClick={() => choose(m)}>
+                      {m.coverUrl ? <img src={m.coverUrl} alt="" /> : <span className="thumb" />}
+                      <span>
+                        <strong>{m.name}</strong>
+                        <small>
+                          {[m.releaseYear, m.platforms.join(", ")].filter(Boolean).join(" · ") || "Otras plataformas"}
+                        </small>
+                      </span>
+                    </button>
+                  </li>
+                ))}
+              </ul>
+            )}
+          </>
+        )}
+      </div>
+
+      <label>
+        Consola
+        <select value={game.console ?? ""} onChange={(e) => run(() => api.setConsole(k, e.target.value || null))}>
+          <option value="">{game.platform === "manual" ? "Sin indicar" : "La de la tienda"}</option>
+          {DEFAULT_CONSOLES.map((c) => (
+            <option key={c} value={c}>
+              {c}
+            </option>
+          ))}
+        </select>
+      </label>
 
       <label>
         Estado

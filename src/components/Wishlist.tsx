@@ -1,5 +1,5 @@
 import { FormEvent, useMemo, useState } from "react";
-import { api, errorText, Game, openExternal, PLATFORM_LABELS, Wish } from "../api";
+import { api, DEFAULT_CONSOLES, errorText, Game, openExternal, PLATFORM_LABELS, Wish } from "../api";
 import Cover from "./Cover";
 
 interface Props {
@@ -26,7 +26,8 @@ export default function Wishlist({ wishes, games, onChanged, onError }: Props) {
   const [adding, setAdding] = useState(false);
   const [busy, setBusy] = useState(false);
   const [message, setMessage] = useState<string | null>(null);
-  const [form, setForm] = useState({ title: "", storeLabel: "", url: "", notes: "" });
+  const empty = { title: "", console: "", storeLabel: "", url: "", notes: "" };
+  const [form, setForm] = useState(empty);
 
   const platforms = useMemo(() => [...new Set(wishes.map((w) => w.platform))].sort(), [wishes]);
   const owned = useMemo(() => new Set(games.map((g) => norm(g.title))), [games]);
@@ -63,11 +64,12 @@ export default function Wishlist({ wishes, games, onChanged, onError }: Props) {
     run(async () => {
       await api.addWish({
         title: form.title,
+        console: form.console || null,
         storeLabel: form.storeLabel || null,
         url: form.url || null,
         notes: form.notes || null,
       });
-      setForm({ title: "", storeLabel: "", url: "", notes: "" });
+      setForm(empty);
       setAdding(false);
     });
   };
@@ -110,11 +112,22 @@ export default function Wishlist({ wishes, games, onChanged, onError }: Props) {
             />
           </label>
           <label>
-            Dónde lo quieres
+            Consola
+            <select value={form.console} onChange={(e) => setForm({ ...form, console: e.target.value })}>
+              <option value="">Sin indicar</option>
+              {DEFAULT_CONSOLES.map((c) => (
+                <option key={c} value={c}>
+                  {c}
+                </option>
+              ))}
+            </select>
+          </label>
+          <label>
+            Dónde comprarlo (opcional)
             <input
               value={form.storeLabel}
               onChange={(e) => setForm({ ...form, storeLabel: e.target.value })}
-              placeholder="Ej. Switch, PS5, GOG…"
+              placeholder="Ej. eShop, Wallapop, tienda retro…"
             />
           </label>
           <label>
@@ -154,6 +167,7 @@ export default function Wishlist({ wishes, games, onChanged, onError }: Props) {
               </span>
               <span className="meta">
                 <span className={`platform p-${w.platform}`}>{wishSource(w)}</span>
+                {w.console && <span>{w.console}</span>}
                 {w.storeLabel && <span>{w.storeLabel}</span>}
                 {w.price && <span>{w.price}</span>}
                 {w.discountPct ? <span className="discount">-{w.discountPct}%</span> : null}

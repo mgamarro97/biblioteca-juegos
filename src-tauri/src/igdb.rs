@@ -1,0 +1,223 @@
+//! Fichas de juegos (portada, año, géneros, consolas) desde IGDB.
+//!
+//! IGDB cubre consolas antiguas y actuales, no solo PC. Necesita una aplicación
+//! de desarrollador de Twitch (gratuita): con su Client ID y Client Secret se
+//! pide un token de acceso que dura unos dos meses.
+
+use std::sync::Mutex;
+use std::time::{Duration, Instant};
+
+use serde::Deserialize;
+
+use crate::db::GameMeta;
+use crate::error::{AppError, AppResult};
+use crate::import_excel::normalize_title;
+
+/// Consolas que la app conoce: (nombre corto en la app, abreviatura en IGDB, nombre en IGDB).
+pub const CONSOLES: &[(&str, &str, &str)] = &[
+    ("PC", "PC", "PC (Microsoft Windows)"),
+    ("PS2", "PS2", "PlayStation 2"),
+    ("PS3", "PS3", "PlayStation 3"),
+    ("GBA", "GBA", "Game Boy Advance"),
+    ("NDS", "NDS", "Nintendo DS"),
+    ("3DS", "3DS", "Nintendo 3DS"),
+    ("Switch", "Switch", "Nintendo Switch"),
+];
+
+pub fn console_from_igdb(abbreviation: Option<&str>, name: Option<&str>) -> Option<&'static str> {
+    CONSOLES
+        .iter()
+        .find(|(_, abbr, full)| abbreviation == Some(*abbr) || name == Some(*full))
+        .map(|(app, _, _)| *app)
+}
+
+pub fn cover_url(image_id: &str) -> String {
+    format!("https://images.igdb.com/igdb/image/upload/t_cover_big/{image_id}.jpg")
+}
+
+#[derive(Deserialize)]
+struct Token {
+    access_token: String,
+    expires_in: u64,
+}
+
+#[derive(Deserialize)]
+struct ApiGame {
+    id: i64,
+    name: String,
+    cover: Option<ApiCover>,
+    first_release_date: Option<i64>,
+    #[serde(default)]
+    genres: Vec<ApiNamed>,
+    summary: Option<String>,
+    #[serde(default)]
+    platforms: Vec<ApiPlatform>,
+    #[serde(default)]
+    alternative_names: Vec<ApiNamed>,
+}
+
+#[derive(Deserialize)]
+struct ApiCover {
+    image_id: Option<String>,
+}
+
+#[derive(Deserialize)]
+struct ApiNamed {
+    name: Option<String>,
+}
+
+#[derive(Deserialize)]
+struct ApiPlatform {
+    abbreviation: Option<String>,
+    name: Option<String>,
+}
+
+fn year_from_unix(ts: i64) -> i64 {
+    // 365,2425 días por año: suficiente para sacar el año.
+    1970 + (ts as f64 / 31_556_952.0).floor() as i64
+}
+
+pub fn parse_games(body: &str) -> AppResult<Vec<GameMeta>> {
+    let games: Vec<ApiGame> = serde_json::from_str(body)?;
+    Ok(games
+        .into_iter()
+        .map(|g| {
+            let mut platforms: Vec<String> = g
+                .platforms
+                .iter()
+                .filter_map(|p| console_from_igdb(p.abbreviation.as_deref(), p.name.as_deref()))
+                .map(str::to_owned)
+                .collect();
+            platforms.dedup();
+            GameMeta {
+                igdb_id: g.id,
+                name: g.name,
+                cover_url: g.cover.and_then(|c| c.image_id).map(|id| cover_url(&id)),
+                release_year: g.first_release_date.map(year_from_unix),
+                genres: g.genres.into_iter().filter_map(|n| n.name).collect(),
+                summary: g.summary,
+                platforms,
+                aliases: g.alternative_names.into_iter().filter_map(|n| n.name).collect(),
+            }
+        })
+        .collect())
+}
+
+/// Elige la ficha que corresponde a un título (y a una consola, si se sabe).
+/// Solo acepta nombres que coinciden: ante la duda, mejor ninguna ficha que una equivocada.
+pub fn pick_best<'a>(candidates: &'a [GameMeta], title: &str, console: Option<&str>) -> Option<&'a GameMeta> {
+    let key = normalize_title(title);
+    let same_name: Vec<&GameMeta> = candidates
+        .iter()
+        .filter(|c| normalize_title(&c.name) == key || c.aliases.iter().any(|a| normalize_title(a) == key))
+        .collect();
+    if let Some(console) = console
+        && let Some(c) = same_name.iter().find(|c| c.platforms.iter().any(|p| p == console)) {
+            return Some(c);
+        }
+    same_name.into_iter().next()
+}
+
+pub struct Igdb {
+    token: Mutex<Option<(String, Instant)>>,
+}
+
+impl Igdb {
+    pub fn new() -> Self {
+        Self { token: Mutex::new(None) }
+    }
+
+    pub fn forget_token(&self) {
+        *self.token.lock().unwrap_or_else(|e| e.into_inner()) = None;
+    }
+
+    async fn token(&self, http: &reqwest::Client, client_id: &str, secret: &str) -> AppResult<String> {
+        if let Some((t, until)) = self.token.lock().unwrap_or_else(|e| e.into_inner()).clone()
+            && Instant::now() < until {
+                return Ok(t);
+            }
+        let res = http
+            .post("https://id.twitch.tv/oauth2/token")
+            .query(&[("client_id", client_id), ("client_secret", secret), ("grant_type", "client_credentials")])
+            .send()
+            .await?;
+        if !res.status().is_success() {
+            return Err(AppError::Invalid(
+                "IGDB rechazó el Client ID o el Client Secret. Revísalos en Ajustes.".into(),
+            ));
+        }
+        let t: Token = res.json().await?;
+        let until = Instant::now() + Duration::from_secs(t.expires_in.saturating_sub(300));
+        *self.token.lock().unwrap_or_else(|e| e.into_inner()) = Some((t.access_token.clone(), until));
+        Ok(t.access_token)
+    }
+
+    pub async fn search(&self, http: &reqwest::Client, client_id: &str, secret: &str, title: &str) -> AppResult<Vec<GameMeta>> {
+        let token = self.token(http, client_id, secret).await?;
+        let term: String = title.chars().filter(|c| *c != '"' && *c != '\\').collect();
+        let body = format!(
+            "search \"{}\"; fields name,cover.image_id,first_release_date,genres.name,summary,platforms.abbreviation,platforms.name,alternative_names.name; limit 20;",
+            term.trim()
+        );
+        let res = http
+            .post("https://api.igdb.com/v4/games")
+            .header("Client-ID", client_id)
+            .bearer_auth(token)
+            .body(body)
+            .send()
+            .await?;
+        match res.status().as_u16() {
+            401 | 403 => {
+                self.forget_token();
+                Err(AppError::Invalid("IGDB no aceptó el acceso. Revisa las credenciales en Ajustes.".into()))
+            }
+            429 => Err(AppError::Invalid("IGDB está limitando las peticiones. Prueba en un minuto.".into())),
+            _ => parse_games(&res.error_for_status()?.text().await?),
+        }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    const BODY: &str = r#"[
+      {"id":1,"name":"Golden Sun","cover":{"id":9,"image_id":"co2abc"},"first_release_date":996624000,
+       "genres":[{"id":12,"name":"Role-playing (RPG)"}],"summary":"Isaac...",
+       "platforms":[{"id":24,"abbreviation":"GBA","name":"Game Boy Advance"},{"id":41,"abbreviation":"WiiU","name":"Wii U"}]},
+      {"id":2,"name":"Golden Sun: The Lost Age","platforms":[{"id":24,"abbreviation":"GBA","name":"Game Boy Advance"}]},
+      {"id":3,"name":"Golden Sun","platforms":[{"id":5,"abbreviation":"Wii","name":"Wii"}]},
+      {"id":6,"name":"Pokémon Brilliant Diamond","alternative_names":[{"id":1,"name":"Pokémon Diamante Brillante"}],"platforms":[{"id":130,"abbreviation":"Switch","name":"Nintendo Switch"}]},
+      {"id":4,"name":"Persona 4","platforms":[{"id":8,"abbreviation":"PS2","name":"PlayStation 2"}]},
+      {"id":5,"name":"Persona 4 Golden","platforms":[{"id":6,"abbreviation":"PC","name":"PC (Microsoft Windows)"}]}
+    ]"#;
+
+    #[test]
+    fn parses_igdb_games() {
+        let games = parse_games(BODY).unwrap();
+        assert_eq!(games.len(), 6);
+        let gs = &games[0];
+        assert_eq!(gs.cover_url.as_deref(), Some("https://images.igdb.com/igdb/image/upload/t_cover_big/co2abc.jpg"));
+        assert_eq!(gs.release_year, Some(2001));
+        assert_eq!(gs.genres, vec!["Role-playing (RPG)"]);
+        assert_eq!(gs.platforms, vec!["GBA"], "Wii U no es una consola de la app");
+        assert!(games[2].platforms.is_empty());
+    }
+
+    #[test]
+    fn picks_exact_name_and_prefers_console() {
+        let games = parse_games(BODY).unwrap();
+        assert_eq!(pick_best(&games, "Golden Sun", None).unwrap().igdb_id, 1);
+        assert_eq!(pick_best(&games, "golden sun", Some("GBA")).unwrap().igdb_id, 1);
+        assert_eq!(pick_best(&games, "Persona 4", Some("PS2")).unwrap().igdb_id, 4);
+        assert!(pick_best(&games, "Golden Sun 3", None).is_none());
+        assert_eq!(pick_best(&games, "Pokemon Diamante Brillante", None).unwrap().igdb_id, 6);
+    }
+
+    #[test]
+    fn console_names() {
+        assert_eq!(console_from_igdb(Some("Switch"), None), Some("Switch"));
+        assert_eq!(console_from_igdb(None, Some("Nintendo 3DS")), Some("3DS"));
+        assert_eq!(console_from_igdb(Some("Switch 2"), Some("Nintendo Switch 2")), None);
+    }
+}

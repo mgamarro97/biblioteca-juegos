@@ -138,3 +138,13 @@ input[type="checkbox"] { -webkit-appearance: auto; appearance: auto; }
 .note { color: var(--muted); font-size: 12px; }
 .card-actions { display: flex; gap: 6px; margin-top: 4px; }
 .card-actions button { padding: 2px 10px; font-size: 12px; }
+.add-wish label > select { color: var(--text); }
+.meta-info p { margin: 0 0 4px; }
+.summary-text { color: var(--muted); font-size: 13px; max-height: 120px; overflow-y: auto; }
+.meta-search .actions { flex-wrap: wrap; }
+.meta-search .actions input { flex: 1; min-width: 120px; }
+.results { list-style: none; margin: 8px 0 0; padding: 0; display: flex; flex-direction: column; gap: 4px; max-height: 320px; overflow-y: auto; }
+.results button { display: flex; gap: 8px; align-items: center; width: 100%; text-align: left; padding: 4px; }
+.results img, .results .thumb { width: 36px; height: 48px; object-fit: cover; border-radius: 3px; background: var(--panel-2); flex: none; }
+.results span { display: flex; flex-direction: column; }
+.results small { color: var(--muted); }

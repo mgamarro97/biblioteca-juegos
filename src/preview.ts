@@ -34,6 +34,7 @@ const SAMPLE: State = {
       coverUrl: "https://cdn.akamai.steamstatic.com/steam/apps/1245620/header.jpg",
       storeUrl: "https://store.steampowered.com/app/1245620/",
       storeLabel: null,
+      console: null,
       notes: null,
     },
   ],
@@ -59,7 +60,9 @@ function sample(
     completedYear: year,
     playtimeOverrideMinutes: null,
     notes: null,
+    console: null,
     tags,
+    meta: null,
   };
 }
 
@@ -121,7 +124,13 @@ export async function previewInvoke<T>(cmd: string, args: Args = {}): Promise<T>
   const r = (v: unknown) => v as T;
   switch (cmd) {
     case "get_settings":
-      return r({ steamApiKeySet: false, steamId: null, steamLastSync: null } satisfies Settings);
+      return r({
+        steamApiKeySet: false,
+        steamId: null,
+        steamLastSync: null,
+        igdbConfigured: false,
+        consoles: ["PC", "PS2", "PS3", "GBA", "NDS", "3DS", "Switch"],
+      } satisfies Settings);
     case "list_games":
       return r([...s.games].sort((a, b) => a.title.localeCompare(b.title, "es", { sensitivity: "base" })));
     case "list_wishlist":
@@ -188,6 +197,7 @@ export async function previewInvoke<T>(cmd: string, args: Args = {}): Promise<T>
         coverUrl: null,
         storeUrl: url,
         storeLabel: (args.storeLabel as string | null)?.trim() || null,
+        console: (args.console as string | null) || null,
         notes: (args.notes as string | null)?.trim() || null,
       });
       save();
@@ -197,6 +207,19 @@ export async function previewInvoke<T>(cmd: string, args: Args = {}): Promise<T>
       s.wishes = s.wishes.filter((w) => !(w.platform === "manual" && w.externalId === args.externalId));
       save();
       return r(undefined);
+    case "set_console":
+      await update(args, (g) => (g.console = (args.console as string | null) || null));
+      return r(undefined);
+    case "clear_metadata":
+      await update(args, (g) => (g.meta = null));
+      return r(undefined);
+    case "save_igdb_settings":
+      return onlyInApp("Conectar IGDB");
+    case "search_metadata":
+    case "apply_metadata":
+      return onlyInApp("Buscar fichas en IGDB");
+    case "fetch_missing_metadata":
+      return onlyInApp("Buscar fichas en IGDB");
     case "link_excel_games":
       return onlyInApp("Enlazar con las tiendas");
     case "fetch_missing_covers":

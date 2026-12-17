@@ -1,6 +1,7 @@
 mod covers;
 mod db;
 mod error;
+mod igdb;
 mod import_excel;
 mod steam;
 mod xlsx;
@@ -12,18 +13,21 @@ use std::time::Duration;
 use serde::Serialize;
 use tauri::{Manager, State};
 
-use db::{Db, GameView, TagView, WishView};
+use db::{Db, GameMeta, GameView, TagView, WishView};
 use error::{AppError, AppResult};
 use import_excel::ImportPreview;
 
 struct AppState {
     db: Db,
     http: reqwest::Client,
+    igdb: igdb::Igdb,
 }
 
 const KEY_STEAM_API: &str = "steam.api_key";
 const KEY_STEAM_ID: &str = "steam.id";
 const KEY_STEAM_SYNC: &str = "steam.last_sync";
+const KEY_IGDB_ID: &str = "igdb.client_id";
+const KEY_IGDB_SECRET: &str = "igdb.client_secret";
 
 #[derive(Serialize)]
 #[serde(rename_all = "camelCase")]
@@ -31,6 +35,8 @@ struct Settings {
     steam_api_key_set: bool,
     steam_id: Option<String>,
     steam_last_sync: Option<i64>,
+    igdb_configured: bool,
+    consoles: Vec<&'static str>,
 }
 
 #[tauri::command]
@@ -39,6 +45,8 @@ fn get_settings(state: State<'_, AppState>) -> AppResult<Settings> {
         steam_api_key_set: state.db.get_setting(KEY_STEAM_API)?.is_some(),
         steam_id: state.db.get_setting(KEY_STEAM_ID)?,
         steam_last_sync: state.db.get_setting(KEY_STEAM_SYNC)?.and_then(|v| v.parse().ok()),
+        igdb_configured: igdb_credentials(&state.db)?.is_some(),
+        consoles: igdb::CONSOLES.iter().map(|c| c.0).collect(),
     })
 }
 
@@ -175,18 +183,116 @@ async fn sync_wishlists(state: State<'_, AppState>) -> AppResult<usize> {
 async fn add_wish(
     state: State<'_, AppState>,
     title: String,
+    console: Option<String>,
     store_label: Option<String>,
     url: Option<String>,
     notes: Option<String>,
 ) -> AppResult<()> {
-    let id = state
-        .db
-        .add_manual_wish(&title, store_label.as_deref(), url.as_deref(), notes.as_deref())?;
-    // Portada por nombre si la hay; si falla no pasa nada.
-    if let Ok(Some(cover)) = covers::find_cover(&state.http, title.trim()).await {
-        state.db.set_wish_cover(MANUAL_WISH, &id, &cover)?;
+    let id = state.db.add_manual_wish(
+        &title,
+        console.as_deref(),
+        store_label.as_deref(),
+        url.as_deref(),
+        notes.as_deref(),
+    )?;
+    // Portada: primero IGDB (cubre consolas), si no la tienda de Steam. Si falla no pasa nada.
+    let title = title.trim();
+    let mut cover = None;
+    if let Some((cid, secret)) = igdb_credentials(&state.db)?
+        && let Ok(found) = state.igdb.search(&state.http, &cid, &secret, title).await {
+            cover = igdb::pick_best(&found, title, console.as_deref()).and_then(|m| m.cover_url.clone());
+        }
+    if cover.is_none() {
+        cover = covers::find_cover(&state.http, title).await.ok().flatten();
+    }
+    if let Some(c) = cover {
+        state.db.set_wish_cover(MANUAL_WISH, &id, &c)?;
     }
     Ok(())
+}
+
+fn igdb_credentials(db: &Db) -> AppResult<Option<(String, String)>> {
+    Ok(match (db.get_setting(KEY_IGDB_ID)?, db.get_setting(KEY_IGDB_SECRET)?) {
+        (Some(id), Some(secret)) => Some((id, secret)),
+        _ => None,
+    })
+}
+
+fn require_igdb(db: &Db) -> AppResult<(String, String)> {
+    igdb_credentials(db)?.ok_or_else(|| AppError::Invalid("Conecta IGDB en Ajustes para buscar fichas de juegos".into()))
+}
+
+/// Guarda las credenciales de IGDB tras comprobar que funcionan.
+#[tauri::command]
+async fn save_igdb_settings(state: State<'_, AppState>, client_id: String, client_secret: String) -> AppResult<()> {
+    let (id, secret) = (client_id.trim().to_owned(), client_secret.trim().to_owned());
+    if id.is_empty() || secret.is_empty() {
+        return Err(AppError::Invalid("Faltan el Client ID o el Client Secret".into()));
+    }
+    state.igdb.forget_token();
+    state.igdb.search(&state.http, &id, &secret, "Tetris").await?;
+    state.db.set_setting(KEY_IGDB_ID, &id)?;
+    state.db.set_setting(KEY_IGDB_SECRET, &secret)?;
+    Ok(())
+}
+
+#[tauri::command]
+async fn search_metadata(state: State<'_, AppState>, title: String) -> AppResult<Vec<GameMeta>> {
+    let (id, secret) = require_igdb(&state.db)?;
+    state.igdb.search(&state.http, &id, &secret, &title).await
+}
+
+/// Guarda una ficha elegida a mano. Si el juego no tenía consola y la ficha es de una sola, se pone esa.
+#[tauri::command]
+fn apply_metadata(state: State<'_, AppState>, platform: String, external_id: String, meta: GameMeta) -> AppResult<()> {
+    save_meta(&state.db, &platform, &external_id, None, &meta)
+}
+
+fn save_meta(db: &Db, platform: &str, external_id: &str, console: Option<&str>, meta: &GameMeta) -> AppResult<()> {
+    db.set_meta(platform, external_id, meta)?;
+    if console.is_none() && platform == import_excel::MANUAL_PLATFORM && meta.platforms.len() == 1 {
+        db.set_console(platform, external_id, Some(&meta.platforms[0]))?;
+    }
+    Ok(())
+}
+
+#[tauri::command]
+fn clear_metadata(state: State<'_, AppState>, platform: String, external_id: String) -> AppResult<()> {
+    state.db.clear_meta(&platform, &external_id)
+}
+
+#[tauri::command]
+fn set_console(state: State<'_, AppState>, platform: String, external_id: String, console: Option<String>) -> AppResult<()> {
+    state.db.set_console(&platform, &external_id, console.as_deref())
+}
+
+#[derive(Serialize)]
+#[serde(rename_all = "camelCase")]
+struct MetaSummary {
+    found: usize,
+    not_found: usize,
+}
+
+/// Busca en IGDB la ficha de todos los juegos que no tienen. Solo guarda coincidencias exactas de nombre.
+#[tauri::command]
+async fn fetch_missing_metadata(state: State<'_, AppState>) -> AppResult<MetaSummary> {
+    let (id, secret) = require_igdb(&state.db)?;
+    let missing: Vec<GameView> = state.db.list_games()?.into_iter().filter(|g| g.meta.is_none()).collect();
+    let mut summary = MetaSummary { found: 0, not_found: 0 };
+    for g in missing {
+        let found = state.igdb.search(&state.http, &id, &secret, &g.title).await?;
+        let console = g.console.as_deref().or((g.platform != import_excel::MANUAL_PLATFORM).then_some("PC"));
+        match igdb::pick_best(&found, &g.title, console) {
+            Some(meta) => {
+                save_meta(&state.db, &g.platform, &g.external_id, g.console.as_deref(), meta)?;
+                summary.found += 1;
+            }
+            None => summary.not_found += 1,
+        }
+        // IGDB admite 4 peticiones por segundo.
+        tokio::time::sleep(Duration::from_millis(300)).await;
+    }
+    Ok(summary)
 }
 
 #[tauri::command]
@@ -236,7 +342,7 @@ pub fn run() {
                 .user_agent("biblioteca-juegos/0.1")
                 .timeout(Duration::from_secs(30))
                 .build()?;
-            app.manage(AppState { db, http });
+            app.manage(AppState { db, http, igdb: igdb::Igdb::new() });
             Ok(())
         })
         .invoke_handler(tauri::generate_handler![
@@ -257,6 +363,12 @@ pub fn run() {
             link_excel_games,
             sync_wishlists,
             add_wish,
+            save_igdb_settings,
+            search_metadata,
+            apply_metadata,
+            clear_metadata,
+            set_console,
+            fetch_missing_metadata,
             remove_wish,
             fetch_missing_covers,
         ])

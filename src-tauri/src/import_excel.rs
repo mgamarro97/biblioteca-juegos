@@ -458,7 +458,9 @@ mod tests {
             completed_year: None,
             playtime_override_minutes: None,
             notes: None,
+            console: None,
             tags: vec![],
+            meta: None,
         }
     }
 
