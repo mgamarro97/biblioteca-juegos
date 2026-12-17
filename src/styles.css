@@ -426,7 +426,9 @@ details.section { padding: 12px 16px; margin-bottom: 10px; }
 .kind-tabs button.k-inicio.on { background: var(--text); color: #0f1115; }
 .at-home .topbar { box-shadow: inset 0 -2px 0 var(--line); }
 /* Cajas de alto fijo en filas de tres; cada caja se desplaza por su cuenta y el panel crece hacia abajo. */
-.dashboard { height: 100%; overflow-y: auto; padding: 16px 20px 24px; display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); grid-auto-rows: 360px; gap: 16px; align-content: start; }
+/* Cuadrícula 2×2: cada caja ocupa un cuarto de la ventana y sus filas van en dos columnas.
+   Si un día hay más cajas, bajan a filas nuevas del mismo alto. */
+.dashboard { height: 100%; overflow-y: auto; padding: 16px 20px; display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); grid-auto-rows: max(300px, calc((100% - 48px) / 2)); gap: 16px; align-content: start; }
 .dash-section { --sec: #2dd4bf; display: flex; flex-direction: column; min-height: 0; overflow: hidden; background: var(--panel); border: 1px solid var(--line); border-radius: 12px; padding: 12px 10px 10px 12px; }
 .dash-section.k-serie { --sec: #facc15; }
 .dash-section.k-deal { --sec: #4ade80; }
@@ -436,7 +438,7 @@ details.section { padding: 12px 16px; margin-bottom: 10px; }
 .dash-section > header { display: flex; align-items: baseline; gap: 8px; margin-bottom: 10px; padding-left: 10px; border-left: 3px solid var(--sec); flex: none; }
 .dash-section h2 { font-size: 16px; margin: 0; }
 .dash-empty { color: var(--muted); margin: 0 0 0 13px; }
-.dash-row { display: flex; flex-direction: column; gap: 8px; overflow-y: auto; min-height: 0; flex: 1; padding-right: 4px; }
+.dash-row { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); align-content: start; gap: 8px; overflow-y: auto; min-height: 0; flex: 1; padding-right: 4px; }
 .dash-row .card-wrap { flex: none; }
 .dash-card { position: relative; display: flex; align-items: stretch; width: 100%; padding: 0; text-align: left; overflow: hidden; background: var(--panel-2); border-radius: 8px; flex: none; }
 .dash-card:hover:not(:disabled) { border-color: var(--sec); }
@@ -459,6 +461,11 @@ details.section { padding: 12px 16px; margin-bottom: 10px; }
 @media (max-width: 1000px) {
   .dashboard { grid-template-columns: 1fr; }
 }
+/* Ventana estrecha dentro de la cuadrícula: filas en una sola columna. */
+@media (max-width: 1300px) {
+  .dash-row { grid-template-columns: 1fr; }
+}
+.dash-price { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 /* Jugar a un juego instalado (Steam o Epic) */
 .play-btn {
   position: absolute; top: 8px; left: 8px; z-index: 2; padding: 4px 12px; border-radius: 999px;
@@ -547,3 +554,6 @@ details.section { padding: 12px 16px; margin-bottom: 10px; }
 .quota-bar span.high { background: var(--bad); }
 .quota-facts { list-style: none; margin: 6px 0 0; padding: 0; display: flex; flex-wrap: wrap; gap: 4px 18px; font-size: 13px; color: var(--muted); }
 .quota-hit { margin: 0; padding: 6px 10px; border-left: 3px solid var(--warn); background: rgba(240, 201, 106, .08); font-size: 13px; }
+.dash-level { font-size: 11px; font-weight: 700; }
+.dash-level.low { color: #4ade80; }
+.dash-level.near { color: #facc15; }

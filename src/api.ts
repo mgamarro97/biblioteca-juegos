@@ -326,6 +326,28 @@ export function money(value: string | null | undefined, currency: string | null 
   }
 }
 
+/** "59,99€", "$19.99" o "1.299,00 €" → número; null si no se entiende. */
+export function priceNumber(text: string | null | undefined): number | null {
+  if (!text) return null;
+  let t = text.replace(/[^\d.,]/g, "");
+  // La última coma o punto con 1-2 cifras detrás es el decimal; el resto, separadores de miles.
+  const m = t.match(/[.,](\d{1,2})$/);
+  t = m ? t.slice(0, m.index).replace(/[.,]/g, "") + "." + m[1] : t.replace(/[.,]/g, "");
+  const n = parseFloat(t);
+  return Number.isFinite(n) ? n : null;
+}
+
+/**
+ * Precio normal (sin rebaja) de un deseado según su tienda, solo si es mayor que la oferta que se
+ * enseña: sirve para comparar. Hoy solo lo da la lista de deseados de Steam.
+ */
+export function regularAbove(w: Pick<Wish, "originalPrice" | "price">, offer: string | null | undefined): string | null {
+  const regular = w.originalPrice || w.price;
+  const r = priceNumber(regular);
+  const o = offer ? parseFloat(offer) : NaN;
+  return r != null && !isNaN(o) && r > o + 0.01 ? regular : null;
+}
+
 /** Resumen de una actualización de precios, para el aviso. */
 export function priceText(r: PriceSync): string {
   const parts: string[] = [];
