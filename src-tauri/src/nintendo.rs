@@ -27,6 +27,44 @@ fn history_url() -> String {
     })
 }
 
+/// Cliente con el TLS del sistema (Schannel en Windows). Algunos servidores de Nintendo
+/// cortan la conexión con rustls; con el TLS de Windows se conecta igual que el navegador.
+fn native_client() -> AppResult<reqwest::Client> {
+    Ok(reqwest::Client::builder()
+        .use_native_tls()
+        .timeout(std::time::Duration::from_secs(30))
+        .build()?)
+}
+
+/// Envía con el cliente normal y, si la conexión falla (no una respuesta de error),
+/// lo reintenta una vez con el TLS del sistema.
+async fn send(
+    http: &reqwest::Client,
+    build: impl Fn(&reqwest::Client) -> reqwest::RequestBuilder,
+) -> AppResult<reqwest::Response> {
+    match build(http).send().await {
+        Ok(res) => Ok(res),
+        Err(first) => {
+            let native = native_client()?;
+            build(&native).send().await.map_err(|second| {
+                AppError::Invalid(format!(
+                    "No se pudo conectar con Nintendo ({}). Revisa la conexión, el antivirus o el cortafuegos. Detalle: {} | {}",
+                    host_of(&first),
+                    crate::error::with_causes(&first),
+                    crate::error::with_causes(&second),
+                ))
+            })
+        }
+    }
+}
+
+fn host_of(e: &reqwest::Error) -> String {
+    e.url()
+        .and_then(|u| u.host_str())
+        .unwrap_or("servidor")
+        .to_owned()
+}
+
 fn b64(bytes: &[u8]) -> String {
     base64::engine::general_purpose::URL_SAFE_NO_PAD.encode(bytes)
 }
@@ -102,8 +140,8 @@ pub async fn session_token(
     code: &str,
     verifier: &str,
 ) -> AppResult<String> {
-    let res = http
-        .post(format!(
+    let res = send(http, |c| {
+        c.post(format!(
             "{}/connect/1.0.0/api/session_token",
             accounts_base()
         ))
@@ -113,8 +151,8 @@ pub async fn session_token(
             ("session_token_code", code),
             ("session_token_code_verifier", verifier),
         ])
-        .send()
-        .await?;
+    })
+    .await?;
     if !res.status().is_success() {
         return Err(AppError::Invalid("Nintendo no aceptó el enlace. Ha caducado: vuelve a abrir la página e inténtalo otra vez.".into()));
     }
@@ -126,16 +164,16 @@ pub async fn session_token(
 }
 
 async fn access_token(http: &reqwest::Client, session: &str) -> AppResult<String> {
-    let res = http
-        .post(format!("{}/connect/1.0.0/api/token", accounts_base()))
-        .header("User-Agent", UA)
-        .json(&serde_json::json!({
-            "client_id": CLIENT_ID,
-            "session_token": session,
-            "grant_type": "urn:ietf:params:oauth:grant-type:jwt-bearer-session-token"
-        }))
-        .send()
-        .await?;
+    let res = send(http, |c| {
+        c.post(format!("{}/connect/1.0.0/api/token", accounts_base()))
+            .header("User-Agent", UA)
+            .json(&serde_json::json!({
+                "client_id": CLIENT_ID,
+                "session_token": session,
+                "grant_type": "urn:ietf:params:oauth:grant-type:jwt-bearer-session-token"
+            }))
+    })
+    .await?;
     if matches!(res.status().as_u16(), 400 | 401) {
         return Err(AppError::Invalid(
             "Nintendo ha cerrado la sesión. Vuelve a conectar tu cuenta en Ajustes.".into(),
@@ -181,12 +219,12 @@ pub fn parse_history(body: &Value) -> Vec<SyncedGame> {
 
 pub async fn fetch_games(http: &reqwest::Client, session: &str) -> AppResult<Vec<SyncedGame>> {
     let token = access_token(http, session).await?;
-    let res = http
-        .get(history_url())
-        .header("User-Agent", UA)
-        .bearer_auth(token)
-        .send()
-        .await?;
+    let res = send(http, |c| {
+        c.get(history_url())
+            .header("User-Agent", UA)
+            .bearer_auth(&token)
+    })
+    .await?;
     let body: Value = res.error_for_status()?.json().await?;
     Ok(parse_history(&body))
 }
@@ -209,6 +247,23 @@ mod tests {
         assert_eq!(code, "abc.def");
         assert_eq!(st, state);
         assert!(parse_link("https://otra-cosa").is_err());
+    }
+
+    #[tokio::test]
+    async fn connection_failure_explains_itself() {
+        // Puerto cerrado: fallan el cliente normal y el de reserva, y el mensaje lo dice claro.
+        let http = reqwest::Client::new();
+        let err = send(&http, |c| {
+            c.get("http://127.0.0.1:9/api/v1/users/me/play_histories")
+        })
+        .await
+        .unwrap_err()
+        .to_string();
+        assert!(
+            err.contains("No se pudo conectar con Nintendo (127.0.0.1)"),
+            "{err}"
+        );
+        assert!(err.contains("Detalle:"), "{err}");
     }
 
     #[test]

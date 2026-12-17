@@ -1,4 +1,5 @@
-import { FormEvent, memo, useCallback, useMemo, useState } from "react";
+import { FormEvent, memo, useCallback, useLayoutEffect, useMemo, useRef, useState } from "react";
+import { memory, useRemembered } from "../hooks/useRemembered";
 import {
   api,
   lastPlayedKey,
@@ -90,13 +91,14 @@ export default function Library({
       )}
     </InTopbar>
   );
-  const [query, setQuery] = useState("");
-  const [platform, setPlatform] = useState("");
-  const [status, setStatus] = useState("");
-  const [tag, setTag] = useState("");
-  const [avail, setAvail] = useState<string[]>([]);
-  const [consoleF, setConsoleF] = useState("");
-  const [service, setService] = useState("");
+  const mem = (name: string) => `${kind}:${backlog ? "backlog" : "lista"}:${name}`;
+  const [query, setQuery] = useRemembered(mem("query"), "");
+  const [platform, setPlatform] = useRemembered(mem("platform"), "");
+  const [status, setStatus] = useRemembered(mem("status"), "");
+  const [tag, setTag] = useRemembered(mem("tag"), "");
+  const [avail, setAvail] = useRemembered<string[]>(mem("avail"), []);
+  const [consoleF, setConsoleF] = useRemembered(mem("consoleF"), "");
+  const [service, setService] = useRemembered(mem("service"), "");
   const [syncing, setSyncing] = useState(false);
   const services = useMemo(
     () => [...new Set(games.flatMap((g) => watchServices(g.watch)))].sort(),
@@ -121,7 +123,7 @@ export default function Library({
       setSyncing(false);
     }
   };
-  const [sort, setSort] = useState<Sort>(kind === "juego" ? "reciente" : "titulo");
+  const [sort, setSort] = useRemembered<Sort>(mem("sort"), kind === "juego" ? "reciente" : "titulo");
   const [selected, setSelected] = useState<string | null>(null);
 
   const platforms = useMemo(
@@ -179,8 +181,52 @@ export default function Library({
     }
   }
 
-  const { visible, sentinel } = useIncremental(shown);
   const sections = !isGame && !backlog;
+  // Años plegados (se recuerdan por categoría). Del año plegado se queda solo el primero, para pintar su cabecera.
+  const [collapsed, setCollapsed] = useState<Set<string>>(() => {
+    try {
+      return new Set(JSON.parse(localStorage.getItem(`plegados-${kind}`) ?? "[]") as string[]);
+    } catch {
+      return new Set();
+    }
+  });
+  const yearKey = (y: number | null) => String(y ?? "sin");
+  const toggleYear = (y: number | null) =>
+    setCollapsed((prev) => {
+      const next = new Set(prev);
+      if (next.has(yearKey(y))) next.delete(yearKey(y));
+      else next.add(yearKey(y));
+      try {
+        localStorage.setItem(`plegados-${kind}`, JSON.stringify([...next]));
+      } catch {
+        /* sin almacenamiento */
+      }
+      return next;
+    });
+  const listed = useMemo(
+    () =>
+      sections && collapsed.size > 0
+        ? shown.filter(
+            (g, i) => !collapsed.has(yearKey(watchedYear(g))) || i === 0 || watchedYear(shown[i - 1]) !== watchedYear(g),
+          )
+        : shown,
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+    [shown, sections, collapsed],
+  );
+  const saved = memory.get(mem("scroll")) as { top: number; count: number } | undefined;
+  const { visible, count, sentinel } = useIncremental(listed, 60, saved?.count);
+  // Al volver a esta vista, el scroll donde estaba.
+  const listRef = useRef<HTMLElement | null>(null);
+  const countRef = useRef(count);
+  countRef.current = count;
+  useLayoutEffect(() => {
+    const el = listRef.current;
+    if (el && saved) el.scrollTop = saved.top;
+    return () => {
+      if (el) memory.set(mem("scroll"), { top: el.scrollTop, count: countRef.current });
+    };
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, []);
   const yearCounts = useMemo(() => {
     const m = new Map<number | null, number>();
     if (sections) shown.forEach((g) => m.set(watchedYear(g), (m.get(watchedYear(g)) ?? 0) + 1));
@@ -238,7 +284,7 @@ export default function Library({
 
   return (
     <div className={`library kind-${kind} ${current ? "with-detail" : ""}`}>
-      <section className="list">
+      <section className="list" ref={listRef}>
         <div className="list-head">
           <div className="filters">
             <input
@@ -343,15 +389,19 @@ export default function Library({
           {visible.map((g, i) => {
             const key = `${g.platform}:${g.externalId}`;
             const year = sections ? watchedYear(g) : null;
+            const folded = sections && collapsed.has(yearKey(year));
             const header =
               sections && (i === 0 || watchedYear(visible[i - 1]) !== year) ? (
                 <h3 key={`y-${year ?? "none"}`} className="year-section">
-                  {year ?? "Sin año"} <span className="count">{yearCounts.get(year) ?? 0}</span>
+                  <button onClick={() => toggleYear(year)} aria-expanded={!folded}>
+                    <span className="chevron">{folded ? "▸" : "▾"}</span>
+                    {year ?? "Sin año"} <span className="count">{yearCounts.get(year) ?? 0}</span>
+                  </button>
                 </h3>
               ) : null;
             return [
               header,
-              <GameCard
+              folded ? null : <GameCard
                 key={key}
                 id={key}
                 game={g}

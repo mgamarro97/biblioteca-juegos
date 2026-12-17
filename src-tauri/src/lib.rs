@@ -7,6 +7,7 @@ mod episodes;
 mod error;
 mod gemini;
 mod ggdeals;
+mod hltb;
 mod igdb;
 mod import_excel;
 mod kinds;
@@ -215,6 +216,7 @@ async fn sync_steam(state: State<'_, AppState>) -> AppResult<SyncResult> {
         Ok(items) => (state.db.replace_wishlist(steam::PLATFORM, &items)?, None),
         Err(e) => (0, Some(e.to_string())),
     };
+    update_wish_dates(&state).await;
     state
         .db
         .set_setting(KEY_STEAM_SYNC, &db::now().to_string())?;
@@ -733,12 +735,104 @@ async fn sync_wishlists(state: State<'_, AppState>) -> AppResult<usize> {
         state.db.get_setting(KEY_STEAM_API)?,
         state.db.get_setting(KEY_STEAM_ID)?,
     ) else {
+        // Los deseados propios también necesitan su fecha aunque Steam no esté conectado.
+        update_wish_dates(&state).await;
         return Err(AppError::Invalid(
             "Conecta Steam en Ajustes para sincronizar sus deseados".into(),
         ));
     };
     let items = steam::fetch_wishlist(&state.http, &key, &id).await?;
-    state.db.replace_wishlist(steam::PLATFORM, &items)
+    let count = state.db.replace_wishlist(steam::PLATFORM, &items)?;
+    update_wish_dates(&state).await;
+    Ok(count)
+}
+
+/// La fecha aún no ha llegado. Con solo mes o año se compara ese trozo («2026-12» sigue pendiente en diciembre).
+fn date_pending(date: &str, today: &str) -> bool {
+    date >= &today[..date.len().min(today.len())]
+}
+
+/// Rellena la fecha de salida de los juegos deseados que aún no han salido o están en early access:
+/// la de la tienda de Steam y, para la 1.0 de un early access o los que no son de Steam, la que encuentre
+/// el modelo buscando en la web. Cada deseado se mira como mucho una vez al día; los fallos se ignoran.
+async fn update_wish_dates(state: &AppState) {
+    use futures_util::stream::{self, StreamExt};
+    let Ok(wishes) = state.db.list_wishlist() else {
+        return;
+    };
+    let now = db::now();
+    let today = igdb::date_from_unix(now);
+    let due: Vec<_> = wishes
+        .into_iter()
+        .filter(|w| w.kind == kinds::GAME)
+        .filter(|w| w.trailer_checked_at.is_none_or(|t| now - t > 86_400))
+        .filter(|w| {
+            let pending = w
+                .release_date
+                .as_deref()
+                .is_none_or(|d| date_pending(d, &today));
+            pending
+                || w.early_access == Some(true)
+                || (w.platform == steam::PLATFORM && w.early_access.is_none())
+        })
+        .collect();
+
+    // 1. Tienda de Steam: early access y fecha de salida (pocas peticiones a la vez).
+    let steam_ids: Vec<String> = due
+        .iter()
+        .filter(|w| w.platform == steam::PLATFORM)
+        .map(|w| w.external_id.clone())
+        .collect();
+    let steam_info: Vec<(String, AppResult<Option<steam::StoreInfo>>)> = stream::iter(steam_ids)
+        .map(|id| {
+            let http = state.http.clone();
+            async move {
+                let r = steam::store_info(&http, &id).await;
+                (id, r)
+            }
+        })
+        .buffer_unordered(4)
+        .collect()
+        .await;
+    let mut to_search = Vec::new();
+    for w in &due {
+        let info = steam_info
+            .iter()
+            .find(|(id, _)| w.platform == steam::PLATFORM && *id == w.external_id)
+            .and_then(|(_, r)| r.as_ref().ok())
+            .and_then(|i| i.as_ref());
+        let early = info.map(|i| i.early_access).or(w.early_access);
+        if let Some(i) = info {
+            let _ = state
+                .db
+                .set_early_access(&w.platform, &w.external_id, Some(i.early_access));
+        }
+        // En early access la fecha de la tienda es la del acceso anticipado: la 1.0 hay que buscarla.
+        let date = match info {
+            Some(i) if !i.early_access => i.release_date.clone().or(w.release_date.clone()),
+            _ => w.release_date.clone(),
+        };
+        // Se guarda aunque no cambie, para apuntar cuándo se miró.
+        let _ = state
+            .db
+            .set_release_date(&w.platform, &w.external_id, date.as_deref());
+        let has_upcoming = date.as_deref().is_some_and(|d| date_pending(d, &today));
+        if (early == Some(true) && !has_upcoming) || (info.is_none() && date.is_none()) {
+            to_search.push((w.platform.clone(), w.external_id.clone()));
+        }
+    }
+
+    // 2. Búsqueda en la web con el modelo, solo si está configurada y con un tope por sincronización.
+    if !search_available(&state.db).unwrap_or(false) {
+        return;
+    }
+    stream::iter(to_search.into_iter().take(10))
+        .map(|(platform, id)| async move {
+            let _ = search_trailer(state, &platform, &id).await;
+        })
+        .buffer_unordered(2)
+        .for_each(|_| async {})
+        .await;
 }
 
 #[tauri::command]
@@ -928,6 +1022,40 @@ async fn update_episodes(
         .await?;
     state.db.set_episodes(platform, external_id, &guide)?;
     Ok(true)
+}
+
+/// Busca la duración en HowLongToBeat y la guarda. `false` si no aparece.
+async fn update_hltb(
+    state: &AppState,
+    platform: &str,
+    external_id: &str,
+    name: &str,
+    year: Option<i64>,
+) -> AppResult<bool> {
+    match hltb::find(&state.http, name, year).await? {
+        Some(h) => {
+            state.db.set_hltb(platform, external_id, &h)?;
+            Ok(true)
+        }
+        None => Ok(false),
+    }
+}
+
+/// Solo la duración, desde la ficha.
+#[tauri::command]
+async fn refresh_hltb(
+    state: State<'_, AppState>,
+    platform: String,
+    external_id: String,
+) -> AppResult<bool> {
+    let item = lookup_item(&state.db, &platform, &external_id)?;
+    let name = item
+        .meta
+        .as_ref()
+        .map(|m| m.name.clone())
+        .unwrap_or(item.title.clone());
+    let year = item.meta.as_ref().and_then(|m| m.release_year);
+    update_hltb(&state, &platform, &external_id, &name, year).await
 }
 
 /// Películas pendientes, y series pendientes o en curso: lo que interesa saber dónde ver.
@@ -1878,6 +2006,20 @@ async fn refresh(state: &AppState, platform: &str, external_id: &str) -> AppResu
             Err(e) => report.missing.push(format!("dónde verlo ({e})")),
         }
     }
+    if kind == kinds::GAME && !item.is_wish {
+        let name = meta
+            .as_ref()
+            .map(|m| m.name.clone())
+            .unwrap_or_else(|| item.title.clone());
+        let year = meta.as_ref().and_then(|m| m.release_year);
+        match update_hltb(state, &platform, &external_id, &name, year).await {
+            Ok(true) => report.updated.push("duración (HowLongToBeat)".into()),
+            Ok(false) => report
+                .missing
+                .push("duración (no está en HowLongToBeat)".into()),
+            Err(e) => report.missing.push(format!("duración ({e})")),
+        }
+    }
     if kind == kinds::SERIES && !item.is_wish {
         let tmdb_id = meta.as_ref().map(|m| m.igdb_id);
         let year = meta.as_ref().and_then(|m| m.release_year);
@@ -2157,7 +2299,22 @@ async fn apply_action(
             apply_fields(&state.db, &platform, &id, &a.fields)?;
             // Completa lo demás: ficha, portada, dónde verlo, tráiler y fecha.
             let report = refresh(state, &platform, &id).await?;
-            Ok(Some(refresh_text(&report)))
+            let mut text = refresh_text(&report);
+            // Se guarda con el nombre oficial de la ficha: así se enlaza solo cuando lo traiga una tienda.
+            if let Some(name) = &report.suggested_title
+                && a.fields.new_title.is_none()
+            {
+                state.db.rename(&platform, &id, name)?;
+                text = [format!("guardado como «{name}»"), text]
+                    .into_iter()
+                    .filter(|t| !t.is_empty())
+                    .collect::<Vec<_>>()
+                    .join(". ");
+            }
+            if kind == kinds::GAME && import_excel::reconcile(&state.db)? > 0 {
+                text.push_str(". Ya lo tenías en una tienda: se ha juntado con ese");
+            }
+            Ok(Some(text))
         }
         "update" => {
             let t = target()?;
@@ -2297,6 +2454,8 @@ pub fn run() {
             let http = reqwest::Client::builder()
                 .user_agent("media-tracker/0.1")
                 .timeout(Duration::from_secs(30))
+                // rustls para todo; native-tls solo lo usa Nintendo como reserva.
+                .use_rustls_tls()
                 .build()?;
             app.manage(AppState {
                 db,
@@ -2314,6 +2473,7 @@ pub fn run() {
             connect_epic,
             disconnect_epic,
             sync_epic,
+            refresh_hltb,
             connect_psn,
             disconnect_psn,
             sync_psn,
@@ -2382,6 +2542,17 @@ pub fn run() {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn pending_dates() {
+        let today = "2026-12-17";
+        assert!(date_pending("2026-12-20", today));
+        assert!(!date_pending("2026-12-01", today));
+        assert!(date_pending("2026-12", today));
+        assert!(!date_pending("2026-11", today));
+        assert!(date_pending("2026", today));
+        assert!(date_pending("2027-03", today));
+    }
 
     #[test]
     fn watch_targets() {

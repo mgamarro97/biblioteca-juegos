@@ -507,8 +507,21 @@ pub async fn find_trailer(
     let year_txt = year.map(|y| format!(" {y}")).unwrap_or_default();
     let videos_q = format!("{title}{year_txt} {what} official trailer youtube");
     let date_q = format!("{title} {what} fecha de {launch}");
-    let videos = web_search(http, api_key, &videos_q).await?;
+    let mut videos = web_search(http, api_key, &videos_q).await?;
     let dates = web_search(http, api_key, &date_q).await.unwrap_or_default();
+    // La búsqueda general a veces no trae ningún vídeo: se repite solo en YouTube.
+    if !videos
+        .iter()
+        .chain(dates.iter())
+        .any(|r| youtube_id(&r.url).is_some())
+    {
+        let only_youtube = format!("{title}{year_txt} trailer site:youtube.com");
+        videos.extend(
+            web_search(http, api_key, &only_youtube)
+                .await
+                .unwrap_or_default(),
+        );
+    }
 
     // Candidatos: vídeos de YouTube distintos que aparecen en los resultados.
     let mut candidates: Vec<(String, &SearchResult)> = Vec::new();
@@ -771,6 +784,7 @@ mod tests {
             modified_at: None,
             episodes: None,
             achievements: None,
+            hltb: None,
             sources: Vec::new(),
         }
     }

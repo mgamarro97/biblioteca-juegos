@@ -1,5 +1,5 @@
 import { FormEvent, useState } from "react";
-import { api, AssistantAction, AssistantResult, errorText, Kind } from "../api";
+import { api, AssistantAction, AssistantResult, errorText, Kind, PLATFORM_LABELS } from "../api";
 
 interface Turn {
   message: string;
@@ -8,6 +8,23 @@ interface Turn {
   error?: string;
   /** Esperando a que el usuario confirme borrar o fusionar. */
   pending?: boolean;
+}
+
+/** Un «añadir» con títulos parecidos espera a que el usuario diga si es uno de ellos. */
+const asking = (a: AssistantAction) => a.action === "add" && !a.error && (a.candidates?.length ?? 0) > 0;
+
+/** Convierte un «añadir» en un cambio sobre el título que ya estaba. */
+function toExisting(a: AssistantAction, c: NonNullable<AssistantAction["candidates"]>[number]): AssistantAction {
+  const prefix = `Añadir «${a.title}»`;
+  const changes = a.summary.startsWith(prefix) ? a.summary.slice(prefix.length) : "";
+  return {
+    ...a,
+    action: "update",
+    target: c,
+    candidates: [],
+    summary: `Actualizar «${c.title}»${changes}`,
+    error: changes ? null : "ya está en la biblioteca y no hay nada que cambiar",
+  };
 }
 
 const PLACEHOLDERS: Record<Kind, string> = {
@@ -66,21 +83,31 @@ export default function LibraryAssistant({
     setBusy(true);
     try {
       const actions = await api.assistantPlan(kind, message);
-      const valid = actions.filter((a) => !a.error);
-      const risky = valid.some(
-        (a) => a.action === "delete" || a.action === "merge",
-      );
-      update(i, { actions, pending: valid.length > 0 && risky });
-      // Añadir y cambiar se aplican directamente; borrar y fusionar esperan confirmación.
-      if (valid.length > 0 && !risky) {
-        setBusy(false);
-        await apply(i, actions);
-        return;
-      }
+      update(i, { actions });
+      setBusy(false);
+      if (!actions.some(asking)) await proceed(i, actions);
+      return;
     } catch (err) {
       update(i, { error: errorText(err) });
     }
     setBusy(false);
+  };
+
+  /** Con todo decidido: añadir y cambiar se aplican directamente; borrar y fusionar esperan confirmación. */
+  const proceed = async (i: number, actions: AssistantAction[]) => {
+    const valid = actions.filter((a) => !a.error);
+    const risky = valid.some((a) => a.action === "delete" || a.action === "merge");
+    update(i, { actions, pending: valid.length > 0 && risky });
+    if (valid.length > 0 && !risky) await apply(i, actions);
+  };
+
+  /** Respuesta a «¿Te refieres a…?»: el título que ya estaba o, con null, uno nuevo. */
+  const choose = (i: number, j: number, c: NonNullable<AssistantAction["candidates"]>[number] | null) => {
+    const actions = turns[i].actions!.map((a, k) =>
+      k !== j ? a : c ? toExisting(a, c) : { ...a, candidates: [] },
+    );
+    update(i, { actions });
+    if (!actions.some(asking)) void proceed(i, actions);
   };
 
   return (
@@ -151,6 +178,19 @@ export default function LibraryAssistant({
                           {r?.detail && (
                             <span className="hint"> — {r.detail}</span>
                           )}
+                          {asking(a) && (
+                            <div className="assistant-candidates">
+                              <span className="hint">¿Te refieres a alguno que ya tienes?</span>
+                              {a.candidates!.map((c) => (
+                                <button key={`${c.platform}:${c.externalId}`} onClick={() => choose(i, j, c)} disabled={busy}>
+                                  {c.title} <span className="hint">({PLATFORM_LABELS[c.platform] ?? c.platform})</span>
+                                </button>
+                              ))}
+                              <button className="link" onClick={() => choose(i, j, null)} disabled={busy}>
+                                No, es otro: añadir «{a.title}»
+                              </button>
+                            </div>
+                          )}
                         </li>
                       );
                     })}
@@ -181,6 +221,7 @@ export default function LibraryAssistant({
                   {!t.results &&
                     !t.pending &&
                     !t.error &&
+                    !t.actions.some(asking) &&
                     t.actions.some((a) => !a.error) && (
                       <p className="hint">
                         Aplicando… al añadir busca ficha, portada, tráiler y

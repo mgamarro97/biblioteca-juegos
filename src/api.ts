@@ -69,7 +69,21 @@ export const PLATFORM_LABELS: Record<string, string> = {
 };
 
 export const isOwn = (platform: string) => platform.startsWith("propio_");
+/** Plataforma de las hojas del Excel (ni tienda ni añadido a mano). */
+export const isExcel = (platform: string) => platform.startsWith("manual");
 export const isLocal = (platform: string) => isOwn(platform) || platform.startsWith("manual");
+
+export interface Hltb {
+  id: number;
+  name: string;
+  main: number | null;
+  plus: number | null;
+  full: number | null;
+  all: number | null;
+  count: number | null;
+  url: string;
+  updatedAt: number;
+}
 
 export interface GameSource {
   platform: string;
@@ -120,6 +134,8 @@ export interface Game {
   episodes?: EpisodeGuide | null;
   /** Logros conseguidos y totales (Steam). */
   achievements?: { unlocked: number; total: number } | null;
+  /** Duración según HowLongToBeat (minutos). */
+  hltb?: Hltb | null;
   /** Tiendas de las que viene este juego cuando está en varias (horas sumadas). */
   sources?: GameSource[];
 }
@@ -406,6 +422,8 @@ export interface AssistantAction {
   into: { platform: string; externalId: string; title: string } | null;
   summary: string;
   error: string | null;
+  /** En add: títulos parecidos de la biblioteca, por si es uno de ellos. */
+  candidates?: { platform: string; externalId: string; title: string }[];
 }
 
 export interface AssistantResult {
@@ -548,6 +566,7 @@ export const api = {
   saveOllamaSettings: (url: string, model: string) => invoke<OllamaStatus>("save_ollama_settings", { url, model }),
   pullOllamaModel: () => invoke<OllamaStatus>("pull_ollama_model"),
   saveOllamaSearchKey: (key: string) => invoke<void>("save_ollama_search_key", { key }),
+  refreshHltb: (k: Key) => invoke<boolean>("refresh_hltb", { ...k }),
   refreshItem: (k: Key) =>
     invoke<{ updated: string[]; missing: string[]; suggestedTitle?: string | null }>("refresh_item", { ...k }),
   renameItem: (k: Key, title: string) => invoke<void>("rename_item", { ...k, title }),
@@ -636,6 +655,7 @@ export function availability(item: { releaseDate?: string | null; earlyAccess?: 
 export const AVAILABILITY_FILTERS: [Availability, string][] = [
   ["a_la_venta", "Ya a la venta"],
   ["early_access", "Early access"],
+  ["proximamente", "Aún no disponible"],
 ];
 
 export interface HiddenItem {

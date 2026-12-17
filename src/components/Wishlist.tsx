@@ -1,5 +1,5 @@
 import { FormEvent, useMemo, useState } from "react";
-import { api, availability, isPcWish, modifiedText, money, priceText, AVAILABILITY_FILTERS, DEFAULT_CONSOLES, errorText, Game, isOwn, Kind, openExternal, PLATFORM_LABELS, Wish, watchSummary } from "../api";
+import { api, availability, isPcWish, modifiedText, money, priceText, AVAILABILITY_FILTERS, DEFAULT_CONSOLES, errorText, Game, isExcel, isOwn, Kind, platformsOf, openExternal, PLATFORM_LABELS, Wish, watchSummary } from "../api";
 import Cover from "./Cover";
 import { ReleaseLabel, TrailerPlayer } from "./Trailer";
 import { InTopbar, PlusButton } from "./Topbar";
@@ -25,6 +25,16 @@ const norm = (t: string) =>
 
 
 /** Lo más barato en tienda oficial y en keyshop; el mínimo histórico, al pasar el ratón. */
+/** Cómo está un precio respecto a su mínimo histórico, al estilo de las etiquetas de gg.deals. */
+function priceLevel(now: string | null, low: string | null): { cls: string; tag: string | null } {
+  const n = now ? parseFloat(now) : NaN;
+  const l = low ? parseFloat(low) : NaN;
+  if (isNaN(n) || isNaN(l) || l <= 0) return { cls: "", tag: null };
+  if (n <= l + 0.01) return { cls: "lvl-low", tag: n < l - 0.01 ? "Nuevo mínimo" : "Mínimo histórico" };
+  if (n <= l * 1.15) return { cls: "lvl-near", tag: "Cerca del mínimo" };
+  return { cls: "lvl-high", tag: null };
+}
+
 function DealPrices({ w }: { w: Wish }) {
   const d = w.deal!;
   const cur = d.currency;
@@ -33,20 +43,29 @@ function DealPrices({ w }: { w: Wish }) {
     d.histKeyshop && `keyshop ${money(d.histKeyshop, cur)}`,
   ].filter(Boolean);
   const tip = `${hist.length ? `Mínimo histórico: ${hist.join(" · ")}. ` : ""}Abrir en gg.deals`;
-  const open = () => d.url && openExternal(d.url);
+  const open = (e: React.MouseEvent) => {
+    // El precio abre gg.deals, no la tienda de la tarjeta.
+    e.stopPropagation();
+    if (d.url) openExternal(d.url);
+  };
   if (!d.retail && !d.keyshop) return <span className="hint">Sin precio en gg.deals</span>;
+  const retail = priceLevel(d.retail, d.histRetail);
+  const keyshop = priceLevel(d.keyshop, d.histKeyshop);
+  // La mejor etiqueta de las dos: primero mínimo histórico, luego cerca del mínimo.
+  const best = [retail, keyshop].find((l) => l.cls === "lvl-low") ?? [retail, keyshop].find((l) => l.cls === "lvl-near");
   return (
     <button type="button" className="deal" title={tip} onClick={open}>
       {d.retail && (
-        <span>
+        <span className={retail.cls}>
           <small>Tienda</small> {money(d.retail, cur)}
         </span>
       )}
       {d.keyshop && (
-        <span>
+        <span className={keyshop.cls}>
           <small>Keyshop</small> {money(d.keyshop, cur)}
         </span>
       )}
+      {best?.tag && <span className={`deal-tag ${best.cls}`}>{best.tag}</span>}
     </button>
   );
 }
@@ -66,7 +85,11 @@ export default function Wishlist({ kind, wishes, games, onChanged, onError }: Pr
   const [playing, setPlaying] = useState<Wish | null>(null);
 
   const platforms = useMemo(() => [...new Set(wishes.map((w) => w.platform))].sort(), [wishes]);
-  const owned = useMemo(() => new Set(games.map((g) => norm(g.title))), [games]);
+  // Lo que solo está en el Excel es un registro de lo jugado, no prueba de que lo tengas.
+  const owned = useMemo(
+    () => new Set(games.filter((g) => platformsOf(g).some((p) => !isExcel(p))).map((g) => norm(g.title))),
+    [games],
+  );
   const q = query.trim().toLowerCase();
   const shown = useMemo(
     () =>
@@ -226,10 +249,23 @@ export default function Wishlist({ kind, wishes, games, onChanged, onError }: Pr
         {visible.map((w) => (
           <div
             key={`${w.platform}:${w.externalId}`}
-            className="card"
-            title={modifiedText(w.modifiedAt) ? `Última modificación: ${modifiedText(w.modifiedAt)}` : undefined}
+            className={`card ${w.storeUrl ? "opens" : ""}`}
+            title={
+              [w.storeUrl && "Abrir en la tienda", modifiedText(w.modifiedAt) && `Última modificación: ${modifiedText(w.modifiedAt)}`]
+                .filter(Boolean)
+                .join(" · ") || undefined
+            }
+            role={w.storeUrl ? "link" : undefined}
+            tabIndex={w.storeUrl ? 0 : undefined}
+            onClick={() => w.storeUrl && openExternal(w.storeUrl)}
+            onKeyDown={(e) => e.key === "Enter" && w.storeUrl && openExternal(w.storeUrl)}
           >
             <Cover url={w.coverUrl} title={w.title} />
+            {w.storeUrl && (
+              <span className="open-hint" aria-hidden>
+                ↗
+              </span>
+            )}
             {isGame && isPcWish(w) && w.onSteam === false && (
               <span className="corner-flag" title="No está en Steam">
                 !
@@ -255,29 +291,13 @@ export default function Wishlist({ kind, wishes, games, onChanged, onError }: Pr
               <ReleaseLabel date={w.releaseDate} kind={kind} earlyAccess={w.earlyAccess} compact />
               {owned.has(norm(w.title)) && <span className="status s-completado">Ya en tu biblioteca</span>}
               {w.notes && <span className="note">{w.notes}</span>}
-              <span className="card-actions">
-                {w.trailerUrl && (
-                  <button onClick={() => setPlaying(w)} title="Ver el tráiler">
+              {w.trailerUrl && (
+                <span className="card-actions">
+                  <button onClick={(e) => (e.stopPropagation(), setPlaying(w))} title="Ver el tráiler">
                     ▶ Tráiler
                   </button>
-                )}
-                {w.storeUrl && (
-                  <button onClick={() => openExternal(w.storeUrl!)} title="Abrir en la tienda">
-                    Abrir
-                  </button>
-                )}
-                <button
-                  onClick={() => run(() => api.removeWish(w.platform, w.externalId))}
-                  disabled={busy}
-                  title={
-                    isOwn(w.platform) || w.platform === "manual"
-                      ? "Borrar de la lista"
-                      : "Ocultar: no volverá al sincronizar (se recupera en Ajustes)"
-                  }
-                >
-                  Quitar
-                </button>
-              </span>
+                </span>
+              )}
             </div>
           </div>
         ))}

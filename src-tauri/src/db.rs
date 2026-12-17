@@ -131,6 +131,13 @@ CREATE TABLE IF NOT EXISTS episodes (
     data        TEXT NOT NULL,
     PRIMARY KEY (platform, external_id)
 );
+-- Duración según HowLongToBeat.
+CREATE TABLE IF NOT EXISTS hltb (
+    platform    TEXT NOT NULL,
+    external_id TEXT NOT NULL,
+    data        TEXT NOT NULL,
+    PRIMARY KEY (platform, external_id)
+);
 -- Precios de gg.deals de los deseados y si el juego está en Steam.
 CREATE TABLE IF NOT EXISTS deal (
     platform     TEXT NOT NULL,
@@ -249,6 +256,9 @@ pub struct GameView {
     pub modified_at: Option<i64>,
     /// Temporadas y capítulos (solo series).
     pub episodes: Option<crate::episodes::EpisodeGuide>,
+    /// Duración según HowLongToBeat (solo juegos).
+    #[serde(default)]
+    pub hltb: Option<crate::hltb::Hltb>,
     /// Logros conseguidos y totales (juegos de Steam con logros).
     pub achievements: Option<Achievements>,
     /// El mismo juego en varias tiendas: desglose de horas (vacío si solo está en una).
@@ -507,7 +517,8 @@ impl Db {
                     -- Sin fecha guardada: 1 de enero del año del Excel y, si no hay, la última partida.
                     COALESCE(md.at, CAST(strftime('%s', printf('%04d-01-01', u.excel_year), 'utc') AS INTEGER), g.last_played),
                     (SELECT data FROM episodes e WHERE e.platform = g.platform AND e.external_id = g.external_id),
-                    ach.unlocked, ach.total
+                    ach.unlocked, ach.total,
+                    (SELECT data FROM hltb h WHERE h.platform = g.platform AND h.external_id = g.external_id)
              FROM games g
              LEFT JOIN modified md ON md.platform = g.platform AND md.external_id = g.external_id
              LEFT JOIN achievements ach ON ach.platform = g.platform AND ach.external_id = g.external_id
@@ -552,6 +563,9 @@ impl Db {
                     .get::<_, Option<String>>(29)?
                     .and_then(|j| serde_json::from_str(&j).ok()),
                 sources: Vec::new(),
+                hltb: r
+                    .get::<_, Option<String>>(32)?
+                    .and_then(|j| serde_json::from_str(&j).ok()),
                 achievements: match (r.get::<_, Option<i64>>(30)?, r.get::<_, Option<i64>>(31)?) {
                     (Some(unlocked), Some(total)) if total > 0 => {
                         Some(Achievements { unlocked, total })
@@ -767,6 +781,20 @@ impl Db {
         Ok(())
     }
 
+    pub fn set_hltb(
+        &self,
+        platform: &str,
+        external_id: &str,
+        h: &crate::hltb::Hltb,
+    ) -> AppResult<()> {
+        self.conn().execute(
+            "INSERT INTO hltb (platform, external_id, data) VALUES (?1, ?2, ?3)
+             ON CONFLICT(platform, external_id) DO UPDATE SET data = excluded.data",
+            params![platform, external_id, serde_json::to_string(h)?],
+        )?;
+        Ok(())
+    }
+
     pub fn set_episodes(
         &self,
         platform: &str,
@@ -886,7 +914,7 @@ impl Db {
              FROM game_meta WHERE platform = ?1 AND external_id = ?2",
             params![from.0, from.1, to.0, to.1],
         )?;
-        for table in ["watch", "trailer", "episodes"] {
+        for table in ["watch", "trailer", "episodes", "hltb"] {
             tx.execute(
                 &format!(
                     "INSERT OR IGNORE INTO {table} (platform, external_id, {cols}) SELECT ?3, ?4, {cols} FROM {table} WHERE platform = ?1 AND external_id = ?2",
@@ -916,6 +944,7 @@ impl Db {
             "watch",
             "trailer",
             "episodes",
+            "hltb",
             "modified",
         ] {
             tx.execute(
@@ -1048,6 +1077,21 @@ impl Db {
             })
         })?;
         Ok(rows.collect::<Result<_, _>>()?)
+    }
+
+    /// Solo la fecha de salida, sin tocar el tráiler.
+    pub fn set_release_date(
+        &self,
+        platform: &str,
+        external_id: &str,
+        date: Option<&str>,
+    ) -> AppResult<()> {
+        self.conn().execute(
+            "INSERT INTO trailer (platform, external_id, release_date, updated_at) VALUES (?1, ?2, ?3, ?4)
+             ON CONFLICT(platform, external_id) DO UPDATE SET release_date = excluded.release_date, updated_at = excluded.updated_at",
+            params![platform, external_id, date, now()],
+        )?;
+        Ok(())
     }
 
     /// Marca si un juego sigue en early access (sin versión 1.0). `None` = no se sabe.

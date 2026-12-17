@@ -1,6 +1,7 @@
 import { useState } from "react";
 import {
   api,
+  effectiveMinutes,
   DEFAULT_CONSOLES,
   errorText,
   formatHours,
@@ -205,26 +206,11 @@ export default function GameDetail({ kind, game, allTags, onClose, onChanged, on
           </span>
         )}
       </p>
-      {isGame && game.sources && game.sources.length > 1 && (
-        <ul className="hours-breakdown">
-          {game.sources.map((s) => (
-            <li key={`${s.platform}:${s.externalId}`}>
-              <span className={`platform p-${s.platform}`}>{PLATFORM_LABELS[s.platform] ?? s.platform}</span>
-              <span>{formatHours(s.playtimeMinutes)}</span>
-              {s.lastPlayed && <span className="hint small">última vez {new Date(s.lastPlayed * 1000).toLocaleDateString("es-ES")}</span>}
-            </li>
-          ))}
-        </ul>
-      )}
-      <p className="modified hint small" title="Se actualiza sola cuando cambias algo o la tienda trae horas o nombre nuevos">
-        Última modificación: {modifiedText(game.modifiedAt) ?? "sin datos todavía"}
-      </p>
       {game.releaseDate ? (
         <ReleaseLabel date={game.releaseDate} kind={kind} earlyAccess={game.earlyAccess} />
       ) : (
         <span className="release">Fecha de salida desconocida</span>
       )}
-
       <button className="primary" onClick={refreshAll} disabled={refreshing} title="Ficha, portada, dónde verlo, tráiler y fecha de salida">
         {refreshing ? "Actualizando… (puede tardar un poco)" : "Actualizar todo"}
       </button>
@@ -251,125 +237,45 @@ export default function GameDetail({ kind, game, allTags, onClose, onChanged, on
         </div>
       )}
 
-      {game.meta && (
-        <div className="meta-info">
-          {game.meta.genres.length > 0 && <p className="hint">{game.meta.genres.join(" · ")}</p>}
-          {game.meta.platforms.length > 0 && <p className="hint">Salió en: {game.meta.platforms.join(", ")}</p>}
-          {game.meta.summary && <p className="summary-text">{game.meta.summary}</p>}
-        </div>
-      )}
-
-      <div className="meta-search">
-        {searchText == null ? (
-          <div className="actions">
-            <button onClick={() => (setSearchText(game.title), setResults(null))}>
-              {game.meta ? "Cambiar ficha" : "Elegir ficha a mano"}
-            </button>
-            {game.meta && <button onClick={() => run(() => api.clearMetadata(k))}>Quitar ficha</button>}
-          </div>
-        ) : (
-          <>
-            <div className="actions">
-              <input
-                autoFocus
-                value={searchText}
-                onChange={(e) => setSearchText(e.target.value)}
-                onKeyDown={(e) => e.key === "Enter" && search()}
-              />
-              <button className="primary" onClick={search} disabled={searching}>
-                {searching ? "…" : "Buscar"}
-              </button>
-              <button onClick={() => (setSearchText(null), setResults(null))}>Cancelar</button>
-            </div>
-            {results && results.length === 0 && (
-              <p className="hint">Sin resultados. Prueba con {isGame ? "el nombre en inglés" : "el título original"}.</p>
-            )}
-            {results && results.length > 0 && (
-              <ul className="results">
-                {results.map((m) => (
-                  <li key={m.igdbId}>
-                    <button onClick={() => choose(m)}>
-                      {m.coverUrl ? <img src={m.coverUrl} alt="" /> : <span className="thumb" />}
-                      <span>
-                        <strong>{m.name}</strong>
-                        <small>
-                          {[m.releaseYear, m.platforms.join(", "), ...(isGame ? [] : (m.aliases ?? []))]
-                            .filter(Boolean)
-                            .join(" · ") || (isGame ? "Otras plataformas" : "Sin fecha")}
-                        </small>
-                      </span>
-                    </button>
-                  </li>
-                ))}
-              </ul>
-            )}
-          </>
-        )}
-      </div>
-
-      {isGame && (
+      <DetailSection title="Tu progreso">
       <label>
-        Consola
-        <select value={game.console ?? ""} onChange={(e) => run(() => api.setConsole(k, e.target.value || null))}>
-          <option value="">{game.platform === "manual" ? "Sin indicar" : "La de la tienda"}</option>
-          {DEFAULT_CONSOLES.map((c) => (
-            <option key={c} value={c}>
-              {c}
+        Estado
+        <select value={game.status ?? ""} onChange={(e) => changeStatus(e.target.value)}>
+          <option value="">Sin estado</option>
+          {statusesFor(kind).map((s) => (
+            <option key={s} value={s}>
+              {statusLabel(kind, s)}
             </option>
           ))}
         </select>
       </label>
+      <label>
+        {isGame ? "Año de completado" : kind === "serie" ? "Año en que la terminaste" : "Año en que la viste"}
+        <input
+          type="number"
+          min={1970}
+          max={2100}
+          placeholder="Ej. 2024"
+          value={year}
+          onChange={(e) => setYear(e.target.value)}
+          onBlur={saveYear}
+          onKeyDown={(e) => e.key === "Enter" && saveYear()}
+        />
+      </label>
+      {isGame && (
+      <label>
+        Horas manuales
+        <input
+          type="text"
+          inputMode="decimal"
+          placeholder={game.platform === "manual" ? "Horas" : "Vacío = horas de la tienda"}
+          value={hours}
+          onChange={(e) => setHours(e.target.value)}
+          onBlur={saveHours}
+          onKeyDown={(e) => e.key === "Enter" && saveHours()}
+        />
+      </label>
       )}
-
-      <TrailerBox
-        platform={game.platform}
-        externalId={game.externalId}
-        title={game.title}
-        trailerUrl={game.trailerUrl}
-        releaseDate={game.releaseDate}
-        onChanged={onChanged}
-        onError={onError}
-      />
-
-      {!isGame && (
-        <div className="watch-box">
-          <div className="watch-head">
-            <strong>Dónde verla</strong>
-          </div>
-          {!game.watch && <p className="hint">Sin datos todavía. Pulsa Actualizar todo.</p>}
-          {game.watch && (
-            <>
-              {[
-                ["Suscripción", game.watch.flatrate],
-                ["Gratis", game.watch.free],
-                ["Alquiler", game.watch.rent],
-                ["Compra", game.watch.buy],
-              ].map(([label, list]) =>
-                (list as string[]).length ? (
-                  <p key={label as string}>
-                    <span className="hint">{label as string}:</span> {(list as string[]).join(", ")}
-                  </p>
-                ) : null,
-              )}
-              {!game.watch.flatrate.length && !game.watch.free.length && !game.watch.rent.length && !game.watch.buy.length && (
-                <p className="hint">No está disponible en ningún servicio en {game.watch.country}.</p>
-              )}
-              <p className="hint small">
-                {game.watch.link && (
-                  <a href="#" onClick={(e) => (e.preventDefault(), openExternal(game.watch!.link!))}>
-                    Ver enlaces
-                  </a>
-                )}{" "}
-                {game.watch.source === "busqueda"
-                  ? "Según una búsqueda web resumida por el modelo local, el"
-                  : "Datos de JustWatch vía TMDB, actualizados el"}{" "}
-                {new Date(game.watch.updatedAt * 1000).toLocaleDateString("es-ES")}.
-              </p>
-            </>
-          )}
-        </div>
-      )}
-
       {kind === "serie" && (
         <div className="progress-row">
           {guide ? (
@@ -457,53 +363,149 @@ export default function GameDetail({ kind, game, allTags, onClose, onChanged, on
             : "Pulsa Actualizar todo para saber cuántos capítulos tiene cada temporada."}
         </p>
       )}
+      {isGame && game.sources && game.sources.length > 1 && (
+        <ul className="hours-breakdown">
+          {game.sources.map((s) => (
+            <li key={`${s.platform}:${s.externalId}`}>
+              <span className={`platform p-${s.platform}`}>{PLATFORM_LABELS[s.platform] ?? s.platform}</span>
+              <span>{formatHours(s.playtimeMinutes)}</span>
+              {s.lastPlayed && <span className="hint small">última vez {new Date(s.lastPlayed * 1000).toLocaleDateString("es-ES")}</span>}
+            </li>
+          ))}
+        </ul>
+      )}
+      </DetailSection>
 
+      {isGame && (
+        <DetailSection title="Duración">
+          <HltbBox game={game} k={k} onChanged={onChanged} onError={onError} />
+        </DetailSection>
+      )}
+
+      {!isGame && (
+        <div className="watch-box">
+          <div className="watch-head">
+            <strong>Dónde verla</strong>
+          </div>
+          {!game.watch && <p className="hint">Sin datos todavía. Pulsa Actualizar todo.</p>}
+          {game.watch && (
+            <>
+              {[
+                ["Suscripción", game.watch.flatrate],
+                ["Gratis", game.watch.free],
+                ["Alquiler", game.watch.rent],
+                ["Compra", game.watch.buy],
+              ].map(([label, list]) =>
+                (list as string[]).length ? (
+                  <p key={label as string}>
+                    <span className="hint">{label as string}:</span> {(list as string[]).join(", ")}
+                  </p>
+                ) : null,
+              )}
+              {!game.watch.flatrate.length && !game.watch.free.length && !game.watch.rent.length && !game.watch.buy.length && (
+                <p className="hint">No está disponible en ningún servicio en {game.watch.country}.</p>
+              )}
+              <p className="hint small">
+                {game.watch.link && (
+                  <a href="#" onClick={(e) => (e.preventDefault(), openExternal(game.watch!.link!))}>
+                    Ver enlaces
+                  </a>
+                )}{" "}
+                {game.watch.source === "busqueda"
+                  ? "Según una búsqueda web resumida por el modelo local, el"
+                  : "Datos de JustWatch vía TMDB, actualizados el"}{" "}
+                {new Date(game.watch.updatedAt * 1000).toLocaleDateString("es-ES")}.
+              </p>
+            </>
+          )}
+        </div>
+      )}
+
+      <TrailerBox
+        platform={game.platform}
+        externalId={game.externalId}
+        title={game.title}
+        trailerUrl={game.trailerUrl}
+        releaseDate={game.releaseDate}
+        onChanged={onChanged}
+        onError={onError}
+      />
+
+      <DetailSection title={isGame ? "Sobre el juego" : kind === "serie" ? "Sobre la serie" : "Sobre la película"}>
+      {game.meta && (
+        <div className="meta-info">
+          {game.meta.genres.length > 0 && <p className="hint">{game.meta.genres.join(" · ")}</p>}
+          {game.meta.platforms.length > 0 && <p className="hint">Salió en: {game.meta.platforms.join(", ")}</p>}
+          {game.meta.summary && <p className="summary-text">{game.meta.summary}</p>}
+        </div>
+      )}
+      {isGame && (
       <label>
-        Estado
-        <select value={game.status ?? ""} onChange={(e) => changeStatus(e.target.value)}>
-          <option value="">Sin estado</option>
-          {statusesFor(kind).map((s) => (
-            <option key={s} value={s}>
-              {statusLabel(kind, s)}
+        Consola
+        <select value={game.console ?? ""} onChange={(e) => run(() => api.setConsole(k, e.target.value || null))}>
+          <option value="">{game.platform === "manual" ? "Sin indicar" : "La de la tienda"}</option>
+          {DEFAULT_CONSOLES.map((c) => (
+            <option key={c} value={c}>
+              {c}
             </option>
           ))}
         </select>
       </label>
-
-      <label>
-        {isGame ? "Año de completado" : kind === "serie" ? "Año en que la terminaste" : "Año en que la viste"}
-        <input
-          type="number"
-          min={1970}
-          max={2100}
-          placeholder="Ej. 2024"
-          value={year}
-          onChange={(e) => setYear(e.target.value)}
-          onBlur={saveYear}
-          onKeyDown={(e) => e.key === "Enter" && saveYear()}
-        />
-      </label>
-
-      {isGame && (
-      <label>
-        Horas manuales
-        <input
-          type="text"
-          inputMode="decimal"
-          placeholder={game.platform === "manual" ? "Horas" : "Vacío = horas de la tienda"}
-          value={hours}
-          onChange={(e) => setHours(e.target.value)}
-          onBlur={saveHours}
-          onKeyDown={(e) => e.key === "Enter" && saveHours()}
-        />
-      </label>
       )}
+      <div className="meta-search">
+        {searchText == null ? (
+          <div className="actions">
+            <button onClick={() => (setSearchText(game.title), setResults(null))}>
+              {game.meta ? "Cambiar ficha" : "Elegir ficha a mano"}
+            </button>
+            {game.meta && <button onClick={() => run(() => api.clearMetadata(k))}>Quitar ficha</button>}
+          </div>
+        ) : (
+          <>
+            <div className="actions">
+              <input
+                autoFocus
+                value={searchText}
+                onChange={(e) => setSearchText(e.target.value)}
+                onKeyDown={(e) => e.key === "Enter" && search()}
+              />
+              <button className="primary" onClick={search} disabled={searching}>
+                {searching ? "…" : "Buscar"}
+              </button>
+              <button onClick={() => (setSearchText(null), setResults(null))}>Cancelar</button>
+            </div>
+            {results && results.length === 0 && (
+              <p className="hint">Sin resultados. Prueba con {isGame ? "el nombre en inglés" : "el título original"}.</p>
+            )}
+            {results && results.length > 0 && (
+              <ul className="results">
+                {results.map((m) => (
+                  <li key={m.igdbId}>
+                    <button onClick={() => choose(m)}>
+                      {m.coverUrl ? <img src={m.coverUrl} alt="" /> : <span className="thumb" />}
+                      <span>
+                        <strong>{m.name}</strong>
+                        <small>
+                          {[m.releaseYear, m.platforms.join(", "), ...(isGame ? [] : (m.aliases ?? []))]
+                            .filter(Boolean)
+                            .join(" · ") || (isGame ? "Otras plataformas" : "Sin fecha")}
+                        </small>
+                      </span>
+                    </button>
+                  </li>
+                ))}
+              </ul>
+            )}
+          </>
+        )}
+      </div>
+      </DetailSection>
 
+      <DetailSection title="Notas y etiquetas">
       <label>
         Notas
         <textarea rows={3} value={notes} onChange={(e) => setNotes(e.target.value)} onBlur={saveNotes} />
       </label>
-
       <div className="tags">
         <span className="label">Etiquetas</span>
         <div className="chips">
@@ -529,7 +531,12 @@ export default function GameDetail({ kind, game, allTags, onClose, onChanged, on
           ))}
         </datalist>
       </div>
+      </DetailSection>
 
+      <div className="detail-footer">
+      <p className="modified hint small" title="Se actualiza sola cuando cambias algo o la tienda trae horas o nombre nuevos">
+        Última modificación: {modifiedText(game.modifiedAt) ?? "sin datos todavía"}
+      </p>
       {confirmRemove ? (
         <div className="confirm-remove">
           <span>
@@ -555,6 +562,102 @@ export default function GameDetail({ kind, game, allTags, onClose, onChanged, on
           Quitar de la biblioteca
         </button>
       )}
+      </div>
     </aside>
+  );
+}
+
+/** Bloque con título dentro de la ficha. */
+function DetailSection({ title, children }: { title: string; children: React.ReactNode }) {
+  return (
+    <section className="detail-section">
+      <h3>{title}</h3>
+      {children}
+    </section>
+  );
+}
+
+/** Duración según HowLongToBeat, con tus horas al lado para ver cuánto te queda. */
+function HltbBox({
+  game,
+  k,
+  onChanged,
+  onError,
+}: {
+  game: Game;
+  k: { platform: string; externalId: string };
+  onChanged: () => Promise<void>;
+  onError: (e: string) => void;
+}) {
+  const [busy, setBusy] = useState(false);
+  const [notFound, setNotFound] = useState(false);
+  const h = game.hltb;
+  const mine = effectiveMinutes(game);
+  const find = async () => {
+    setBusy(true);
+    try {
+      const ok = await api.refreshHltb(k);
+      setNotFound(!ok);
+      await onChanged();
+    } catch (e) {
+      onError(errorText(e));
+    } finally {
+      setBusy(false);
+    }
+  };
+  const rows: [string, number | null][] = h
+    ? [
+        ["Historia", h.main],
+        ["Historia + extras", h.plus],
+        ["Al 100%", h.full],
+      ]
+    : [];
+  const max = Math.max(mine, ...rows.map(([, m]) => m ?? 0), 1);
+  return (
+    <div className="hltb">
+      {h ? (
+        <>
+          <ul className="hltb-rows">
+            {rows.map(([label, m]) => (
+              <li key={label}>
+                <span className="hltb-label">{label}</span>
+                <span className="hltb-bar">
+                  <span style={{ width: `${((m ?? 0) / max) * 100}%` }} />
+                </span>
+                <span className="hltb-value">{m ? formatHours(m) : "—"}</span>
+              </li>
+            ))}
+            {mine > 0 && (
+              <li className="mine">
+                <span className="hltb-label">Tú llevas</span>
+                <span className="hltb-bar">
+                  <span style={{ width: `${(mine / max) * 100}%` }} />
+                </span>
+                <span className="hltb-value">{formatHours(mine)}</span>
+              </li>
+            )}
+          </ul>
+          <p className="hint small">
+            <a href="#" onClick={(e) => (e.preventDefault(), openExternal(h.url))}>
+              {h.name} en HowLongToBeat
+            </a>
+            {h.count ? ` · ${h.count} jugadores lo han registrado` : ""} · actualizado el{" "}
+            {new Date(h.updatedAt * 1000).toLocaleDateString("es-ES")}.{" "}
+            <button className="link" onClick={find} disabled={busy}>
+              {busy ? "Buscando…" : "Volver a buscar"}
+            </button>
+          </p>
+        </>
+      ) : (
+        <div className="actions">
+          <span className="hint">
+            {notFound ? "No aparece en HowLongToBeat con este nombre." : "Sin datos todavía."}
+          </span>
+          <button onClick={find} disabled={busy}>
+            {busy ? "Buscando…" : "Buscar en HowLongToBeat"}
+          </button>
+        </div>
+      )}
+    </div>
   );
 }

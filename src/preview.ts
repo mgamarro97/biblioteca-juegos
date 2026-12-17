@@ -116,6 +116,8 @@ async function load(): Promise<State> {
         updatedAt: 0,
       };
     });
+  // Duración inventada de HowLongToBeat (en la app sale de su web).
+  state.games.filter((g) => g.kind === "juego" && g.hltb === undefined).forEach((g) => (g.hltb = fakeHltb(g)));
   // Un par de juegos que también están en PlayStation o Switch, para ver la suma de horas.
   state.games
     .filter((g) => g.kind === "juego" && g.playtimeMinutes > 600 && !g.sources?.length)
@@ -131,6 +133,23 @@ async function load(): Promise<State> {
       g.playtimeMinutes += other.playtimeMinutes;
     });
   return state;
+}
+
+function fakeHltb(g: Game): Game["hltb"] {
+  const h = [...g.title].reduce((a, c) => (a * 31 + c.charCodeAt(0)) >>> 0, 7);
+  if (h % 4 === 0) return null;
+  const main = 300 + (h % 2400);
+  return {
+    id: h % 100000,
+    name: g.title,
+    main,
+    plus: Math.round(main * 1.6),
+    full: Math.round(main * 2.7),
+    all: Math.round(main * 1.5),
+    count: 50 + (h % 900),
+    url: "https://howlongtobeat.com/",
+    updatedAt: Math.floor(Date.now() / 1000),
+  };
 }
 
 function save() {
@@ -244,6 +263,14 @@ export async function previewInvoke<T>(cmd: string, args: Args = {}): Promise<T>
       return onlyInApp("Desconectar Epic");
     case "sync_epic":
       return onlyInApp("Sincronizar Epic") as Promise<T & SyncResult>;
+    case "refresh_hltb": {
+      let found = false;
+      await update(args, (g) => {
+        g.hltb = fakeHltb({ ...g, title: g.title + " " }) ?? fakeHltb({ ...g, title: g.title + "  " });
+        found = !!g.hltb;
+      });
+      return r(found);
+    }
     case "nintendo_login_url":
       return r("https://accounts.nintendo.com/");
     case "xbox_start_login":
@@ -270,8 +297,20 @@ export async function previewInvoke<T>(cmd: string, args: Args = {}): Promise<T>
       return onlyInApp("Importar el Excel") as Promise<T & ImportPreview>;
     case "apply_excel_import":
       return onlyInApp("Importar el Excel") as Promise<T & ImportSummary>;
-    case "sync_wishlists":
-      return onlyInApp("Sincronizar deseados");
+    case "sync_wishlists": {
+      // Fechas inventadas a partir del título: en la app salen de la tienda de Steam o de la búsqueda web.
+      await new Promise((ok) => setTimeout(ok, 400));
+      for (const w of s.wishes) {
+        if (w.kind !== "juego" || w.releaseDate) continue;
+        const h = [...w.title].reduce((a, c) => (a * 31 + c.charCodeAt(0)) >>> 0, 7);
+        const month = String(1 + (h % 12)).padStart(2, "0");
+        if (h % 3 === 0) Object.assign(w, { earlyAccess: true, releaseDate: `2027-${month}` });
+        else Object.assign(w, { earlyAccess: false, releaseDate: `2027-${month}-${String(1 + (h % 28)).padStart(2, "0")}` });
+        w.trailerCheckedAt = Date.now() / 1000;
+      }
+      save();
+      return r(s.wishes.filter((w) => w.platform === "steam").length);
+    }
     case "save_ggdeals_key":
       previewGg = String(args.key ?? "").trim() ? Math.floor(Date.now() / 1000) : null;
       return r(undefined);
@@ -292,8 +331,9 @@ export async function previewInvoke<T>(cmd: string, args: Args = {}): Promise<T>
           url: `https://gg.deals/game/${w.title.toLowerCase().replace(/[^a-z0-9]+/g, "-").replace(/^-|-$/g, "")}/`,
           retail: retail.toFixed(2),
           keyshop: key.toFixed(2),
-          histRetail: (retail * 0.6).toFixed(2),
-          histKeyshop: (key * 0.8).toFixed(2),
+          // Variedad para ver las etiquetas: en su mínimo, cerca y lejos.
+          histRetail: (retail * [1, 0.9, 0.6][h % 3]).toFixed(2),
+          histKeyshop: (key * [0.8, 1, 0.92][h % 3]).toFixed(2),
           currency: "EUR",
         };
         found++;

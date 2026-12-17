@@ -24,9 +24,17 @@ pub fn store_url(appid: u64) -> String {
     format!("https://store.steampowered.com/app/{appid}/")
 }
 
-/// Lo que dice la tienda de Steam sobre si un juego sigue en early access.
+/// Lo que dice la tienda de Steam de un juego: si sigue en early access y su fecha de salida.
+#[derive(Debug, PartialEq)]
+pub struct StoreInfo {
+    pub early_access: bool,
+    /// AAAA-MM-DD, AAAA-MM o AAAA. `None` si es «Coming soon» o no se entiende.
+    pub release_date: Option<String>,
+    pub coming_soon: bool,
+}
+
 /// `None` si la tienda no tiene la ficha (juego retirado, región…).
-pub async fn early_access(http: &reqwest::Client, appid: &str) -> AppResult<Option<bool>> {
+pub async fn store_info(http: &reqwest::Client, appid: &str) -> AppResult<Option<StoreInfo>> {
     if appid.is_empty() || !appid.chars().all(|c| c.is_ascii_digit()) {
         return Ok(None);
     }
@@ -38,14 +46,74 @@ pub async fn early_access(http: &reqwest::Client, appid: &str) -> AppResult<Opti
             ("appids", appid),
             ("filters", "genres,release_date"),
             ("cc", "ES"),
-            ("l", "spanish"),
+            // En inglés las fechas tienen un formato fijo («17 Mar, 2026»).
+            ("l", "english"),
         ])
         .send()
         .await?
         .error_for_status()?
         .json()
         .await?;
-    Ok(parse_early_access(&body, appid))
+    Ok(parse_store_info(&body, appid))
+}
+
+fn parse_store_info(body: &serde_json::Value, appid: &str) -> Option<StoreInfo> {
+    let early_access = parse_early_access(body, appid)?;
+    let rd = body
+        .get(appid)
+        .and_then(|e| e.get("data"))
+        .and_then(|d| d.get("release_date"));
+    Some(StoreInfo {
+        early_access,
+        coming_soon: rd
+            .and_then(|r| r.get("coming_soon"))
+            .and_then(|c| c.as_bool())
+            == Some(true),
+        release_date: rd
+            .and_then(|r| r.get("date"))
+            .and_then(|d| d.as_str())
+            .and_then(parse_store_date),
+    })
+}
+
+/// Lo que dice la tienda de Steam sobre si un juego sigue en early access.
+pub async fn early_access(http: &reqwest::Client, appid: &str) -> AppResult<Option<bool>> {
+    Ok(store_info(http, appid).await?.map(|i| i.early_access))
+}
+
+/// Fechas de la tienda en inglés: «17 Mar, 2026», «Mar 17, 2026», «March 2026», «Q2 2026», «2027».
+pub fn parse_store_date(text: &str) -> Option<String> {
+    const MONTHS: [&str; 12] = [
+        "jan", "feb", "mar", "apr", "may", "jun", "jul", "aug", "sep", "oct", "nov", "dec",
+    ];
+    let words: Vec<String> = text
+        .split(|c: char| c.is_whitespace() || c == ',' || c == '.')
+        .filter(|w| !w.is_empty())
+        .map(|w| w.to_lowercase())
+        .collect();
+    let year = words
+        .iter()
+        .find_map(|w| w.parse::<i32>().ok().filter(|y| (1970..=2100).contains(y)))?;
+    let month = words
+        .iter()
+        .find_map(|w| MONTHS.iter().position(|m| w.starts_with(m)).map(|i| i + 1))
+        .or_else(|| {
+            // Trimestre: se toma su último mes, como hace la propia tienda al ordenar.
+            words.iter().find_map(|w| {
+                w.strip_prefix('q')
+                    .and_then(|q| q.parse::<usize>().ok())
+                    .filter(|q| (1..=4).contains(q))
+                    .map(|q| q * 3)
+            })
+        });
+    let day = words
+        .iter()
+        .find_map(|w| w.parse::<u32>().ok().filter(|d| (1..=31).contains(d)));
+    Some(match (month, day) {
+        (Some(m), Some(d)) => format!("{year:04}-{m:02}-{d:02}"),
+        (Some(m), None) => format!("{year:04}-{m:02}"),
+        _ => format!("{year:04}"),
+    })
 }
 
 /// Early access = la tienda lo pone en el género 70 ("Early Access" / "Acceso anticipado").
@@ -461,6 +529,47 @@ mod tests {
     #[test]
     fn empty_wishlist() {
         assert!(parse_wishlist(r#"{"response":{}}"#).unwrap().is_empty());
+    }
+
+    #[test]
+    fn store_info_from_json() {
+        let body = serde_json::json!({"9":{"success":true,"data":{"genres":[{"id":"1","description":"Action"}],
+            "release_date":{"coming_soon":true,"date":"Q2 2027"}}}});
+        assert_eq!(
+            parse_store_info(&body, "9"),
+            Some(StoreInfo {
+                early_access: false,
+                release_date: Some("2027-06".into()),
+                coming_soon: true
+            })
+        );
+        let ea = serde_json::json!({"9":{"success":true,"data":{"genres":[{"id":"70","description":"Early Access"}],
+            "release_date":{"coming_soon":false,"date":"3 Feb, 2025"}}}});
+        assert_eq!(
+            parse_store_info(&ea, "9").map(|i| i.early_access),
+            Some(true)
+        );
+        assert_eq!(
+            parse_store_info(&serde_json::json!({"9":{"success":false}}), "9"),
+            None
+        );
+    }
+
+    #[test]
+    fn store_dates() {
+        assert_eq!(
+            parse_store_date("17 Mar, 2026").as_deref(),
+            Some("2026-03-17")
+        );
+        assert_eq!(
+            parse_store_date("Mar 17, 2026").as_deref(),
+            Some("2026-03-17")
+        );
+        assert_eq!(parse_store_date("March 2026").as_deref(), Some("2026-03"));
+        assert_eq!(parse_store_date("Q2 2026").as_deref(), Some("2026-06"));
+        assert_eq!(parse_store_date("2027").as_deref(), Some("2027"));
+        assert_eq!(parse_store_date("Coming soon"), None);
+        assert_eq!(parse_store_date("To be announced"), None);
     }
 
     #[test]

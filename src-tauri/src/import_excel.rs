@@ -596,11 +596,26 @@ pub fn reconcile(db: &Db) -> AppResult<usize> {
     let local_games = games.iter().filter(|g| {
         kinds::kind_of(&g.platform) == kinds::GAME && kinds::is_local_platform(&g.platform)
     });
+    // Nombres con los que se reconoce un juego: el guardado y el oficial de su ficha.
+    let names = |g: &GameView| {
+        let mut v = vec![normalize_title(&g.title)];
+        if let Some(m) = &g.meta {
+            v.push(normalize_title(&m.name));
+        }
+        v.retain(|n| !n.is_empty());
+        v
+    };
+    let igdb = |g: &GameView| g.meta.as_ref().map(|m| m.igdb_id).filter(|id| *id > 0);
     for m in local_games {
-        let key = normalize_title(&m.title);
+        let keys = names(m);
         let targets: Vec<&GameView> = games
             .iter()
-            .filter(|g| !kinds::is_local_platform(&g.platform) && normalize_title(&g.title) == key)
+            .filter(|g| {
+                !kinds::is_local_platform(&g.platform)
+                    && kinds::kind_of(&g.platform) == kinds::GAME
+                    && (names(g).iter().any(|n| keys.contains(n))
+                        || (igdb(m).is_some() && igdb(m) == igdb(g)))
+            })
             .collect();
         if targets.is_empty() {
             continue;
@@ -754,6 +769,7 @@ mod tests {
             modified_at: None,
             episodes: None,
             achievements: None,
+            hltb: None,
             sources: Vec::new(),
         }
     }
@@ -979,6 +995,41 @@ mod tests {
             value: Value::Text(t.into()),
             fill,
         }
+    }
+
+    #[test]
+    fn own_item_links_by_official_name() {
+        let db = Db::open_in_memory().unwrap();
+        let (p, id) = db.add_own_item(kinds::GAME, "Silksong").unwrap();
+        let meta = crate::db::GameMeta {
+            igdb_id: 7,
+            name: "Hollow Knight: Silksong".into(),
+            cover_url: None,
+            release_year: Some(2025),
+            release_date: None,
+            genres: vec![],
+            summary: None,
+            platforms: vec![],
+            aliases: vec![],
+        };
+        db.set_meta(&p, &id, &meta).unwrap();
+        db.set_status(&p, &id, Some("jugando")).unwrap();
+        db.replace_games(
+            "steam",
+            &[SyncedGame {
+                external_id: "9".into(),
+                title: "Hollow Knight: Silksong".into(),
+                playtime_minutes: 600,
+                last_played: None,
+                cover_url: None,
+            }],
+        )
+        .unwrap();
+        assert_eq!(reconcile(&db).unwrap(), 1);
+        let games = db.list_games().unwrap();
+        assert_eq!(games.len(), 1);
+        assert_eq!(games[0].platform, "steam");
+        assert_eq!(games[0].status.as_deref(), Some("jugando"));
     }
 
     #[test]
