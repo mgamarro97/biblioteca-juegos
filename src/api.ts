@@ -395,6 +395,35 @@ export interface GeminiModel {
   name: string;
 }
 
+/** Uso de un modelo de Gemini en el día de cuota actual, contado por la app. */
+export interface GeminiModelUsage {
+  model: string;
+  requests: number;
+  searches: number;
+  tokens: number;
+  lastMinute: number;
+  /** Límites que Google ha indicado al rechazar peticiones de este modelo. */
+  dayLimit: number | null;
+  minuteLimit: number | null;
+}
+
+export interface GeminiUsage {
+  /** Medianoche en California (cuando Google renueva el cupo diario) y la siguiente. */
+  dayStart: number;
+  resetAt: number;
+  /** El modelo elegido, primero. */
+  models: GeminiModelUsage[];
+  lastHit: {
+    at: number;
+    model: string;
+    quotaId: string;
+    per: "minute" | "day" | string;
+    what: "requests" | "tokens" | "search" | string;
+    value: number | null;
+    retrySecs: number | null;
+  } | null;
+}
+
 /** Para qué es el chat: elegir qué jugar del backlog o qué comprar de los deseados. */
 export type ChatMode = "backlog" | "deseados";
 
@@ -595,6 +624,7 @@ export const api = {
   saveGeminiSettings: (key: string | null, model: string | null) =>
     invoke<GeminiModel[]>("save_gemini_settings", { key, model }),
   listGeminiModels: () => invoke<GeminiModel[]>("list_gemini_models"),
+  geminiUsage: () => invoke<GeminiUsage>("gemini_usage"),
   epicLoginUrl: () => invoke<string>("epic_login_url"),
   connectEpic: (code: string) => invoke<string>("connect_epic", { code }),
   disconnectEpic: () => invoke<void>("disconnect_epic"),

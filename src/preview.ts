@@ -1,7 +1,7 @@
 // Modo vista previa: cuando la interfaz se abre en un navegador normal (fuera de la app),
 // los comandos se resuelven aquí con datos de ejemplo guardados en localStorage.
 // Sirve para enseñar y revisar la UI sin instalar nada.
-import type { Alert, AlertsConfig, Game, ImportPreview, ImportSummary, Kind, OllamaStatus, PriceSync, Settings, SyncResult, Tag, Wish } from "./api";
+import type { Alert, AlertsConfig, Game, GeminiUsage, ImportPreview, ImportSummary, Kind, OllamaStatus, PriceSync, Settings, SyncResult, Tag, Wish } from "./api";
 
 const kindOf = (platform: string): Kind =>
   platform.endsWith("_serie") ? "serie" : platform.endsWith("_pelicula") ? "pelicula" : "juego";
@@ -325,7 +325,8 @@ export async function previewInvoke<T>(cmd: string, args: Args = {}): Promise<T>
         tmdbConfigured: false,
         watchSearchConfigured: false,
         aiProvider: previewProvider,
-        geminiKeySet: false,
+        // Con Gemini elegido se simula una clave guardada, para ver el uso del plan gratuito.
+        geminiKeySet: previewProvider === "google",
         geminiModel: "gemini-3.5-flash-lite",
         ggdealsKeySet: previewGg != null,
         ggdealsLastSync: previewGg,
@@ -419,8 +420,50 @@ export async function previewInvoke<T>(cmd: string, args: Args = {}): Promise<T>
     case "set_ai_provider":
       previewProvider = args.provider === "google" ? "google" : "ollama";
       return r(undefined);
-    case "save_gemini_settings":
+    case "gemini_usage": {
+      // Día de cuota: desde la última medianoche de California (aprox., UTC−8).
+      const now = Math.floor(Date.now() / 1000);
+      const dayStart = Math.floor((now - 8 * 3600) / 86400) * 86400 + 8 * 3600;
+      return r({
+        dayStart,
+        resetAt: dayStart + 86400,
+        models: [
+          {
+            model: "gemini-3.5-flash-lite",
+            requests: 312,
+            searches: 41,
+            tokens: 486_250,
+            lastMinute: 2,
+            dayLimit: 1000,
+            minuteLimit: 15,
+          },
+          {
+            model: "gemini-3.8-flash",
+            requests: 20,
+            searches: 3,
+            tokens: 38_900,
+            lastMinute: 0,
+            dayLimit: 20,
+            minuteLimit: null,
+          },
+        ],
+        lastHit: {
+          at: Math.max(dayStart + 60, now - 3 * 3600),
+          model: "gemini-3.8-flash",
+          quotaId: "GenerateRequestsPerDayPerProjectPerModel-FreeTier",
+          per: "day",
+          what: "requests",
+          value: 20,
+          retrySecs: 40,
+        },
+      } satisfies GeminiUsage);
+    }
     case "list_gemini_models":
+      return r([
+        { id: "gemini-3.5-flash-lite", name: "Gemini 3.5 Flash-Lite" },
+        { id: "gemini-3.8-flash", name: "Gemini 3.8 Flash" },
+      ]);
+    case "save_gemini_settings":
       return onlyInApp("Conectar Google Gemini");
     case "sync_steam":
       return onlyInApp("Sincronizar Steam") as Promise<T & SyncResult>;
