@@ -13,7 +13,7 @@ jobs:
     runs-on: windows-latest
     env:
       # Número de versión creciente: la app lo compara para saber si hay actualización.
-      APP_VERSION: 0.1.${{ github.run_number }}
+      APP_VERSION: 0.2.${{ github.run_number }}
       # Solo estas ramas publican una versión que la app instalada puede descargar.
       PUBLISH: ${{ github.ref == 'refs/heads/main' || github.ref == 'refs/heads/fase-1-steam-excel' }}
     steps:
