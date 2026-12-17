@@ -14,6 +14,7 @@ import {
   nextStep,
   shortDate,
   announcedSeason,
+  isUpcoming,
   announcedLabel,
   watchedYear,
   Game,
@@ -58,6 +59,13 @@ interface Props {
 
 /** Clave de la sección de películas pendientes (los años usan su número o «sin»). */
 const POR_VER = "por-ver";
+/** Clave de la sección de lo que aún no se ha estrenado. */
+const PROXIMAMENTE = "proximamente";
+
+/** Aún por estrenar: película o serie con fecha de estreno futura, o serie con temporada nueva anunciada. */
+function comingSoon(g: Game): boolean {
+  return isUpcoming(g.releaseDate) || (g.kind === "serie" && announcedSeason(g) != null);
+}
 
 export default function Library({
   kind,
@@ -69,9 +77,20 @@ export default function Library({
   initialSelected = null,
 }: Props) {
   const isGame = kind === "juego";
-  // Orden de las secciones: «Por ver» arriba, luego los años del más reciente al más antiguo y «Sin año».
-  const sectionRank = (g: Game) =>
-    kind === "pelicula" && g.status === "sin_empezar" ? Infinity : (watchedYear(g) ?? -1);
+  // Orden de las secciones: «Próximamente» y «Por ver» arriba, luego los años del más reciente al más
+  // antiguo y «Sin año».
+  const sectionRank = (g: Game) => {
+    const s = sectionOf(g);
+    return s === PROXIMAMENTE ? 2e9 : s === POR_VER ? 1e9 : (watchedYear(g) ?? -1);
+  };
+  // Sección de cada tarjeta: sin año y aún por estrenar, «Próximamente»; películas pendientes, «Por ver»;
+  // si no, su año.
+  const sectionOf = (g: Game) => {
+    const year = watchedYear(g);
+    if (year == null && comingSoon(g)) return PROXIMAMENTE;
+    if (kind === "pelicula" && g.status === "sin_empezar") return POR_VER;
+    return String(year ?? "sin");
+  };
   const one = KINDS.find((k) => k.id === kind)!.one;
   const [adding, setAdding] = useState<string | null>(null);
   const [saving, setSaving] = useState(false);
@@ -181,7 +200,7 @@ export default function Library({
       a.title.localeCompare(b.title, "es", { sensitivity: "base" });
     const sorted = sortList(list, byTitle);
     // Series y películas van en secciones por año (el más reciente arriba); dentro, el orden elegido.
-    // Las películas pendientes van antes, en «Por ver».
+    // Antes van las que aún no se han estrenado («Próximamente») y las películas pendientes («Por ver»).
     if (isGame || backlog) return sorted;
     return sorted.sort((a, b) => sectionRank(b) - sectionRank(a));
   }, [games, query, platform, consoleF, service, status, tag, sort, avail, installed, isGame, backlog]);
@@ -209,11 +228,8 @@ export default function Library({
   }
 
   const sections = !isGame && !backlog;
-  // Sección de cada tarjeta: «Por ver» para películas pendientes; si no, su año.
-  const sectionOf = (g: Game) =>
-    kind === "pelicula" && g.status === "sin_empezar" ? POR_VER : String(watchedYear(g) ?? "sin");
   const sectionLabel = (key: string) =>
-    key === POR_VER ? "Por ver" : key === "sin" ? "Sin año" : key;
+    key === PROXIMAMENTE ? "Próximamente" : key === POR_VER ? "Por ver" : key === "sin" ? "Sin año" : key;
   // Años plegados (se recuerdan por categoría). Del año plegado se queda solo el primero, para pintar su cabecera.
   const [collapsed, setCollapsed] = useState<Set<string>>(() => {
     try {
