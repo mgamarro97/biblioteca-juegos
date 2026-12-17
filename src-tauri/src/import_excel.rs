@@ -479,6 +479,9 @@ pub fn apply(db: &Db, preview: &ImportPreview) -> AppResult<ImportSummary> {
             if let Some(y) = e.completed_year {
                 db.set_completed_year(&platform, &id, Some(y as i64))?;
             }
+            if let Some(y) = e.years.iter().max() {
+                db.set_excel_year(&platform, &id, *y as i64)?;
+            }
             if let Some(n) = &e.notes {
                 db.set_notes(&platform, &id, Some(n))?;
             }
@@ -609,6 +612,8 @@ mod tests {
             trailer_url: None,
             release_date: None,
             trailer_checked_at: None,
+            early_access: None,
+            excel_year: None,
         }
     }
 

@@ -14,7 +14,7 @@ No lanza ni instala juegos. Todo se guarda en local, en una base SQLite dentro d
 | Excel de seguimiento | ✅ | ✅ | — |
 | Deseados propios | — | — | ✅ (cualquier consola) |
 | Series y películas | ✅ (Excel o a mano) | — | ✅ (a mano) |
-| Chat del backlog | Qwen en local con Ollama, gratis | — | — |
+| Chat del backlog y asistente | Qwen en local con Ollama, o Google Gemini en la nube (plan gratuito) | — | — |
 | GOG | fase 2 | fase 2 (vía GOG Galaxy) | fase 2 |
 | Epic | fase 3 | fase 3 | por confirmar |
 | EA App | fase 4 | por confirmar | por confirmar |

@@ -269,7 +269,7 @@ pub struct Providers {
     pub buy: Vec<String>,
 }
 
-fn country_name(code: &str) -> &str {
+pub(crate) fn country_name(code: &str) -> &str {
     match code {
         "ES" => "España",
         "MX" => "México",
@@ -303,7 +303,7 @@ fn watch_prompt(kind: &str, title: &str, year: Option<i64>, country: &str, resul
     p
 }
 
-fn clean(list: Vec<String>) -> Vec<String> {
+pub(crate) fn clean(list: Vec<String>) -> Vec<String> {
     let mut out: Vec<String> = Vec::new();
     for s in list.into_iter().map(|s| s.trim().to_owned()).filter(|s| !s.is_empty() && s.len() < 40) {
         if !out.iter().any(|o| o.eq_ignore_ascii_case(&s)) {
@@ -386,6 +386,8 @@ pub fn youtube_url(id: &str) -> String {
 pub struct Trailer {
     pub url: Option<String>,
     pub release_date: Option<String>,
+    /// Solo juegos: sigue en early access, sin versión 1.0. `None` si no se sabe.
+    pub early_access: Option<bool>,
 }
 
 #[derive(Deserialize)]
@@ -394,10 +396,26 @@ struct TrailerPick {
     trailer: i64,
     #[serde(default)]
     release_date: String,
+    /// 1 = early access, 0 = versión completa, -1 = no se sabe.
+    #[serde(default = "unknown")]
+    early_access: i64,
+}
+
+fn unknown() -> i64 {
+    -1
+}
+
+/// 1 → sí, 0 → no, cualquier otro → no se sabe.
+pub(crate) fn tri(v: i64) -> Option<bool> {
+    match v {
+        1 => Some(true),
+        0 => Some(false),
+        _ => None,
+    }
 }
 
 /// Fecha en formato AAAA-MM-DD, AAAA-MM o AAAA; cualquier otra cosa se descarta.
-fn clean_date(d: &str) -> Option<String> {
+pub(crate) fn clean_date(d: &str) -> Option<String> {
     let d = d.trim();
     let parts: Vec<&str> = d.split('-').collect();
     let ok = match parts.as_slice() {
@@ -410,7 +428,7 @@ fn clean_date(d: &str) -> Option<String> {
 }
 
 /// (palabra para buscar, cómo nombrarlo en la frase, palabra para la fecha)
-fn kind_words(kind: &str) -> (&'static str, &'static str, &'static str) {
+pub(crate) fn kind_words(kind: &str) -> (&'static str, &'static str, &'static str) {
     match kind {
         k if k == kinds::SERIES => ("serie", "de la serie", "estreno"),
         k if k == kinds::MOVIE => ("película", "de la película", "estreno"),
@@ -450,7 +468,14 @@ pub async fn find_trailer(
          1) Elige el número del vídeo que sea el tráiler (mejor el oficial o el de lanzamiento) de ese mismo título, \
          o -1 si ninguno lo es.\n\
          2) Da la fecha de {launch} (en España o mundial) en formato AAAA-MM-DD, o AAAA-MM o AAAA si solo se sabe eso, \
-         según los resultados; si no aparece, deja una cadena vacía.\n\nVÍDEOS:\n"
+         según los resultados; si no aparece, deja una cadena vacía.\n{ea}\nVÍDEOS:\n",
+        ea = if kind == kinds::GAME {
+            "3) early_access: 1 si el juego sigue en acceso anticipado (early access) sin haber llegado a la versión 1.0, \
+             0 si ya salió su versión completa, -1 si no se sabe. Si sigue en early access, la fecha es la de la \
+             versión 1.0 si está anunciada; si no, vacía.\n"
+        } else {
+            ""
+        }
     );
     for (i, (_, r)) in candidates.iter().enumerate() {
         let snippet: String = r.content.chars().take(300).collect();
@@ -467,8 +492,12 @@ pub async fn find_trailer(
 
     let schema = json!({
         "type": "object",
-        "properties": { "trailer": { "type": "integer" }, "release_date": { "type": "string" } },
-        "required": ["trailer", "release_date"],
+        "properties": {
+            "trailer": { "type": "integer" },
+            "release_date": { "type": "string" },
+            "early_access": { "type": "integer", "enum": [1, 0, -1] },
+        },
+        "required": ["trailer", "release_date", "early_access"],
     });
     let body = json!({
         "model": model,
@@ -479,11 +508,13 @@ pub async fn find_trailer(
         "options": { "temperature": 0, "num_ctx": 8192 },
     });
     let text = post_chat(http, url, model, body).await?;
-    let pick: TrailerPick = serde_json::from_str(text.trim()).unwrap_or(TrailerPick { trailer: -1, release_date: String::new() });
+    let pick: TrailerPick =
+        serde_json::from_str(text.trim()).unwrap_or(TrailerPick { trailer: -1, release_date: String::new(), early_access: -1 });
     let chosen = usize::try_from(pick.trailer).ok().and_then(|i| candidates.get(i));
     Ok(Trailer {
         url: chosen.map(|(id, _)| youtube_url(id)),
         release_date: clean_date(&pick.release_date),
+        early_access: if kind == kinds::GAME { tri(pick.early_access) } else { None },
     })
 }
 
@@ -588,6 +619,8 @@ mod tests {
             trailer_url: None,
             release_date: None,
             trailer_checked_at: None,
+            early_access: None,
+            excel_year: None,
         }
     }
 

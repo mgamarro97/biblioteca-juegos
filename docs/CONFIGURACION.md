@@ -217,6 +217,45 @@ quieras y él lo convierte en acciones:
 
 Añadir y cambiar se aplican directamente y se ve el resultado de cada acción.
 
+### Usar Google Gemini en vez de Ollama
+
+Si no quieres instalar Ollama, la app puede usar Gemini, el modelo de Google en la nube, con su plan gratuito.
+
+1. Crea una clave gratis en <https://aistudio.google.com/apikey> con tu cuenta de Google.
+2. En **Ajustes (⚙) → Modelo de IA**, elige **Google Gemini (nube, gratis)**.
+3. Pega la clave y pulsa **Guardar y comprobar**. Se carga la lista de modelos de tu clave.
+4. En **Versión del modelo** elige cuál usar. Los **Flash-Lite** son los recomendados: tienen más peticiones gratis al día.
+
+- Gemini busca en Google por su cuenta: dónde ver, tráileres y early access funcionan sin la clave de búsqueda de Ollama.
+- Se envían a Google tus mensajes y, para el asistente y el chat, la lista de títulos de esa categoría. La base de datos
+  sigue solo en tu PC. En la UE, Google no usa estos datos para entrenar.
+- Si un día se agota el cupo gratuito, la app lo dice: prueba otro modelo o vuelve a Ollama con el mismo selector.
+
+### Early access y filtros
+
+Al pulsar **Actualizar todo** en un juego, la app comprueba si sigue en early access (acceso anticipado). Para los de
+Steam lo mira en la tienda; para el resto, lo busca el modelo. Un juego en early access cuenta como **no salido**
+hasta su versión 1.0. En las tarjetas, los juegos que ya salieron no muestran la fecha.
+
+El desplegable **Más filtros** de juegos y deseados tiene **Ya a la venta** y **Early access**.
+
+### Quitar elementos
+
+En la ficha de cualquier título, **Quitar de la biblioteca**. En deseados, **Quitar** en la tarjeta.
+
+- Los añadidos a mano se borran.
+- Los de una tienda o del Excel se ocultan y no vuelven al sincronizar ni al reimportar.
+- Se recuperan en **Ajustes → Elementos quitados**.
+
+### Ordenar por última vez jugado
+
+En la biblioteca de juegos, **Orden: última vez jugado**:
+
+- Steam da la fecha exacta de la última partida.
+- Epic no la da: la app apunta la fecha de la sincronización en la que suben las horas de un juego.
+- Los juegos del Excel usan el año de la última hoja en la que aparecen, o el de completado si no hay otro. Para que
+  todos tengan ese año, vuelve a importar el Excel una vez.
+
 ## Dónde se guardan tus datos
 
 Todo está en `%APPDATA%\com.mgamarro.bibliotecajuegos\biblioteca.sqlite3`, con tus claves de Steam e IGDB. Para

@@ -31,6 +31,7 @@ interface Props {
 export default function GameDetail({ kind, game, allTags, onClose, onChanged, onError }: Props) {
   const isGame = kind === "juego";
   const k = { platform: game.platform, externalId: game.externalId };
+  const [confirmRemove, setConfirmRemove] = useState(false);
   const [year, setYear] = useState(game.completedYear?.toString() ?? "");
   const [hours, setHours] = useState(
     game.playtimeOverrideMinutes != null ? String(Math.round((game.playtimeOverrideMinutes / 60) * 100) / 100) : "",
@@ -51,12 +52,15 @@ export default function GameDetail({ kind, game, allTags, onClose, onChanged, on
   const [searching, setSearching] = useState(false);
   const [refreshing, setRefreshing] = useState(false);
   const [refreshMsg, setRefreshMsg] = useState<string | null>(null);
+  const [suggested, setSuggested] = useState<string | null>(null);
 
   const refreshAll = async () => {
     setRefreshing(true);
     setRefreshMsg(null);
     try {
-      setRefreshMsg(refreshText(await api.refreshItem(k)));
+      const r = await api.refreshItem(k);
+      setRefreshMsg(refreshText(r));
+      setSuggested(r.suggestedTitle ?? null);
       await onChanged();
     } catch (e) {
       onError(errorText(e));
@@ -139,7 +143,7 @@ export default function GameDetail({ kind, game, allTags, onClose, onChanged, on
         {game.lastPlayed && <span>Última vez: {new Date(game.lastPlayed * 1000).toLocaleDateString("es-ES")}</span>}
       </p>
       {game.releaseDate ? (
-        <ReleaseLabel date={game.releaseDate} kind={kind} />
+        <ReleaseLabel date={game.releaseDate} kind={kind} earlyAccess={game.earlyAccess} />
       ) : (
         <span className="release">Fecha de salida desconocida</span>
       )}
@@ -148,6 +152,27 @@ export default function GameDetail({ kind, game, allTags, onClose, onChanged, on
         {refreshing ? "Actualizando… (puede tardar un poco)" : "Actualizar todo"}
       </button>
       {refreshMsg && <p className="hint">{refreshMsg}</p>}
+      {suggested && suggested !== game.title && (
+        <div className="rename-suggest">
+          <p>
+            El nombre oficial es <strong>«{suggested}»</strong>. ¿Lo cambio por «{game.title}»?
+          </p>
+          <div className="actions">
+            <button
+              className="primary"
+              onClick={() =>
+                run(async () => {
+                  await api.renameItem(k, suggested);
+                  setSuggested(null);
+                })
+              }
+            >
+              Usar el nombre oficial
+            </button>
+            <button onClick={() => setSuggested(null)}>Mantener el mío</button>
+          </div>
+        </div>
+      )}
 
       {game.meta && (
         <div className="meta-info">
@@ -370,16 +395,28 @@ export default function GameDetail({ kind, game, allTags, onClose, onChanged, on
         </datalist>
       </div>
 
-      {isOwn(game.platform) && (
-        <button
-          className="danger"
-          onClick={() =>
-            run(async () => {
-              await api.deleteItem(k);
-              onClose();
-            })
-          }
-        >
+      {confirmRemove ? (
+        <div className="confirm-remove">
+          <span>
+            {isOwn(game.platform)
+              ? "Se borrará con su estado, notas y etiquetas."
+              : "Se ocultará y no volverá al sincronizar. Puedes recuperarlo en Ajustes."}
+          </span>
+          <button
+            className="danger"
+            onClick={() =>
+              run(async () => {
+                await api.deleteItem(k);
+                onClose();
+              })
+            }
+          >
+            Quitar
+          </button>
+          <button onClick={() => setConfirmRemove(false)}>Cancelar</button>
+        </div>
+      ) : (
+        <button className="danger" onClick={() => setConfirmRemove(true)}>
           Quitar de la biblioteca
         </button>
       )}

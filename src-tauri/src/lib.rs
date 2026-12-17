@@ -2,6 +2,8 @@ mod covers;
 mod db;
 mod assistant;
 mod epic;
+mod ai;
+mod gemini;
 mod error;
 mod igdb;
 mod import_excel;
@@ -45,6 +47,9 @@ const KEY_COUNTRY: &str = "watch.country";
 const KEY_OLLAMA_URL: &str = "ollama.url";
 const KEY_OLLAMA_MODEL: &str = "ollama.model";
 const KEY_OLLAMA_SEARCH: &str = "ollama.search_key";
+const KEY_AI_PROVIDER: &str = "ai.provider";
+const KEY_GEMINI_KEY: &str = "gemini.key";
+const KEY_GEMINI_MODEL: &str = "gemini.model";
 
 #[derive(Serialize)]
 #[serde(rename_all = "camelCase")]
@@ -57,8 +62,12 @@ struct Settings {
     epic_last_sync: Option<i64>,
     igdb_configured: bool,
     tmdb_configured: bool,
-    /// Clave de búsqueda web de Ollama: el modelo local puede buscar dónde ver.
+    /// El modelo puede buscar en la web: dónde ver y tráileres.
     watch_search_configured: bool,
+    /// "ollama" o "google".
+    ai_provider: String,
+    gemini_key_set: bool,
+    gemini_model: String,
     /// Versión instalada de la app.
     app_version: String,
     consoles: Vec<&'static str>,
@@ -77,7 +86,10 @@ fn get_settings(app: tauri::AppHandle, state: State<'_, AppState>) -> AppResult<
         epic_last_sync: state.db.get_setting(KEY_EPIC_SYNC)?.and_then(|v| v.parse().ok()),
         igdb_configured: igdb_credentials(&state.db)?.is_some(),
         tmdb_configured: state.db.get_setting(KEY_TMDB)?.is_some(),
-        watch_search_configured: state.db.get_setting(KEY_OLLAMA_SEARCH)?.is_some(),
+        watch_search_configured: search_available(&state.db)?,
+        ai_provider: ai_provider(&state.db)?,
+        gemini_key_set: state.db.get_setting(KEY_GEMINI_KEY)?.is_some(),
+        gemini_model: state.db.get_setting(KEY_GEMINI_MODEL)?.unwrap_or_else(|| gemini::DEFAULT_MODEL.into()),
         app_version: app.package_info().version.to_string(),
         consoles: igdb::CONSOLES.iter().map(|c| c.0).collect(),
     })
@@ -384,9 +396,11 @@ async fn update_watch(
         state.db.set_watch(platform, external_id, &info)?;
         return Ok(true);
     }
-    let Some(search_key) = state.db.get_setting(KEY_OLLAMA_SEARCH)? else { return Ok(false) };
-    let (url, model) = ollama_config(&state.db)?;
-    let info = ollama::find_watch(&state.http, &url, &model, &search_key, kind, title, year, &country, db::now()).await?;
+    let engine = engine(&state.db)?;
+    if !engine.can_search() {
+        return Ok(false);
+    }
+    let info = engine.find_watch(&state.http, kind, title, year, &country, db::now()).await?;
     state.db.set_watch(platform, external_id, &info)?;
     Ok(true)
 }
@@ -416,10 +430,10 @@ async fn sync_watch(state: State<'_, AppState>, kind: String) -> AppResult<Watch
         return Err(AppError::Invalid("Dónde verlo solo aplica a series y películas".into()));
     }
     let tmdb = state.db.get_setting(KEY_TMDB)?.is_some();
-    let search = state.db.get_setting(KEY_OLLAMA_SEARCH)?.is_some();
+    let search = search_available(&state.db)?;
     if !tmdb && !search {
         return Err(AppError::Invalid(
-            "Para saber dónde ver, conecta TMDB o la búsqueda web de Ollama en Ajustes".into(),
+            "Para saber dónde ver, conecta TMDB o la búsqueda web (Ollama o Google Gemini) en Ajustes".into(),
         ));
     }
     struct Target {
@@ -453,7 +467,7 @@ async fn sync_watch(state: State<'_, AppState>, kind: String) -> AppResult<Watch
         match update_watch(&state, kind, &t.platform, &t.id, t.tmdb_id, &t.title, t.year).await {
             Ok(true) => summary.updated += 1,
             Ok(false) => {}
-            // Un fallo de Ollama (no abierto, sin modelo) se repetiría en todos: se corta aquí.
+            // Un fallo del modelo (Ollama cerrado, sin modelo, sin cupo de Gemini) se repetiría en todos: se corta aquí.
             Err(e) if t.tmdb_id.is_none() => return Err(e),
             Err(_) => {}
         }
@@ -476,9 +490,9 @@ async fn refresh_watch(state: State<'_, AppState>, platform: String, external_id
     let year = item.meta.as_ref().and_then(|m| m.release_year);
     if !update_watch(&state, kind, &platform, &external_id, tmdb_id, &item.title, year).await? {
         return Err(AppError::Invalid(if state.db.get_setting(KEY_TMDB)?.is_some() {
-            "Primero busca su ficha para saber dónde verlo, o conecta la búsqueda web de Ollama en Ajustes".into()
+            "Primero busca su ficha para saber dónde verlo, o conecta la búsqueda web (Ollama o Google Gemini) en Ajustes".into()
         } else {
-            "Conecta TMDB o la búsqueda web de Ollama en Ajustes".into()
+            "Conecta TMDB o la búsqueda web (Ollama o Google Gemini) en Ajustes".into()
         }));
     }
     Ok(())
@@ -554,9 +568,39 @@ async fn fetch_missing_metadata(state: State<'_, AppState>, kind: String) -> App
     Ok(summary)
 }
 
+/// Quita un deseado. Los añadidos a mano se borran; los de una tienda se ocultan para que
+/// no vuelvan al sincronizar.
 #[tauri::command]
 fn remove_wish(state: State<'_, AppState>, platform: String, external_id: String) -> AppResult<()> {
-    state.db.remove_manual_wish(&platform, &external_id)
+    if kinds::is_local_platform(&platform) {
+        return state.db.remove_manual_wish(&platform, &external_id);
+    }
+    let title = state
+        .db
+        .list_wishlist()?
+        .into_iter()
+        .find(|w| w.platform == platform && w.external_id == external_id)
+        .map(|w| w.title)
+        .unwrap_or_else(|| external_id.clone());
+    state.db.hide(&platform, &external_id, &title, true)
+}
+
+/// Cambia el nombre de un título de la biblioteca (por ejemplo, al nombre oficial de su ficha).
+#[tauri::command]
+fn rename_item(state: State<'_, AppState>, platform: String, external_id: String, title: String) -> AppResult<()> {
+    state.db.rename(&platform, &external_id, &title)
+}
+
+/// Lo que se ha quitado de las vistas, para poder recuperarlo.
+#[tauri::command]
+fn list_hidden(state: State<'_, AppState>) -> AppResult<Vec<db::HiddenItem>> {
+    state.db.list_hidden()
+}
+
+/// Vuelve a mostrar un elemento quitado.
+#[tauri::command]
+fn restore_item(state: State<'_, AppState>, platform: String, external_id: String, wish: bool) -> AppResult<()> {
+    state.db.unhide(&platform, &external_id, wish)
 }
 
 /// Añade a mano un juego, serie o película a la biblioteca y le busca ficha.
@@ -576,13 +620,15 @@ async fn add_item(state: State<'_, AppState>, kind: String, title: String) -> Ap
     Ok(())
 }
 
-/// Borra un elemento añadido a mano (los de tiendas o del Excel no se borran así).
+/// Quita un elemento de la biblioteca. Los añadidos a mano se borran; los de una tienda o del
+/// Excel se ocultan, para que no vuelvan al sincronizar ni al reimportar.
 #[tauri::command]
 fn delete_item(state: State<'_, AppState>, platform: String, external_id: String) -> AppResult<()> {
-    if !platform.starts_with("propio_") {
-        return Err(AppError::Invalid("Solo se pueden borrar los elementos añadidos a mano".into()));
+    if platform.starts_with("propio_") {
+        return state.db.delete_game(&platform, &external_id);
     }
-    state.db.delete_game(&platform, &external_id)
+    let title = lookup_item(&state.db, &platform, &external_id)?.title;
+    state.db.hide(&platform, &external_id, &title, false)
 }
 
 /// Busca la mejor ficha para un título: IGDB para juegos, TMDB para series y películas.
@@ -691,13 +737,75 @@ async fn save_ollama_search_key(state: State<'_, AppState>, key: String) -> AppR
     state.db.set_setting(KEY_OLLAMA_SEARCH, key)
 }
 
-/// Ollama + clave de búsqueda web, o un error que explica qué falta.
-fn search_config(db: &Db) -> AppResult<(String, String, String)> {
-    let key = db.get_setting(KEY_OLLAMA_SEARCH)?.ok_or_else(|| {
-        AppError::Invalid("Conecta la búsqueda web de Ollama en Ajustes → Chat del backlog".into())
-    })?;
+fn ai_provider(db: &Db) -> AppResult<String> {
+    Ok(match db.get_setting(KEY_AI_PROVIDER)?.as_deref() {
+        Some(ai::GOOGLE) => ai::GOOGLE.into(),
+        _ => ai::OLLAMA.into(),
+    })
+}
+
+/// El modelo elegido en Ajustes: Ollama en local o Google Gemini.
+fn engine(db: &Db) -> AppResult<ai::Engine> {
+    if ai_provider(db)? == ai::GOOGLE {
+        let key = db.get_setting(KEY_GEMINI_KEY)?.ok_or_else(|| {
+            AppError::Invalid("Pega tu clave de Google Gemini en Ajustes → Modelo de IA".into())
+        })?;
+        let model = db.get_setting(KEY_GEMINI_MODEL)?.unwrap_or_else(|| gemini::DEFAULT_MODEL.into());
+        return Ok(ai::Engine::Gemini { key, model });
+    }
     let (url, model) = ollama_config(db)?;
-    Ok((url, model, key))
+    Ok(ai::Engine::Ollama { url, model, search_key: db.get_setting(KEY_OLLAMA_SEARCH)? })
+}
+
+/// Si el modelo elegido puede buscar en la web.
+fn search_available(db: &Db) -> AppResult<bool> {
+    Ok(match ai_provider(db)?.as_str() {
+        ai::GOOGLE => db.get_setting(KEY_GEMINI_KEY)?.is_some(),
+        _ => db.get_setting(KEY_OLLAMA_SEARCH)?.is_some(),
+    })
+}
+
+/// Elige el proveedor del modelo: "ollama" o "google".
+#[tauri::command]
+fn set_ai_provider(state: State<'_, AppState>, provider: String) -> AppResult<()> {
+    match provider.as_str() {
+        ai::OLLAMA | ai::GOOGLE => state.db.set_setting(KEY_AI_PROVIDER, &provider),
+        _ => Err(AppError::Invalid("Proveedor desconocido".into())),
+    }
+}
+
+/// Guarda la clave de Gemini (vacía = mantener la anterior) y el modelo. La clave se prueba
+/// pidiendo la lista de modelos, que se devuelve para el selector.
+#[tauri::command]
+async fn save_gemini_settings(state: State<'_, AppState>, key: Option<String>, model: Option<String>) -> AppResult<Vec<gemini::Model>> {
+    let key = match key.map(|k| k.trim().to_owned()).filter(|k| !k.is_empty()) {
+        Some(k) => k,
+        None => state
+            .db
+            .get_setting(KEY_GEMINI_KEY)?
+            .ok_or_else(|| AppError::Invalid(format!("Falta la clave de Gemini. Créala gratis en {}", gemini::KEY_URL)))?,
+    };
+    let models = gemini::list_models(&state.http, &key).await?;
+    state.db.set_setting(KEY_GEMINI_KEY, &key)?;
+    if let Some(m) = model.map(|m| m.trim().to_owned()).filter(|m| !m.is_empty()) {
+        state.db.set_setting(KEY_GEMINI_MODEL, &m)?;
+    } else if state.db.get_setting(KEY_GEMINI_MODEL)?.is_none() {
+        // Sin elegir: el primero de la lista, que es el Flash-Lite más nuevo.
+        if let Some(first) = models.first() {
+            state.db.set_setting(KEY_GEMINI_MODEL, &first.id)?;
+        }
+    }
+    Ok(models)
+}
+
+/// Modelos de Gemini disponibles con la clave guardada.
+#[tauri::command]
+async fn list_gemini_models(state: State<'_, AppState>) -> AppResult<Vec<gemini::Model>> {
+    let key = state
+        .db
+        .get_setting(KEY_GEMINI_KEY)?
+        .ok_or_else(|| AppError::Invalid("Guarda primero tu clave de Gemini".into()))?;
+    gemini::list_models(&state.http, &key).await
 }
 
 #[derive(Serialize)]
@@ -705,6 +813,25 @@ fn search_config(db: &Db) -> AppResult<(String, String, String)> {
 struct TrailerView {
     url: Option<String>,
     release_date: Option<String>,
+    early_access: Option<bool>,
+}
+
+/// Decide y guarda si un juego sigue en early access. Para los de Steam manda la tienda;
+/// para el resto, lo que haya encontrado el modelo en la búsqueda (`from_search`).
+async fn update_early_access(state: &AppState, platform: &str, external_id: &str, from_search: Option<bool>) -> AppResult<Option<bool>> {
+    if kinds::kind_of(platform) != kinds::GAME {
+        return Ok(None);
+    }
+    let from_store = if platform == steam::PLATFORM {
+        steam::early_access(&state.http, external_id).await.ok().flatten()
+    } else {
+        None
+    };
+    let ea = from_store.or(from_search);
+    if ea.is_some() {
+        state.db.set_early_access(platform, external_id, ea)?;
+    }
+    Ok(ea)
 }
 
 /// Lo que hace falta saber de un elemento de la biblioteca o de los deseados para actualizarlo.
@@ -716,6 +843,7 @@ struct Item {
     cover_url: Option<String>,
     trailer_url: Option<String>,
     release_date: Option<String>,
+    early_access: Option<bool>,
 }
 
 fn lookup_item(db: &Db, platform: &str, external_id: &str) -> AppResult<Item> {
@@ -728,6 +856,7 @@ fn lookup_item(db: &Db, platform: &str, external_id: &str) -> AppResult<Item> {
             cover_url: g.cover_url,
             trailer_url: g.trailer_url,
             release_date: g.release_date,
+            early_access: g.early_access,
         });
     }
     if let Some(w) = db.list_wishlist()?.into_iter().find(|w| w.platform == platform && w.external_id == external_id) {
@@ -739,6 +868,7 @@ fn lookup_item(db: &Db, platform: &str, external_id: &str) -> AppResult<Item> {
             cover_url: w.cover_url,
             trailer_url: w.trailer_url,
             release_date: w.release_date,
+            early_access: w.early_access,
         });
     }
     Err(AppError::Invalid("No encuentro ese elemento".into()))
@@ -748,16 +878,25 @@ fn lookup_item(db: &Db, platform: &str, external_id: &str) -> AppResult<Item> {
 /// La fecha exacta de la ficha (IGDB o TMDB) manda sobre la de la búsqueda. Si no encuentra
 /// algo, se mantiene lo que hubiera (por ejemplo un enlace puesto a mano).
 async fn search_trailer(state: &AppState, platform: &str, external_id: &str) -> AppResult<TrailerView> {
-    let (url, model, key) = search_config(&state.db)?;
+    let engine = engine(&state.db)?;
+    if !engine.can_search() {
+        return Err(AppError::Invalid(
+            "Para buscar tráileres conecta la búsqueda de Ollama o usa Google Gemini en Ajustes → Modelo de IA".into(),
+        ));
+    }
     let item = lookup_item(&state.db, platform, external_id)?;
     let kind = kinds::kind_of(platform);
     let year = item.meta.as_ref().and_then(|m| m.release_year);
-    let found = ollama::find_trailer(&state.http, &url, &model, &key, kind, &item.title, year).await?;
+    let found = engine.find_trailer(&state.http, kind, &item.title, year).await?;
+    let early_access = update_early_access(state, platform, external_id, found.early_access).await?;
     let exact = item.meta.as_ref().and_then(|m| m.release_date.clone());
-    let view = TrailerView {
-        url: found.url.or(item.trailer_url),
-        release_date: exact.or(found.release_date).or(item.release_date),
+    let release_date = if early_access == Some(true) {
+        // En early access, la fecha que importa es la de la versión 1.0 (la de la ficha es la del acceso anticipado).
+        found.release_date
+    } else {
+        exact.or(found.release_date).or(item.release_date)
     };
+    let view = TrailerView { url: found.url.or(item.trailer_url), release_date, early_access };
     state.db.set_trailer(platform, external_id, view.url.as_deref(), view.release_date.as_deref())?;
     Ok(view)
 }
@@ -769,6 +908,8 @@ struct RefreshReport {
     updated: Vec<String>,
     /// Lo que no se pudo, con el motivo.
     missing: Vec<String>,
+    /// Nombre oficial de la ficha cuando no coincide exactamente con el guardado.
+    suggested_title: Option<String>,
 }
 
 /// Actualiza de una vez todo lo de un título: ficha y portada, dónde verlo, tráiler y fecha de salida.
@@ -781,7 +922,7 @@ async fn refresh_item(state: State<'_, AppState>, platform: String, external_id:
 async fn refresh(state: &AppState, platform: &str, external_id: &str) -> AppResult<RefreshReport> {
     let (platform, external_id) = (platform.to_owned(), external_id.to_owned());
     let kind = kinds::kind_of(&platform);
-    let mut report = RefreshReport { updated: Vec::new(), missing: Vec::new() };
+    let mut report = RefreshReport { updated: Vec::new(), missing: Vec::new(), suggested_title: None };
     let item = lookup_item(&state.db, &platform, &external_id)?;
 
     // 1. Ficha (IGDB o TMDB). La que ya hubiera elegida se respeta.
@@ -832,14 +973,14 @@ async fn refresh(state: &AppState, platform: &str, external_id: &str) -> AppResu
         let year = meta.as_ref().and_then(|m| m.release_year);
         match update_watch(state, kind, &platform, &external_id, tmdb_id, &item.title, year).await {
             Ok(true) => report.updated.push("dónde verlo".into()),
-            Ok(false) => report.missing.push("dónde verlo (conecta TMDB o la búsqueda web de Ollama)".into()),
+            Ok(false) => report.missing.push("dónde verlo (conecta TMDB o la búsqueda web en Ajustes)".into()),
             Err(e) => report.missing.push(format!("dónde verlo ({e})")),
         }
     }
 
     // 4. Tráiler y fecha de salida. Sin búsqueda web, al menos la fecha de la ficha.
     let exact = meta.as_ref().and_then(|m| m.release_date.clone());
-    if state.db.get_setting(KEY_OLLAMA_SEARCH)?.is_some() {
+    if search_available(&state.db)? {
         match search_trailer(state, &platform, &external_id).await {
             Ok(t) => {
                 if t.url.is_some() {
@@ -855,10 +996,27 @@ async fn refresh(state: &AppState, platform: &str, external_id: &str) -> AppResu
             Err(e) => report.missing.push(format!("tráiler ({e})")),
         }
     } else {
-        report.missing.push("tráiler (conecta la búsqueda web de Ollama en Ajustes)".into());
+        report.missing.push("tráiler (conecta la búsqueda web (Ollama o Google Gemini) en Ajustes)".into());
+        if let Err(e) = update_early_access(state, &platform, &external_id, None).await {
+            report.missing.push(format!("early access ({e})"));
+        }
         if item.is_wish && exact.is_some() {
             state.db.set_trailer(&platform, &external_id, item.trailer_url.as_deref(), exact.as_deref())?;
         }
+    }
+    if kind == kinds::GAME {
+        match lookup_item(&state.db, &platform, &external_id)?.early_access {
+            Some(true) => report.updated.push("early access (sin versión 1.0)".into()),
+            Some(false) => report.updated.push("versión completa".into()),
+            None => {}
+        }
+    }
+    // Nombre oficial distinto del guardado (mayúsculas, signos, subtítulo…): se propone cambiarlo.
+    if !item.is_wish {
+        report.suggested_title = meta
+            .as_ref()
+            .map(|m| m.name.trim().to_owned())
+            .filter(|name| !name.is_empty() && name != item.title.trim());
     }
     let date = lookup_item(&state.db, &platform, &external_id)?.release_date;
     if date.is_some() {
@@ -904,7 +1062,11 @@ struct TrailerSummary {
 #[tauri::command]
 async fn fetch_missing_trailers(state: State<'_, AppState>, kind: String) -> AppResult<TrailerSummary> {
     let kind = kinds::validate(&kind)?;
-    search_config(&state.db)?;
+    if !search_available(&state.db)? {
+        return Err(AppError::Invalid(
+            "Para buscar tráileres conecta la búsqueda de Ollama o usa Google Gemini en Ajustes → Modelo de IA".into(),
+        ));
+    }
     let mut targets: Vec<(String, String)> = Vec::new();
     for g in state.db.list_games()?.into_iter().filter(|g| g.kind == kind && g.trailer_checked_at.is_none()) {
         let pending = if kind == kinds::GAME { ollama::in_backlog(&g) } else { matches!(g.status.as_deref(), None | Some("sin_empezar")) };
@@ -935,9 +1097,9 @@ async fn assistant_plan(state: State<'_, AppState>, kind: String, message: Strin
     if message.trim().is_empty() {
         return Err(AppError::Invalid("Escribe qué quieres hacer".into()));
     }
-    let (url, model) = ollama_config(&state.db)?;
+    let engine = engine(&state.db)?;
     let year = import_excel::current_year();
-    assistant::interpret(&state.http, &url, &model, kind, message.trim(), &state.db.list_games()?, year).await
+    assistant::interpret(&state.http, &engine, kind, message.trim(), &state.db.list_games()?, year).await
 }
 
 #[derive(Serialize)]
@@ -1073,9 +1235,9 @@ async fn install_update(app: tauri::AppHandle, state: State<'_, AppState>) -> Ap
 /// Una vuelta del chat del backlog: recibe la conversación y devuelve la respuesta.
 #[tauri::command]
 async fn backlog_chat(state: State<'_, AppState>, messages: Vec<ollama::ChatMessage>) -> AppResult<String> {
-    let (url, model) = ollama_config(&state.db)?;
+    let engine = engine(&state.db)?;
     let system = ollama::system_prompt(&state.db.list_games()?);
-    ollama::chat(&state.http, &url, &model, &system, &messages).await
+    engine.chat(&state.http, &system, &messages).await
 }
 
 #[cfg_attr(mobile, tauri::mobile_entry_point)]
@@ -1102,6 +1264,9 @@ pub fn run() {
             connect_epic,
             disconnect_epic,
             sync_epic,
+            set_ai_provider,
+            save_gemini_settings,
+            list_gemini_models,
             list_games,
             list_wishlist,
             list_tags,
@@ -1129,6 +1294,9 @@ pub fn run() {
             refresh_watch,
             fetch_missing_metadata,
             remove_wish,
+            list_hidden,
+            rename_item,
+            restore_item,
             fetch_missing_covers,
             ollama_status,
             save_ollama_settings,

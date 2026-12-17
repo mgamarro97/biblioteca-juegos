@@ -1,6 +1,10 @@
 import { FormEvent, memo, useMemo, useState } from "react";
 import {
   api,
+  lastPlayedKey,
+  availability,
+  Availability,
+  AVAILABILITY_FILTERS,
   effectiveMinutes,
   errorText,
   formatHours,
@@ -99,6 +103,7 @@ export default function Library({
   const [platform, setPlatform] = useState("");
   const [status, setStatus] = useState("");
   const [tag, setTag] = useState("");
+  const [avail, setAvail] = useState<Availability | "">("");
   const [consoleF, setConsoleF] = useState("");
   const [service, setService] = useState("");
   const [syncing, setSyncing] = useState(false);
@@ -149,7 +154,8 @@ export default function Library({
         (!service || watchServices(g.watch).includes(service)) &&
         (!status ||
           (status === "_none" ? g.status == null : g.status === status)) &&
-        (!tag || g.tags.includes(tag)),
+        (!tag || g.tags.includes(tag)) &&
+        (!avail || availability(g) === avail),
     );
     const byTitle = (a: Game, b: Game) =>
       a.title.localeCompare(b.title, "es", { sensitivity: "base" });
@@ -165,12 +171,12 @@ export default function Library({
         );
       case "reciente":
         return list.sort(
-          (a, b) => (b.lastPlayed ?? 0) - (a.lastPlayed ?? 0) || byTitle(a, b),
+          (a, b) => lastPlayedKey(b) - lastPlayedKey(a) || byTitle(a, b),
         );
       default:
         return list.sort(byTitle);
     }
-  }, [games, query, platform, consoleF, service, status, tag, sort]);
+  }, [games, query, platform, consoleF, service, status, tag, sort, avail]);
 
   const { visible, sentinel } = useIncremental(shown);
   const totalMinutes = shown.reduce((s, g) => s + effectiveMinutes(g), 0);
@@ -265,6 +271,20 @@ export default function Library({
               </option>
             ))}
           </select>
+          {isGame && (
+            <select
+              value={avail}
+              onChange={(e) => setAvail(e.target.value as Availability | "")}
+              aria-label="Más filtros"
+            >
+              <option value="">Más filtros</option>
+              {AVAILABILITY_FILTERS.map(([id, label]) => (
+                <option key={id} value={id}>
+                  {label}
+                </option>
+              ))}
+            </select>
+          )}
           <select
             value={sort}
             onChange={(e) => setSort(e.target.value as Sort)}
@@ -273,7 +293,7 @@ export default function Library({
             {isGame && <option value="horas">Orden: horas</option>}
             <option value="anio">Orden: año de completado</option>
             {isGame && (
-              <option value="reciente">Orden: jugado recientemente</option>
+              <option value="reciente">Orden: última vez jugado</option>
             )}
           </select>
           {!isGame && (
@@ -374,7 +394,7 @@ const GameCard = memo(function GameCard({
             {g.completedYear ? ` · ${g.completedYear}` : ""}
           </span>
         )}
-        <ReleaseLabel date={g.releaseDate} kind={kind} />
+        <ReleaseLabel date={g.releaseDate} kind={kind} earlyAccess={g.earlyAccess} compact />
         {showsWatchOnCard(g) && (
           <span
             className={`watch ${g.watch ? "" : "unknown"}`}

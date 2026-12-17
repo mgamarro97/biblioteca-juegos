@@ -24,6 +24,41 @@ pub fn store_url(appid: u64) -> String {
     format!("https://store.steampowered.com/app/{appid}/")
 }
 
+/// Lo que dice la tienda de Steam sobre si un juego sigue en early access.
+/// `None` si la tienda no tiene la ficha (juego retirado, región…).
+pub async fn early_access(http: &reqwest::Client, appid: &str) -> AppResult<Option<bool>> {
+    if appid.is_empty() || !appid.chars().all(|c| c.is_ascii_digit()) {
+        return Ok(None);
+    }
+    let base = std::env::var("STEAM_STORE_URL").unwrap_or_else(|_| "https://store.steampowered.com".into());
+    let body: serde_json::Value = http
+        .get(format!("{base}/api/appdetails"))
+        .query(&[("appids", appid), ("filters", "genres,release_date"), ("cc", "ES"), ("l", "spanish")])
+        .send()
+        .await?
+        .error_for_status()?
+        .json()
+        .await?;
+    Ok(parse_early_access(&body, appid))
+}
+
+/// Early access = la tienda lo pone en el género 70 ("Early Access" / "Acceso anticipado").
+pub fn parse_early_access(body: &serde_json::Value, appid: &str) -> Option<bool> {
+    let entry = body.get(appid)?;
+    if entry.get("success").and_then(|s| s.as_bool()) != Some(true) {
+        return None;
+    }
+    let data = entry.get("data")?;
+    let genres = data.get("genres").and_then(|g| g.as_array());
+    let in_ea = genres.is_some_and(|g| {
+        g.iter().any(|x| {
+            x.get("id").and_then(|i| i.as_str().map(str::to_owned).or_else(|| i.as_i64().map(|n| n.to_string()))).as_deref()
+                == Some("70")
+        })
+    });
+    Some(in_ea)
+}
+
 /// Acepta un SteamID64, una URL de perfil o un nombre de URL personalizada.
 pub enum SteamIdInput {
     Id(String),
@@ -334,5 +369,15 @@ mod tests {
     #[test]
     fn empty_wishlist() {
         assert!(parse_wishlist(r#"{"response":{}}"#).unwrap().is_empty());
+    }
+
+    #[test]
+    fn early_access_from_store() {
+        let ea = serde_json::json!({"1":{"success":true,"data":{"genres":[{"id":"1","description":"Acción"},{"id":"70","description":"Acceso anticipado"}]}}});
+        assert_eq!(parse_early_access(&ea, "1"), Some(true));
+        let full = serde_json::json!({"2":{"success":true,"data":{"genres":[{"id":"23","description":"Indie"}]}}});
+        assert_eq!(parse_early_access(&full, "2"), Some(false));
+        let gone = serde_json::json!({"3":{"success":false}});
+        assert_eq!(parse_early_access(&gone, "3"), None);
     }
 }

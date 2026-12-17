@@ -9,7 +9,6 @@ use crate::db::GameView;
 use crate::error::AppResult;
 use crate::import_excel::normalize_title;
 use crate::kinds;
-use crate::ollama;
 
 #[derive(Debug, Clone, Default, Serialize, Deserialize, PartialEq)]
 #[serde(rename_all = "camelCase")]
@@ -176,8 +175,7 @@ fn prompt(kind: &str, message: &str, titles: &[&str], this_year: i32) -> String 
 /// Pide al modelo local las acciones del mensaje.
 pub async fn interpret(
     http: &reqwest::Client,
-    url: &str,
-    model: &str,
+    engine: &crate::ai::Engine,
     kind: &str,
     message: &str,
     library: &[GameView],
@@ -213,7 +211,7 @@ pub async fn interpret(
         },
         "required": ["actions"],
     });
-    let text = ollama::complete_json(http, url, model, &prompt(kind, message, &titles, this_year), schema).await?;
+    let text = engine.complete_json(http, &prompt(kind, message, &titles, this_year), schema).await?;
     let raw: RawPlan = serde_json::from_str(text.trim()).unwrap_or(RawPlan { actions: Vec::new() });
     Ok(raw.actions.into_iter().map(|a| resolve(kind, a, library)).collect())
 }
@@ -411,6 +409,8 @@ mod tests {
             trailer_url: None,
             release_date: None,
             trailer_checked_at: None,
+            early_access: None,
+            excel_year: None,
         }
     }
 
@@ -497,7 +497,8 @@ mod tests {
     #[ignore]
     async fn assistant_live() {
         let url = std::env::var("OLLAMA_URL").unwrap();
-        let actions = interpret(&reqwest::Client::new(), &url, "qwen3.5:9b", kinds::GAME, "añade Celeste al 100% en Switch y borra Tetris", &lib(), 2026)
+        let engine = crate::ai::Engine::Ollama { url, model: "qwen3.5:9b".into(), search_key: None };
+        let actions = interpret(&reqwest::Client::new(), &engine, kinds::GAME, "añade Celeste al 100% en Switch y borra Tetris", &lib(), 2026)
             .await
             .unwrap();
         println!("{actions:#?}");

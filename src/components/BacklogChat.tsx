@@ -33,8 +33,17 @@ export default function BacklogChat({ onClose }: Props) {
   const [pulling, setPulling] = useState(false);
   const end = useRef<HTMLDivElement>(null);
 
+  const [gemini, setGemini] = useState<string | null>(null);
+
   useEffect(() => {
-    api.ollamaStatus().then(setStatus).catch(() => setStatus(null));
+    api
+      .getSettings()
+      .then((s) => {
+        // Con Google Gemini no hay nada que instalar: no se comprueba Ollama.
+        if (s.aiProvider === "google") setGemini(s.geminiModel);
+        else api.ollamaStatus().then(setStatus).catch(() => setStatus(null));
+      })
+      .catch(() => setStatus(null));
   }, []);
 
   useEffect(() => {
@@ -81,14 +90,14 @@ export default function BacklogChat({ onClose }: Props) {
     }
   };
 
-  const notReady = status && (!status.reachable || !status.modelInstalled);
+  const notReady = !gemini && status && (!status.reachable || !status.modelInstalled);
 
   return (
     <aside className="chat">
       <div className="chat-head">
         <div>
           <strong>¿A qué juego?</strong>
-          <span className="hint small">{status ? `${status.model} en tu PC` : "Modelo local"}</span>
+          <span className="hint small">{gemini ? `${gemini} (Google)` : status ? `${status.model} en tu PC` : "Modelo local"}</span>
         </div>
         <div className="chat-actions">
           {messages.length > 0 && (
@@ -127,7 +136,7 @@ export default function BacklogChat({ onClose }: Props) {
         {messages.length === 0 && (
           <div className="chat-empty">
             <p className="hint">
-              Pregúntale qué jugar. Conoce tu backlog y los juegos a los que más has jugado. Todo se queda en tu PC.
+              Pregúntale qué jugar. Conoce tu backlog y los juegos a los que más has jugado.{gemini ? " Se envía a Google para contestar." : " Todo se queda en tu PC."}
             </p>
             {SUGGESTIONS.map((s) => (
               <button key={s} className="chip" onClick={() => send(s)} disabled={busy}>

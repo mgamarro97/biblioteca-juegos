@@ -1,5 +1,5 @@
 import { FormEvent, useMemo, useState } from "react";
-import { api, DEFAULT_CONSOLES, errorText, Game, isOwn, Kind, openExternal, PLATFORM_LABELS, Wish, watchSummary } from "../api";
+import { api, availability, Availability, AVAILABILITY_FILTERS, DEFAULT_CONSOLES, errorText, Game, isOwn, Kind, openExternal, PLATFORM_LABELS, Wish, watchSummary } from "../api";
 import Cover from "./Cover";
 import { ReleaseLabel, TrailerPlayer } from "./Trailer";
 import { useIncremental } from "../hooks/useIncremental";
@@ -27,6 +27,7 @@ export default function Wishlist({ kind, wishes, games, onChanged, onError }: Pr
   const isGame = kind === "juego";
   const [platform, setPlatform] = useState("");
   const [onlyDiscount, setOnlyDiscount] = useState(false);
+  const [avail, setAvail] = useState<Availability | "">("");
   const [query, setQuery] = useState("");
   const [adding, setAdding] = useState(false);
   const [busy, setBusy] = useState(false);
@@ -43,9 +44,10 @@ export default function Wishlist({ kind, wishes, games, onChanged, onError }: Pr
         (w) =>
           (!platform || w.platform === platform) &&
           (!onlyDiscount || (w.discountPct ?? 0) > 0) &&
-          (!q || w.title.toLowerCase().includes(q)),
+          (!q || w.title.toLowerCase().includes(q)) &&
+          (!avail || availability(w) === avail),
       ),
-    [wishes, platform, onlyDiscount, q],
+    [wishes, platform, onlyDiscount, q, avail],
   );
   const { visible, sentinel } = useIncremental(shown);
 
@@ -100,6 +102,16 @@ export default function Wishlist({ kind, wishes, games, onChanged, onError }: Pr
             </option>
           ))}
         </select>
+        {isGame && (
+          <select value={avail} onChange={(e) => setAvail(e.target.value as Availability | "")} aria-label="Más filtros">
+            <option value="">Más filtros</option>
+            {AVAILABILITY_FILTERS.map(([id, label]) => (
+              <option key={id} value={id}>
+                {label}
+              </option>
+            ))}
+          </select>
+        )}
         {isGame && (
         <label className="check">
           <input type="checkbox" checked={onlyDiscount} onChange={(e) => setOnlyDiscount(e.target.checked)} />
@@ -191,7 +203,7 @@ export default function Wishlist({ kind, wishes, games, onChanged, onError }: Pr
                 {w.originalPrice && w.discountPct ? <span className="old-price">{w.originalPrice}</span> : null}
               </span>
               {!isGame && watchSummary(w.watch) && <span className="watch">{watchSummary(w.watch)}</span>}
-              <ReleaseLabel date={w.releaseDate} kind={kind} />
+              <ReleaseLabel date={w.releaseDate} kind={kind} earlyAccess={w.earlyAccess} compact />
               {owned.has(norm(w.title)) && <span className="status s-completado">Ya en tu biblioteca</span>}
               {w.notes && <span className="note">{w.notes}</span>}
               <span className="card-actions">
@@ -205,11 +217,17 @@ export default function Wishlist({ kind, wishes, games, onChanged, onError }: Pr
                     Abrir
                   </button>
                 )}
-                {(isOwn(w.platform) || w.platform === "manual") && (
-                  <button onClick={() => run(() => api.removeWish(w.platform, w.externalId))} disabled={busy}>
-                    Quitar
-                  </button>
-                )}
+                <button
+                  onClick={() => run(() => api.removeWish(w.platform, w.externalId))}
+                  disabled={busy}
+                  title={
+                    isOwn(w.platform) || w.platform === "manual"
+                      ? "Borrar de la lista"
+                      : "Ocultar: no volverá al sincronizar (se recupera en Ajustes)"
+                  }
+                >
+                  Quitar
+                </button>
               </span>
             </div>
           </div>

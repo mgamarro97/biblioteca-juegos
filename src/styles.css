@@ -243,3 +243,13 @@ button.danger { border-color: #7a3a3a; color: #f0a0a0; align-self: flex-start; }
 .settings-btn { margin-left: auto; background: none; border: none; color: var(--muted); padding: 6px; border-radius: 8px; display: flex; align-items: center; }
 .settings-btn:hover:not(:disabled) { color: var(--text); background: var(--panel-2); }
 .settings-btn.active { color: var(--text); background: var(--panel-2); }
+
+.segmented { display: inline-flex; border: 1px solid var(--line); border-radius: 8px; overflow: hidden; align-self: flex-start; }
+.segmented button { border: none; border-radius: 0; background: none; padding: 6px 14px; }
+.segmented button.active { background: var(--accent); color: #fff; }
+.hidden-list { list-style: none; margin: 0; padding: 0; display: grid; gap: 6px; }
+.hidden-list li { display: flex; align-items: center; justify-content: space-between; gap: 12px; }
+.confirm-remove { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; font-size: 13px; color: var(--muted); }
+.release.early { background: #5b3d8a; color: #fff; padding: 1px 6px; border-radius: 4px; align-self: flex-start; }
+.rename-suggest { background: var(--panel-2); border: 1px solid var(--accent); border-radius: 8px; padding: 8px 10px; }
+.rename-suggest p { margin: 0 0 6px; }

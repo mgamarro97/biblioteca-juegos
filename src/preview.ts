@@ -129,6 +129,8 @@ async function update(args: Args, f: (g: Game) => void) {
 
 const onlyInApp = (what: string) => Promise.reject(`${what} solo funciona en la app instalada. Esto es una vista previa.`);
 
+let previewProvider: "ollama" | "google" = "ollama";
+
 export async function previewInvoke<T>(cmd: string, args: Args = {}): Promise<T> {
   const s = await load();
   const r = (v: unknown) => v as T;
@@ -143,6 +145,9 @@ export async function previewInvoke<T>(cmd: string, args: Args = {}): Promise<T>
         igdbConfigured: false,
         tmdbConfigured: false,
         watchSearchConfigured: false,
+        aiProvider: previewProvider,
+        geminiKeySet: false,
+        geminiModel: "gemini-3.5-flash-lite",
         appVersion: "vista previa",
         consoles: ["PC", "PS2", "PS3", "GBA", "NDS", "3DS", "Switch"],
       } satisfies Settings);
@@ -195,6 +200,12 @@ export async function previewInvoke<T>(cmd: string, args: Args = {}): Promise<T>
       return onlyInApp("Desconectar Epic");
     case "sync_epic":
       return onlyInApp("Sincronizar Epic") as Promise<T & SyncResult>;
+    case "set_ai_provider":
+      previewProvider = args.provider === "google" ? "google" : "ollama";
+      return r(undefined);
+    case "save_gemini_settings":
+    case "list_gemini_models":
+      return onlyInApp("Conectar Google Gemini");
     case "sync_steam":
       return onlyInApp("Sincronizar Steam") as Promise<T & SyncResult>;
     case "preview_excel_import":
@@ -243,6 +254,13 @@ export async function previewInvoke<T>(cmd: string, args: Args = {}): Promise<T>
       save();
       return r(undefined);
     }
+    case "rename_item":
+      await update(args, (g) => (g.title = String(args.title)));
+      return r(undefined);
+    case "list_hidden":
+      return r([]);
+    case "restore_item":
+      return r(undefined);
     case "delete_item":
       s.games = s.games.filter((g) => !(g.platform === args.platform && g.externalId === args.externalId));
       save();

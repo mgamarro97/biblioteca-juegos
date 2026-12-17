@@ -96,7 +96,17 @@ CREATE TABLE IF NOT EXISTS trailer (
     url          TEXT,
     release_date TEXT,
     updated_at   INTEGER NOT NULL,
+    early_access INTEGER,
     PRIMARY KEY (platform, external_id)
+);
+-- Elementos que el usuario ha quitado de las vistas: no vuelven aunque se sincronice.
+CREATE TABLE IF NOT EXISTS hidden (
+    platform     TEXT NOT NULL,
+    external_id  TEXT NOT NULL,
+    title        TEXT NOT NULL,
+    wish         INTEGER NOT NULL DEFAULT 0,
+    hidden_at    INTEGER NOT NULL,
+    PRIMARY KEY (platform, external_id, wish)
 );
 -- Dónde ver series y películas (TMDB / JustWatch), para la biblioteca y los deseados.
 CREATE TABLE IF NOT EXISTS watch (
@@ -162,6 +172,10 @@ pub struct GameView {
     pub release_date: Option<String>,
     /// Cuándo se buscó el tráiler por última vez (aunque no se encontrara).
     pub trailer_checked_at: Option<i64>,
+    /// Sigue en early access (sin versión 1.0). `None` si no se sabe.
+    pub early_access: Option<bool>,
+    /// Última hoja (año) del Excel en la que aparece: aproxima cuándo se jugó.
+    pub excel_year: Option<i64>,
 }
 
 /// Ficha de un juego en IGDB.
@@ -182,6 +196,17 @@ pub struct GameMeta {
     /// Otros nombres del juego (traducciones, regiones). Solo para buscar; no se guarda.
     #[serde(default)]
     pub aliases: Vec<String>,
+}
+
+/// Elemento quitado de las vistas.
+#[derive(Debug, Serialize, PartialEq)]
+#[serde(rename_all = "camelCase")]
+pub struct HiddenItem {
+    pub kind: String,
+    pub platform: String,
+    pub external_id: String,
+    pub title: String,
+    pub wish: bool,
 }
 
 #[derive(Debug, Serialize, PartialEq)]
@@ -205,6 +230,7 @@ pub struct WishView {
     pub trailer_url: Option<String>,
     pub release_date: Option<String>,
     pub trailer_checked_at: Option<i64>,
+    pub early_access: Option<bool>,
 }
 
 #[derive(Debug, Serialize, PartialEq)]
@@ -231,6 +257,9 @@ fn migrate(conn: &Connection) -> AppResult<()> {
         ("user_data", "episode", "INTEGER"),
         ("wishlist", "console", "TEXT"),
         ("game_meta", "release_date", "TEXT"),
+        ("trailer", "early_access", "INTEGER"),
+        ("user_data", "excel_year", "INTEGER"),
+        ("user_data", "title_override", "TEXT"),
     ];
     for (table, col, ty) in wanted {
         let exists: bool = conn.query_row(
@@ -303,7 +332,9 @@ impl Db {
                  ON CONFLICT(platform, external_id) DO UPDATE SET
                    title = excluded.title,
                    playtime_minutes = excluded.playtime_minutes,
-                   last_played = excluded.last_played,
+                   -- Tiendas sin fecha de última partida (Epic): si las horas suben, se jugó desde la última sincronización.
+                   last_played = COALESCE(excluded.last_played,
+                     CASE WHEN excluded.playtime_minutes > games.playtime_minutes THEN excluded.synced_at ELSE games.last_played END),
                    cover_url = COALESCE(excluded.cover_url, games.cover_url),
                    synced_at = excluded.synced_at",
             )?;
@@ -361,18 +392,20 @@ impl Db {
     pub fn list_games(&self) -> AppResult<Vec<GameView>> {
         let conn = self.conn();
         let mut stmt = conn.prepare(
-            "SELECT g.platform, g.external_id, g.title, g.playtime_minutes, g.last_played, COALESCE(g.cover_url, m.cover_url),
+            "SELECT g.platform, g.external_id, COALESCE(u.title_override, g.title), g.playtime_minutes, g.last_played, COALESCE(g.cover_url, m.cover_url),
                     u.status, u.completed_year, u.playtime_override_minutes, u.notes,
                     (SELECT group_concat(t.name, char(31)) FROM game_tags gt JOIN tags t ON t.id = gt.tag_id
                       WHERE gt.platform = g.platform AND gt.external_id = g.external_id),
                     u.console, m.igdb_id, m.name, m.cover_url, m.release_year, m.genres, m.summary, m.platforms,
                     u.season, u.episode, w.data, tr.url,
-                    COALESCE(tr.release_date, m.release_date, CAST(m.release_year AS TEXT)), tr.updated_at, m.release_date
+                    COALESCE(tr.release_date, m.release_date, CAST(m.release_year AS TEXT)), tr.updated_at, m.release_date,
+                    tr.early_access, u.excel_year
              FROM games g
              LEFT JOIN trailer tr ON tr.platform = g.platform AND tr.external_id = g.external_id
              LEFT JOIN watch w ON w.platform = g.platform AND w.external_id = g.external_id
              LEFT JOIN user_data u ON u.platform = g.platform AND u.external_id = g.external_id
              LEFT JOIN game_meta m ON m.platform = g.platform AND m.external_id = g.external_id
+             WHERE NOT EXISTS (SELECT 1 FROM hidden h WHERE h.wish = 0 AND h.platform = g.platform AND h.external_id = g.external_id)
              ORDER BY g.title COLLATE NOCASE",
         )?;
         let rows = stmt.query_map([], |r| {
@@ -402,6 +435,8 @@ impl Db {
                 trailer_url: r.get(22)?,
                 release_date: r.get(23)?,
                 trailer_checked_at: r.get(24)?,
+                early_access: r.get(26)?,
+                excel_year: r.get(27)?,
                 meta: match r.get::<_, Option<i64>>(12)? {
                     Some(igdb_id) => Some(GameMeta {
                         igdb_id,
@@ -513,9 +548,10 @@ impl Db {
             "SELECT wishlist.platform, wishlist.external_id, title, added_at, priority, price, original_price, discount_pct,
                     cover_url, store_url, store_label, notes, console,
                     (SELECT data FROM watch w WHERE w.platform = wishlist.platform AND w.external_id = wishlist.external_id),
-                    tr.url, tr.release_date, tr.updated_at
+                    tr.url, tr.release_date, tr.updated_at, tr.early_access
              FROM wishlist
              LEFT JOIN trailer tr ON tr.platform = wishlist.platform AND tr.external_id = wishlist.external_id
+             WHERE NOT EXISTS (SELECT 1 FROM hidden h WHERE h.wish = 1 AND h.platform = wishlist.platform AND h.external_id = wishlist.external_id)
              ORDER BY COALESCE(priority, 1e9), title COLLATE NOCASE",
         )?;
         let rows = stmt.query_map([], |r| {
@@ -539,6 +575,7 @@ impl Db {
                 trailer_url: r.get(14)?,
                 release_date: r.get(15)?,
                 trailer_checked_at: r.get(16)?,
+                early_access: r.get(17)?,
             })
         })?;
         Ok(rows.collect::<Result<_, _>>()?)
@@ -551,8 +588,8 @@ impl Db {
         let mut conn = self.conn();
         let tx = conn.transaction()?;
         tx.execute(
-            "INSERT INTO user_data (platform, external_id, status, completed_year, notes, console, season, episode, playtime_override_minutes)
-             SELECT ?3, ?4, u.status, u.completed_year, u.notes, u.console, u.season, u.episode,
+            "INSERT INTO user_data (platform, external_id, status, completed_year, notes, console, season, episode, excel_year, playtime_override_minutes)
+             SELECT ?3, ?4, u.status, u.completed_year, u.notes, u.console, u.season, u.episode, u.excel_year,
                     CASE WHEN COALESCE(t.playtime_minutes, 0) = 0
                          THEN COALESCE(u.playtime_override_minutes, NULLIF(f.playtime_minutes, 0)) END
              FROM (SELECT ?1 AS platform, ?2 AS external_id) k
@@ -567,6 +604,7 @@ impl Db {
                console = COALESCE(user_data.console, excluded.console),
                season = COALESCE(user_data.season, excluded.season),
                episode = COALESCE(user_data.episode, excluded.episode),
+               excel_year = MAX(COALESCE(user_data.excel_year, 0), COALESCE(excluded.excel_year, 0)),
                playtime_override_minutes = COALESCE(user_data.playtime_override_minutes, excluded.playtime_override_minutes)",
             params![from.0, from.1, to.0, to.1],
         )?;
@@ -579,8 +617,8 @@ impl Db {
         for table in ["watch", "trailer"] {
             tx.execute(
                 &format!(
-                    "INSERT OR IGNORE INTO {table} SELECT ?3, ?4, {cols} FROM {table} WHERE platform = ?1 AND external_id = ?2",
-                    cols = if table == "watch" { "data" } else { "url, release_date, updated_at" }
+                    "INSERT OR IGNORE INTO {table} (platform, external_id, {cols}) SELECT ?3, ?4, {cols} FROM {table} WHERE platform = ?1 AND external_id = ?2",
+                    cols = if table == "watch" { "data" } else { "url, release_date, updated_at, early_access" }
                 ),
                 params![from.0, from.1, to.0, to.1],
             )?;
@@ -661,8 +699,53 @@ impl Db {
     pub fn set_trailer(&self, platform: &str, external_id: &str, url: Option<&str>, release_date: Option<&str>) -> AppResult<()> {
         let clean = |v: Option<&str>| v.map(str::trim).filter(|v| !v.is_empty()).map(str::to_owned);
         self.conn().execute(
-            "INSERT OR REPLACE INTO trailer (platform, external_id, url, release_date, updated_at) VALUES (?1, ?2, ?3, ?4, ?5)",
+            "INSERT INTO trailer (platform, external_id, url, release_date, updated_at) VALUES (?1, ?2, ?3, ?4, ?5)
+             ON CONFLICT(platform, external_id) DO UPDATE SET
+               url = excluded.url, release_date = excluded.release_date, updated_at = excluded.updated_at",
             params![platform, external_id, clean(url), clean(release_date), now()],
+        )?;
+        Ok(())
+    }
+
+    /// Quita un elemento de las vistas. Sigue en la base para que una sincronización no lo traiga de vuelta.
+    pub fn hide(&self, platform: &str, external_id: &str, title: &str, wish: bool) -> AppResult<()> {
+        self.conn().execute(
+            "INSERT OR REPLACE INTO hidden (platform, external_id, title, wish, hidden_at) VALUES (?1, ?2, ?3, ?4, ?5)",
+            params![platform, external_id, title, wish, now()],
+        )?;
+        Ok(())
+    }
+
+    pub fn unhide(&self, platform: &str, external_id: &str, wish: bool) -> AppResult<()> {
+        self.conn().execute(
+            "DELETE FROM hidden WHERE platform = ?1 AND external_id = ?2 AND wish = ?3",
+            params![platform, external_id, wish],
+        )?;
+        Ok(())
+    }
+
+    pub fn list_hidden(&self) -> AppResult<Vec<HiddenItem>> {
+        let conn = self.conn();
+        let mut stmt = conn.prepare("SELECT platform, external_id, title, wish FROM hidden ORDER BY title COLLATE NOCASE")?;
+        let rows = stmt.query_map([], |r| {
+            let platform: String = r.get(0)?;
+            Ok(HiddenItem {
+                kind: crate::kinds::kind_of(&platform).to_owned(),
+                platform,
+                external_id: r.get(1)?,
+                title: r.get(2)?,
+                wish: r.get(3)?,
+            })
+        })?;
+        Ok(rows.collect::<Result<_, _>>()?)
+    }
+
+    /// Marca si un juego sigue en early access (sin versión 1.0). `None` = no se sabe.
+    pub fn set_early_access(&self, platform: &str, external_id: &str, early_access: Option<bool>) -> AppResult<()> {
+        self.conn().execute(
+            "INSERT INTO trailer (platform, external_id, updated_at, early_access) VALUES (?1, ?2, ?3, ?4)
+             ON CONFLICT(platform, external_id) DO UPDATE SET early_access = excluded.early_access",
+            params![platform, external_id, now(), early_access],
         )?;
         Ok(())
     }
@@ -694,6 +777,30 @@ impl Db {
             "INSERT INTO user_data (platform, external_id, status) VALUES (?1, ?2, ?3)
              ON CONFLICT(platform, external_id) DO UPDATE SET status = excluded.status",
             params![platform, external_id, status],
+        )?;
+        Ok(())
+    }
+
+    /// Cambia el nombre que se muestra. Se guarda aparte para que una sincronización no lo pise.
+    pub fn rename(&self, platform: &str, external_id: &str, title: &str) -> AppResult<()> {
+        let title = title.trim();
+        if title.is_empty() {
+            return Err(AppError::Invalid("El nombre no puede quedar vacío".into()));
+        }
+        self.conn().execute(
+            "INSERT INTO user_data (platform, external_id, title_override) VALUES (?1, ?2, ?3)
+             ON CONFLICT(platform, external_id) DO UPDATE SET title_override = excluded.title_override",
+            params![platform, external_id, title],
+        )?;
+        Ok(())
+    }
+
+    /// Último año (hoja) del Excel en el que aparece el elemento.
+    pub fn set_excel_year(&self, platform: &str, external_id: &str, year: i64) -> AppResult<()> {
+        self.conn().execute(
+            "INSERT INTO user_data (platform, external_id, excel_year) VALUES (?1, ?2, ?3)
+             ON CONFLICT(platform, external_id) DO UPDATE SET excel_year = excluded.excel_year",
+            params![platform, external_id, year],
         )?;
         Ok(())
     }
@@ -915,6 +1022,40 @@ mod tests {
         assert!(db.remove_manual_wish("steam", &id).is_err());
         db.remove_manual_wish("propio_juego", &id).unwrap();
         assert!(db.list_wishlist().unwrap().is_empty());
+    }
+
+    #[test]
+    fn last_played_estimated_when_hours_grow() {
+        let db = Db::open_in_memory().unwrap();
+        db.replace_games("epic", &[game("1", "Uno", 10)]).unwrap();
+        assert_eq!(db.list_games().unwrap()[0].last_played, None);
+        db.replace_games("epic", &[game("1", "Uno", 10)]).unwrap();
+        assert_eq!(db.list_games().unwrap()[0].last_played, None);
+        db.replace_games("epic", &[game("1", "Uno", 70)]).unwrap();
+        assert!(db.list_games().unwrap()[0].last_played.is_some());
+    }
+
+    #[test]
+    fn renamed_title_survives_sync() {
+        let db = Db::open_in_memory().unwrap();
+        db.replace_games("steam", &[game("1", "hades ii", 10)]).unwrap();
+        db.rename("steam", "1", "Hades II").unwrap();
+        db.replace_games("steam", &[game("1", "hades ii", 20)]).unwrap();
+        assert_eq!(db.list_games().unwrap()[0].title, "Hades II");
+        assert!(db.rename("steam", "1", "  ").is_err());
+    }
+
+    #[test]
+    fn hidden_items_stay_hidden_after_sync() {
+        let db = Db::open_in_memory().unwrap();
+        db.replace_games("steam", &[game("1", "Uno", 10), game("2", "Dos", 0)]).unwrap();
+        db.hide("steam", "1", "Uno", false).unwrap();
+        assert_eq!(db.list_games().unwrap().len(), 1);
+        db.replace_games("steam", &[game("1", "Uno", 20), game("2", "Dos", 0)]).unwrap();
+        assert_eq!(db.list_games().unwrap().len(), 1);
+        assert_eq!(db.list_hidden().unwrap()[0].title, "Uno");
+        db.unhide("steam", "1", false).unwrap();
+        assert_eq!(db.list_games().unwrap().len(), 2);
     }
 
     #[test]

@@ -89,6 +89,10 @@ export interface Game {
   trailerUrl?: string | null;
   releaseDate?: string | null;
   trailerCheckedAt?: number | null;
+  /** Sigue en early access, sin versión 1.0. */
+  earlyAccess?: boolean | null;
+  /** Último año (hoja) del Excel en el que aparece. */
+  excelYear?: number | null;
 }
 
 export interface WatchInfo {
@@ -146,6 +150,7 @@ export interface Wish {
   trailerUrl?: string | null;
   releaseDate?: string | null;
   trailerCheckedAt?: number | null;
+  earlyAccess?: boolean | null;
 }
 
 export interface NewWish {
@@ -171,8 +176,18 @@ export interface Settings {
   igdbConfigured: boolean;
   tmdbConfigured: boolean;
   watchSearchConfigured: boolean;
+  aiProvider: AiProvider;
+  geminiKeySet: boolean;
+  geminiModel: string;
   appVersion: string;
   consoles: string[];
+}
+
+export type AiProvider = "ollama" | "google";
+
+export interface GeminiModel {
+  id: string;
+  name: string;
 }
 
 export interface OllamaStatus {
@@ -318,6 +333,10 @@ export const api = {
   saveSteamSettings: (apiKey: string | null, steamUser: string) =>
     invoke<string>("save_steam_settings", { apiKey, steamUser }),
   syncSteam: () => invoke<SyncResult>("sync_steam"),
+  setAiProvider: (provider: AiProvider) => invoke<void>("set_ai_provider", { provider }),
+  saveGeminiSettings: (key: string | null, model: string | null) =>
+    invoke<GeminiModel[]>("save_gemini_settings", { key, model }),
+  listGeminiModels: () => invoke<GeminiModel[]>("list_gemini_models"),
   epicLoginUrl: () => invoke<string>("epic_login_url"),
   connectEpic: (code: string) => invoke<string>("connect_epic", { code }),
   disconnectEpic: () => invoke<void>("disconnect_epic"),
@@ -336,6 +355,9 @@ export const api = {
   syncWishlists: () => invoke<number>("sync_wishlists"),
   addWish: (w: NewWish) => invoke<void>("add_wish", { ...w }),
   removeWish: (platform: string, externalId: string) => invoke<void>("remove_wish", { platform, externalId }),
+  listHidden: () => invoke<HiddenItem[]>("list_hidden"),
+  restoreItem: (platform: string, externalId: string, wish: boolean) =>
+    invoke<void>("restore_item", { platform, externalId, wish }),
   addItem: (kind: Kind, title: string) => invoke<void>("add_item", { kind, title }),
   deleteItem: (k: Key) => invoke<void>("delete_item", { ...k }),
   saveTmdbSettings: (key: string) => invoke<void>("save_tmdb_settings", { key }),
@@ -357,7 +379,9 @@ export const api = {
   saveOllamaSettings: (url: string, model: string) => invoke<OllamaStatus>("save_ollama_settings", { url, model }),
   pullOllamaModel: () => invoke<OllamaStatus>("pull_ollama_model"),
   saveOllamaSearchKey: (key: string) => invoke<void>("save_ollama_search_key", { key }),
-  refreshItem: (k: Key) => invoke<{ updated: string[]; missing: string[] }>("refresh_item", { ...k }),
+  refreshItem: (k: Key) =>
+    invoke<{ updated: string[]; missing: string[]; suggestedTitle?: string | null }>("refresh_item", { ...k }),
+  renameItem: (k: Key, title: string) => invoke<void>("rename_item", { ...k, title }),
   findTrailer: (k: Key) => invoke<{ url: string | null; releaseDate: string | null }>("find_trailer", { ...k }),
   setTrailer: (k: Key, url: string | null, releaseDate: string | null) =>
     invoke<void>("set_trailer", { ...k, url, releaseDate }),
@@ -417,6 +441,40 @@ export function isUpcoming(date: string | null | undefined): boolean {
   const [y, m, d] = date.split("-").map(Number);
   const end = new Date(y, m ? (d ? m - 1 : m) : 12, d ?? 0, 23, 59);
   return end.getTime() > Date.now();
+}
+
+/**
+ * Cuándo se jugó por última vez, en segundos, para ordenar:
+ * - Steam da la fecha exacta; en Epic se apunta al sincronizar si las horas han subido.
+ * - Los del Excel usan el año de su última hoja (o el de completado) como 1 de enero de ese año,
+ *   así quedan detrás de los que tienen fecha exacta ese mismo año.
+ */
+export function lastPlayedKey(g: Game): number {
+  if (g.lastPlayed) return g.lastPlayed;
+  const year = g.excelYear ?? g.completedYear;
+  return year ? new Date(year, 0, 1).getTime() / 1000 : 0;
+}
+
+/** Si un juego ya se puede comprar: el early access cuenta como no salido hasta su 1.0. */
+export type Availability = "a_la_venta" | "early_access" | "proximamente" | "sin_fecha";
+
+export function availability(item: { releaseDate?: string | null; earlyAccess?: boolean | null }): Availability {
+  if (item.earlyAccess) return "early_access";
+  if (!item.releaseDate) return "sin_fecha";
+  return isUpcoming(item.releaseDate) ? "proximamente" : "a_la_venta";
+}
+
+export const AVAILABILITY_FILTERS: [Availability, string][] = [
+  ["a_la_venta", "Ya a la venta"],
+  ["early_access", "Early access"],
+];
+
+export interface HiddenItem {
+  kind: Kind;
+  platform: string;
+  externalId: string;
+  title: string;
+  wish: boolean;
 }
 
 /** Mensaje tras "Actualizar todo" en un título. */
