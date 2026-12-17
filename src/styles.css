@@ -343,7 +343,10 @@ button.danger { border-color: #7a3a3a; color: #f0a0a0; align-self: flex-start; }
 /* Series: +1 que termina la serie, "Al día" y nombre editable */
 .plus-one.confirm { background: #f5a524; color: #111; border-color: #f5a524; width: auto; padding: 0 10px; }
 .up-to-date { font-size: 12px; color: #7dd3fc; }
+/* Temporada nueva anunciada: borde del color de la categoría para que destaque sin tapar el estado. */
+.announced { font-size: 12px; align-self: flex-start; padding: 1px 6px; border-radius: 4px; color: var(--kind); border: 1px solid color-mix(in srgb, var(--kind) 55%, transparent); background: color-mix(in srgb, var(--kind) 12%, transparent); }
 .episodes-hint { margin: -4px 0 8px; }
+.detail-announced { display: inline-block; margin: 0 0 8px; }
 .editable-title { display: flex; align-items: flex-start; gap: 6px; }
 .editable-title .icon-btn { opacity: 0; font-size: 14px; padding: 2px 6px; transition: opacity .15s; }
 .editable-title:hover .icon-btn, .editable-title .icon-btn:focus-visible { opacity: 1; }

@@ -1191,7 +1191,7 @@ async fn sync_watch(state: State<'_, AppState>, kind: String) -> AppResult<Watch
             .db
             .list_games()?
             .into_iter()
-            .filter(|g| g.kind == kind && wants_watch(kind, g.status.as_deref()))
+            .filter(|g| g.kind == kind && wants_episodes(g.status.as_deref()))
             .filter_map(|g| {
                 let id = g
                     .meta
@@ -1205,7 +1205,8 @@ async fn sync_watch(state: State<'_, AppState>, kind: String) -> AppResult<Watch
     } else {
         Vec::new()
     };
-    // Series en curso o pendientes: también sus temporadas y capítulos, para el +1.
+    // Series (salvo abandonadas): también sus temporadas y capítulos, para el +1 y para avisar en la
+    // tarjeta de una temporada nueva anunciada, también en las ya terminadas.
     for (platform, id, tmdb_id) in series_tmdb {
         let _ = update_episodes(&state, &platform, &id, Some(tmdb_id), "", None).await;
         tokio::time::sleep(Duration::from_millis(60)).await;
@@ -1835,6 +1836,11 @@ fn clear_alerts(state: State<'_, AppState>) -> AppResult<()> {
 }
 
 /// Series que sigues: las que estás viendo, en pausa o al día.
+/// Series de las que se guarda la guía de temporadas: todas menos las abandonadas.
+fn wants_episodes(status: Option<&str>) -> bool {
+    status != Some("abandonado")
+}
+
 fn follows_series(status: Option<&str>) -> bool {
     matches!(status, Some("jugando" | "en_pausa" | "live_service"))
 }
@@ -1958,21 +1964,28 @@ async fn run_alert_check(state: &AppState) -> AppResult<Vec<alerts::NewAlert>> {
     if config.releases {
         update_wish_dates(state).await;
     }
-    if config.episodes && state.db.get_setting(KEY_TMDB)?.is_some() {
+    if state.db.get_setting(KEY_TMDB)?.is_some() {
         // Solo con TMDB: con el modelo cada serie sería una búsqueda web y saldría caro.
         let due: Vec<(String, String, i64, String)> = state
             .db
             .list_games()?
             .into_iter()
-            .filter(|g| g.kind == kinds::SERIES && follows_series(g.status.as_deref()))
+            .filter(|g| g.kind == kinds::SERIES && wants_episodes(g.status.as_deref()))
             .filter(|g| {
+                let following = config.episodes && follows_series(g.status.as_deref());
                 g.episodes.as_ref().is_none_or(|e| {
-                    // Una vez al día, o antes si ya debería haber salido el capítulo anunciado.
+                    let age = now - e.updated_at;
+                    // Las que sigues, una vez al día (o antes si ya debería haber salido el capítulo
+                    // anunciado). El resto, una vez por semana: basta para ver temporadas anunciadas.
                     let aired = e
                         .next_air_date
                         .as_deref()
                         .is_some_and(|d| d <= today.as_str());
-                    now - e.updated_at > 20 * 3600 || (aired && now - e.updated_at > 3 * 3600)
+                    if following {
+                        age > 20 * 3600 || (aired && age > 3 * 3600)
+                    } else {
+                        age > 7 * 86_400
+                    }
                 })
             })
             .filter_map(|g| {
