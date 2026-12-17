@@ -1,5 +1,5 @@
 import { FormEvent, useState } from "react";
-import { api, AssistantAction, AssistantResult, errorText, Kind, KINDS } from "../api";
+import { api, AssistantAction, AssistantResult, errorText, Kind } from "../api";
 
 interface Turn {
   message: string;
@@ -10,10 +10,16 @@ interface Turn {
   pending?: boolean;
 }
 
+const PLACEHOLDERS: Record<Kind, string> = {
+  juego: "¿Qué has jugado últimamente? Cuéntamelo y lo apunto…",
+  serie: "¿Qué estás viendo? Cuéntamelo y lo apunto…",
+  pelicula: "¿Qué has visto o quieres ver? Cuéntamelo y lo apunto…",
+};
+
 const EXAMPLES: Record<Kind, string> = {
-  juego: "Ej.: añade Celeste, terminado en 2024 al 100% en Switch, 30 h · pon Hades II en pausa · borra Tetris",
-  serie: "Ej.: añade Severance, voy por la T2 cap. 3 · marca Andor como terminada · fusiona Frieren con Sousou no Frieren",
-  pelicula: "Ej.: añade Dune parte dos, pendiente · marca Akira como vista · borra Highlander",
+  juego: "Por ejemplo: «Me pasé Celeste en Switch al 100%, unas 30 horas» o «He dejado Hades II en pausa».",
+  serie: "Por ejemplo: «Voy por el capítulo 3 de la segunda de Severance» o «Ya terminé Andor».",
+  pelicula: "Por ejemplo: «Quiero ver Dune parte dos» o «Anoche vi Akira».",
 };
 
 /** Chat con el modelo local para añadir, cambiar, borrar o fusionar títulos con un mensaje. */
@@ -21,7 +27,6 @@ export default function LibraryAssistant({ kind, onChanged }: { kind: Kind; onCh
   const [input, setInput] = useState("");
   const [busy, setBusy] = useState(false);
   const [turns, setTurns] = useState<Turn[]>([]);
-  const label = KINDS.find((k) => k.id === kind)!.label.toLowerCase();
 
   const update = (i: number, t: Partial<Turn>) => setTurns((all) => all.map((x, j) => (j === i ? { ...x, ...t } : x)));
 
@@ -73,7 +78,7 @@ export default function LibraryAssistant({ kind, onChanged }: { kind: Kind; onCh
         <input
           value={input}
           onChange={(e) => setInput(e.target.value)}
-          placeholder={`Dile al modelo local qué hacer con tus ${label}…`}
+          placeholder={PLACEHOLDERS[kind]}
           disabled={busy}
         />
         <button className="primary" type="submit" disabled={busy || !input.trim()}>
