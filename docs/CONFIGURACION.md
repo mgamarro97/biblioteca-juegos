@@ -296,6 +296,10 @@ España casi todo el año).
 - Google no da por su API cuánto cupo queda, así que la app cuenta lo que pide ella misma. Cuando Google rechaza una
   petición por cuota, dice el límite (por ejemplo, 20 peticiones al día) y la app lo apunta: desde entonces verás
   «312 de 1000» con una barra.
+- A veces Google rechaza una petición **sin decir qué límite** aunque te quede cupo: pasa cuando sus servidores
+  gratuitos están saturados o con las **búsquedas en Google** (dónde ver, tráileres, capítulos), que tienen su propio
+  cupo aparte. La app espera y la repite; para capítulos, tráileres y recomendaciones, si la búsqueda sigue fallando,
+  pregunta sin buscar. Estas rechazadas salen en Ajustes y no gastan cupo.
 - Si usas la misma clave en otro programa, la cifra exacta está en **Ver mi cuota en Google AI Studio**
   (<https://aistudio.google.com/rate-limit>).
 

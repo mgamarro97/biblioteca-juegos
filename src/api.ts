@@ -402,6 +402,8 @@ export interface GeminiModelUsage {
   searches: number;
   tokens: number;
   lastMinute: number;
+  /** Rechazadas hoy por Google (límite o saturación); no gastan cupo. */
+  rejected: number;
   /** Límites que Google ha indicado al rechazar peticiones de este modelo. */
   dayLimit: number | null;
   minuteLimit: number | null;

@@ -74,6 +74,11 @@ export default function GeminiQuota({ models }: { models: GeminiModel[] }) {
             </li>
             <li>Búsquedas en Google: {num(current.searches)}</li>
             <li>Texto procesado: {num(current.tokens)} tokens</li>
+            {current.rejected > 0 && (
+              <li>
+                Rechazadas por Google: {num(current.rejected)} (no gastan cupo; la app las repite)
+              </li>
+            )}
           </ul>
         </div>
       )}
@@ -85,9 +90,20 @@ export default function GeminiQuota({ models }: { models: GeminiModel[] }) {
       )}
       {recentHit && (
         <p className="quota-hit">
-          A las {time(recentHit.at)} Google avisó de que se había llegado al límite{" "}
-          {recentHit.per === "day" ? "diario" : "por minuto"} de {WHAT[recentHit.what] ?? "peticiones"}
-          {recentHit.value != null && ` (${num(recentHit.value)})`} con {name(recentHit.model)}.
+          {recentHit.quotaId === "SinDetalle" ? (
+            <>
+              A las {time(recentHit.at)} Google rechazó{" "}
+              {recentHit.what === "search" ? "una búsqueda en Google" : "una petición"} con {name(recentHit.model)} sin
+              decir qué límite. Suele ser saturación de sus servidores gratuitos
+              {recentHit.what === "search" ? " o el cupo aparte de búsquedas" : ""}, no tu cupo diario.
+            </>
+          ) : (
+            <>
+              A las {time(recentHit.at)} Google avisó de que se había llegado al límite{" "}
+              {recentHit.per === "day" ? "diario" : "por minuto"} de {WHAT[recentHit.what] ?? "peticiones"}
+              {recentHit.value != null && ` (${num(recentHit.value)})`} con {name(recentHit.model)}.
+            </>
+          )}
         </p>
       )}
       <p className="hint">

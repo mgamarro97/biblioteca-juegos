@@ -12,7 +12,7 @@ use serde::{Deserialize, Serialize};
 use serde_json::{Value, json};
 
 use crate::error::{AppError, AppResult};
-use crate::gemini_quota::{self, Call};
+use crate::gemini_quota::{self, Call, QuotaHit};
 use crate::kinds;
 use crate::ollama::{self, ChatMessage, Providers, Trailer};
 use crate::tmdb::WatchInfo;
@@ -175,7 +175,7 @@ fn error_text(code: u16, status: &str, message: &str) -> String {
         return format!("Google rechazó la clave de Gemini. Crea otra en {KEY_URL}.");
     }
     if code == 429 || status == "RESOURCE_EXHAUSTED" {
-        return gemini_quota::hit_text(None);
+        return gemini_quota::hit_text(None, false);
     }
     if code == 404 || status == "NOT_FOUND" {
         return "Ese modelo de Gemini no existe o tu clave no tiene acceso. Elige otro en Ajustes."
@@ -188,7 +188,7 @@ fn error_text(code: u16, status: &str, message: &str) -> String {
 }
 
 /// Lo que se le pide a Gemini en una llamada.
-#[derive(Default)]
+#[derive(Default, Clone)]
 pub struct Request<'a> {
     pub system: Option<&'a str>,
     /// (rol, texto), con rol "user" o "assistant".
@@ -197,6 +197,9 @@ pub struct Request<'a> {
     pub schema: Option<Value>,
     /// Permite al modelo buscar en Google.
     pub search: bool,
+    /// Si Google rechaza la búsqueda (cupo de búsquedas o no disponible en el plan gratuito),
+    /// se pregunta otra vez sin ella y el modelo contesta con lo que sabe.
+    pub search_optional: bool,
     pub temperature: Option<f64>,
 }
 
@@ -351,13 +354,96 @@ pub async fn generate(
     generate_full(http, key, model, req).await.map(|a| a.text)
 }
 
-/// Como `generate`, pero también con las fuentes de la búsqueda de Google.
+/// Peticiones a Gemini a la vez: el plan gratuito permite pocas por minuto y, si se lanzan
+/// muchas juntas (actualizar una ficha pide dónde ver, capítulos y tráiler), Google las rechaza.
+static IN_FLIGHT: tokio::sync::Semaphore = tokio::sync::Semaphore::const_new(2);
+
+/// Por qué no ha salido una petición.
+enum Fail {
+    /// Error 429: el límite que indica Google, si lo dice.
+    Limited(Option<QuotaHit>),
+    Other(AppError),
+}
+
+impl From<AppError> for Fail {
+    fn from(e: AppError) -> Self {
+        Fail::Other(e)
+    }
+}
+
+impl From<reqwest::Error> for Fail {
+    fn from(e: reqwest::Error) -> Self {
+        Fail::Other(e.into())
+    }
+}
+
+/// Qué hacer tras un 429.
+#[derive(Debug, PartialEq)]
+enum Next {
+    /// Esperar estos segundos y repetir.
+    Wait(u64),
+    /// Repetir sin la búsqueda de Google.
+    WithoutSearch,
+    GiveUp,
+}
+
+fn after_limit(hit: Option<&QuotaHit>, searching: bool, search_optional: bool, tries: u32) -> Next {
+    const MAX_TRIES: u32 = 3;
+    let daily = hit.is_some_and(|h| h.per == "day");
+    // Sin detalles, Google no dice qué límite es: suele ser saturación del plan gratuito o la
+    // búsqueda de Google, que tiene su propio cupo (o no está disponible para esa clave).
+    let search_blocked = searching && hit.is_none_or(|h| h.what == "search");
+    if search_blocked && search_optional && (daily || tries >= 1) {
+        return Next::WithoutSearch;
+    }
+    if daily || tries >= MAX_TRIES {
+        return Next::GiveUp;
+    }
+    let wait = hit
+        .and_then(|h| h.retry_secs)
+        .map(|s| s.clamp(1, 30) as u64)
+        .unwrap_or(4 * (u64::from(tries) + 1));
+    Next::Wait(wait)
+}
+
+/// Como `generate`, pero también con las fuentes de la búsqueda de Google. Si Google rechaza
+/// la petición por límite de peticiones por minuto o por saturación, espera y la repite.
 async fn generate_full(
     http: &reqwest::Client,
     key: &str,
     model: &str,
     req: &Request<'_>,
 ) -> AppResult<Answer> {
+    let _turn = IN_FLIGHT.acquire().await.ok();
+    let mut req = req.clone();
+    let mut tries = 0;
+    loop {
+        let hit = match send_once(http, key, model, &req).await {
+            Ok(a) => return Ok(a),
+            Err(Fail::Other(e)) => return Err(e),
+            Err(Fail::Limited(hit)) => hit,
+        };
+        match after_limit(hit.as_ref(), req.search, req.search_optional, tries) {
+            Next::Wait(secs) => tokio::time::sleep(Duration::from_secs(secs)).await,
+            Next::WithoutSearch => req.search = false,
+            Next::GiveUp => {
+                return Err(AppError::Invalid(gemini_quota::hit_text(
+                    hit.as_ref(),
+                    req.search,
+                )));
+            }
+        }
+        tries += 1;
+    }
+}
+
+/// Una llamada a `generateContent`.
+async fn send_once(
+    http: &reqwest::Client,
+    key: &str,
+    model: &str,
+    req: &Request<'_>,
+) -> Result<Answer, Fail> {
     let url = format!("{}/v1beta/models/{model}:generateContent", api());
     // Google ha cambiado cómo se pide el JSON: primero el formato de siempre y, si lo rechaza, el nuevo.
     let attempts: &[bool] = if req.schema.is_some() {
@@ -394,24 +480,26 @@ async fn generate_full(
                 .map(|e| e.error)
                 .ok();
             let message = info.as_ref().map(|i| i.message.clone()).unwrap_or(text);
-            return Err(AppError::Invalid(error_text(
+            return Err(Fail::Other(AppError::Invalid(error_text(
                 400,
                 &info.map(|i| i.status).unwrap_or_default(),
                 &message,
-            )));
+            ))));
         }
         if resp.status() == reqwest::StatusCode::TOO_MANY_REQUESTS {
-            // Google dice qué límite se ha alcanzado: se apunta para mostrarlo en Ajustes.
+            // Se apunta para mostrarlo en Ajustes; sin detalles, como «rechazada sin motivo».
             let text = resp.text().await.unwrap_or_default();
             let hit = gemini_quota::parse_hit(&text);
-            let message = gemini_quota::hit_text(hit.as_ref());
             gemini_quota::record(Call {
                 model: model.to_owned(),
                 search: req.search,
-                hit,
+                hit: Some(
+                    hit.clone()
+                        .unwrap_or_else(|| gemini_quota::unexplained(req.search)),
+                ),
                 ..Default::default()
             });
-            return Err(AppError::Invalid(message));
+            return Err(Fail::Limited(hit));
         }
         let r: GenerateResponse = check(resp).await?.json().await?;
         let usage = r.usage_metadata.as_ref();
@@ -422,12 +510,12 @@ async fn generate_full(
             total_tokens: usage.map_or(0, |u| u.total_token_count),
             hit: None,
         });
-        return answer(r);
+        return Ok(answer(r)?);
     }
-    Err(AppError::Invalid(format!(
+    Err(Fail::Other(AppError::Invalid(format!(
         "Gemini rechazó la petición: {}",
         last_err.unwrap_or_default()
-    )))
+    ))))
 }
 
 /// Chat con historial y un mensaje de sistema.
@@ -677,6 +765,8 @@ pub async fn find_trailer(
     let req = Request {
         messages: vec![("user", &prompt)],
         search: true,
+        // El enlace se comprueba en YouTube: sin búsqueda no se cuela uno inventado.
+        search_optional: true,
         temperature: Some(0.0),
         ..Default::default()
     };
@@ -857,6 +947,39 @@ mod tests {
         assert_eq!(
             pick_trailer(&http, &oembed, Some("Inventado01".into()), &none).await,
             None
+        );
+    }
+
+    #[test]
+    fn what_to_do_after_429() {
+        let minute = QuotaHit {
+            per: "minute".into(),
+            what: "requests".into(),
+            retry_secs: Some(12),
+            ..Default::default()
+        };
+        let day = QuotaHit {
+            per: "day".into(),
+            what: "requests".into(),
+            ..Default::default()
+        };
+        let search_day = QuotaHit {
+            per: "day".into(),
+            what: "search".into(),
+            ..Default::default()
+        };
+        // Límite por minuto: se espera lo que pide Google y se repite.
+        assert_eq!(after_limit(Some(&minute), false, false, 0), Next::Wait(12));
+        assert_eq!(after_limit(Some(&minute), false, false, 3), Next::GiveUp);
+        // Cupo diario agotado: no sirve de nada repetir.
+        assert_eq!(after_limit(Some(&day), true, true, 0), Next::GiveUp);
+        // Sin detalles y con búsqueda: un reintento y, si sigue, sin búsqueda cuando se puede.
+        assert_eq!(after_limit(None, true, true, 0), Next::Wait(4));
+        assert_eq!(after_limit(None, true, true, 1), Next::WithoutSearch);
+        assert_eq!(after_limit(None, true, false, 1), Next::Wait(8));
+        assert_eq!(
+            after_limit(Some(&search_day), true, true, 0),
+            Next::WithoutSearch
         );
     }
 

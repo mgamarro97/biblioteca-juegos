@@ -83,6 +83,7 @@ impl Engine {
                 let req = gemini::Request {
                     messages: vec![("user", &ask)],
                     search: true,
+                    search_optional: true,
                     temperature: Some(0.4),
                     ..Default::default()
                 };
@@ -188,6 +189,8 @@ impl Engine {
                 let req = gemini::Request {
                     messages: vec![("user", &ask)],
                     search: true,
+                    // Sin búsqueda, el modelo sabe los capítulos de casi todas las series ya emitidas.
+                    search_optional: true,
                     temperature: Some(0.0),
                     ..Default::default()
                 };
