@@ -1,5 +1,5 @@
 import { FormEvent, useMemo, useState } from "react";
-import { api, availability, isPcWish, modifiedText, money, priceText, AVAILABILITY_FILTERS, DEFAULT_CONSOLES, errorText, Game, isExcel, isOwn, Kind, platformsOf, openExternal, PLATFORM_LABELS, Wish, watchSummary } from "../api";
+import { api, availability, isPcWish, modifiedText, money, priceText, regularAbove, AVAILABILITY_FILTERS, DEFAULT_CONSOLES, errorText, Game, isExcel, isOwn, Kind, platformsOf, openExternal, PLATFORM_LABELS, Wish, watchSummary } from "../api";
 import Cover from "./Cover";
 import { ReleaseLabel, TrailerPlayer } from "./Trailer";
 import { InTopbar, PlusButton } from "./Topbar";
@@ -57,6 +57,9 @@ function DealPrices({ w }: { w: Wish }) {
   const keyshop = priceLevel(d.keyshop, d.histKeyshop);
   // La mejor etiqueta de las dos: primero mínimo histórico, luego cerca del mínimo.
   const best = [retail, keyshop].find((l) => l.cls === "lvl-low") ?? [retail, keyshop].find((l) => l.cls === "lvl-near");
+  // Precio normal de la tienda, para comparar con la oferta más barata.
+  const cheapest = [d.retail, d.keyshop].filter((p): p is string => !!p).sort((a, b) => parseFloat(a) - parseFloat(b))[0];
+  const regular = regularAbove(w, cheapest);
   return (
     <button type="button" className="deal" title={tip} onClick={open}>
       {d.retail && (
@@ -67,6 +70,11 @@ function DealPrices({ w }: { w: Wish }) {
       {d.keyshop && (
         <span className={keyshop.cls}>
           <small>Keyshop</small> {money(d.keyshop, cur)}
+        </span>
+      )}
+      {regular && (
+        <span className="old-price" title="Precio normal en la tienda">
+          {regular}
         </span>
       )}
       {best?.tag && <span className={`deal-tag ${best.cls}`}>{best.tag}</span>}

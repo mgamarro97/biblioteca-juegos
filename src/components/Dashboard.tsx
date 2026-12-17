@@ -1,5 +1,6 @@
 import { useCallback, useEffect, useLayoutEffect, useRef, useState } from "react";
 import {
+  announcedSeason,
   api,
   effectiveMinutes,
   errorText,
@@ -13,6 +14,7 @@ import {
   nextStep,
   openExternal,
   progressLabel,
+  regularAbove,
   shortDate,
   sourceLabel,
   Status,
@@ -102,6 +104,17 @@ function releaseSpan(date: string): { from: Date; to: Date } | null {
   if (m && d) return { from: new Date(y, m - 1, d), to: new Date(y, m - 1, d, 23, 59) };
   if (m) return { from: new Date(y, m - 1, 1), to: new Date(y, m, 0, 23, 59) };
   return { from: new Date(y, 0, 1), to: new Date(y, 11, 31, 23, 59) };
+}
+
+/** Cuánto concreta una fecha: 3 con día, 2 solo mes, 1 solo año. */
+const precision = (date: string) => date.split("-").length;
+
+/**
+ * Orden de «Próximos lanzamientos»: primero los que tienen día, luego los de solo mes y al final los de
+ * solo año; dentro de cada grupo, de la fecha más cercana a la más lejana.
+ */
+export function byRelease(a: { date: string }, b: { date: string }): number {
+  return precision(b.date) - precision(a.date) || a.date.localeCompare(b.date);
 }
 
 /** Sale dentro de los próximos `days` días (con fecha parcial, si el periodo se cruza con ese rango). */
@@ -214,15 +227,34 @@ export default function Dashboard({ games, wishes, onOpen, onChanged, onError }:
       /* sin almacenamiento */
     }
   };
-  type Upcoming = { key: string; title: string; kind: Kind; date: string; cover: string | null; wish: boolean; id: string };
+  type Upcoming = {
+    key: string;
+    title: string;
+    kind: Kind;
+    date: string;
+    cover: string | null;
+    wish: boolean;
+    id: string;
+    /** Temporada nueva de una serie que ya sigues. */
+    season?: number;
+  };
   const upcomingAll: Upcoming[] = [
     ...wishes.map((w) => ({ key: `estreno:${wishKey(w)}`, title: w.title, kind: w.kind, date: w.releaseDate ?? "", cover: w.coverUrl, wish: true, id: keyOf(w) })),
     ...games
       .filter((g) => g.status !== "completado" && g.status !== "completado_100" && g.status !== "abandonado")
       .map((g) => ({ key: `estreno:${keyOf(g)}`, title: g.title, kind: g.kind, date: g.releaseDate ?? "", cover: g.coverUrl, wish: false, id: keyOf(g) })),
+    // Temporadas nuevas anunciadas (con fecha) de las series que sigues.
+    ...games
+      .filter((g) => g.kind === "serie")
+      .flatMap((g) => {
+        const up = announcedSeason(g);
+        return up?.airDate
+          ? [{ key: `estreno:${keyOf(g)}:T${up.number}`, title: g.title, kind: g.kind, date: up.airDate, cover: g.coverUrl, wish: false, id: keyOf(g), season: up.number }]
+          : [];
+      }),
   ]
     .filter((x) => releasesWithin(x.date, releaseDays))
-    .sort((a, b) => (releaseSpan(a.date)?.from.getTime() ?? 0) - (releaseSpan(b.date)?.from.getTime() ?? 0));
+    .sort(byRelease);
   const upcoming = upcomingAll.filter((x) => !hidden.has(x.key));
 
   /** «2 quitados · Volver a mostrar»: devuelve al panel los de esa columna. */
@@ -330,7 +362,9 @@ export default function Dashboard({ games, wishes, onOpen, onChanged, onError }:
                   <div className="dash-body">
                     <span className="title" title={w.title}>{w.title}</span>
                     <span className={`dash-price ${deal.level}`}>
-                      <b>{money(deal.price, w.deal?.currency)}</b> <small>en {deal.where}</small>
+                      <b>{money(deal.price, w.deal?.currency)}</b>{" "}
+                      {regularAbove(w, deal.price) && <span className="old-price" title="Precio normal en la tienda">{regularAbove(w, deal.price)}</span>}{" "}
+                      <small>en {deal.where}</small>
                     </span>
                     <span className="dash-link">Ver en gg.deals ↗</span>
                   </div>
@@ -381,6 +415,7 @@ export default function Dashboard({ games, wishes, onOpen, onChanged, onError }:
                   <div className="dash-body">
                     <span className="title" title={x.title}>{x.title}</span>
                     <span className="meta">
+                      {x.season ? `✦ Temporada ${x.season} · ` : ""}
                       {KIND_ICON[x.kind]} {formatRelease(x.date)}
                       {x.wish ? " · deseado" : ""}
                     </span>
