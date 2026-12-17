@@ -10,6 +10,7 @@ No lanza ni instala juegos. Todo se guarda en local, en una base SQLite dentro d
 | Fuente | Biblioteca | Horas | Deseados |
 |---|---|---|---|
 | Steam | ✅ | ✅ | ✅ (con precio y descuento) |
+| Epic Games | ✅ | ✅ | — |
 | Excel de seguimiento | ✅ | ✅ | — |
 | Deseados propios | — | — | ✅ (cualquier consola) |
 | Series y películas | ✅ (Excel o a mano) | — | ✅ (a mano) |
@@ -44,6 +45,15 @@ npm run tauri build    # crear el instalador
 3. Pulsa **Sincronizar biblioteca y deseados**.
 
 La clave se guarda solo en la base local. Las horas de Steam son el total de la cuenta.
+
+## Epic Games
+
+1. En **Ajustes → Epic Games**, pulsa **Abre la página de Epic** e inicia sesión.
+2. Copia el texto que muestra la página (lleva `authorizationCode`), pégalo en la app y pulsa **Conectar**.
+3. Pulsa **Sincronizar biblioteca**.
+
+Epic no tiene API pública: se usan los mismos servicios que el launcher (como Legendary o Heroic). Se traen
+juegos, horas y portadas, sin DLC ni recursos de Unreal. Los deseados de Epic no están disponibles.
 
 ## Fichas y portadas (IGDB)
 
@@ -86,6 +96,7 @@ src/                 interfaz (React + TypeScript)
 src-tauri/src/
   db.rs              SQLite: juegos sincronizados aparte de tus datos (estado, año, notas, etiquetas)
   steam.rs           conector de Steam (Steam Web API)
+  epic.rs            conector de Epic Games (servicios del launcher)
   xlsx.rs            lector de .xlsx que también lee el color de las celdas
   import_excel.rs    traducción del Excel a estados, años y horas
   covers.rs          búsqueda de portadas para juegos del Excel

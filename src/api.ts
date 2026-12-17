@@ -166,6 +166,8 @@ export interface Settings {
   steamApiKeySet: boolean;
   steamId: string | null;
   steamLastSync: number | null;
+  epicAccount: string | null;
+  epicLastSync: number | null;
   igdbConfigured: boolean;
   tmdbConfigured: boolean;
   watchSearchConfigured: boolean;
@@ -316,6 +318,10 @@ export const api = {
   saveSteamSettings: (apiKey: string | null, steamUser: string) =>
     invoke<string>("save_steam_settings", { apiKey, steamUser }),
   syncSteam: () => invoke<SyncResult>("sync_steam"),
+  epicLoginUrl: () => invoke<string>("epic_login_url"),
+  connectEpic: (code: string) => invoke<string>("connect_epic", { code }),
+  disconnectEpic: () => invoke<void>("disconnect_epic"),
+  syncEpic: () => invoke<SyncResult>("sync_epic"),
   listGames: () => invoke<Game[]>("list_games"),
   listWishlist: () => invoke<Wish[]>("list_wishlist"),
   listTags: () => invoke<Tag[]>("list_tags"),

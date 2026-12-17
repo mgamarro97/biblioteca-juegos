@@ -12,6 +12,7 @@ export default function SettingsView({ onChanged, onError }: Props) {
   const [settings, setSettings] = useState<Settings | null>(null);
   const [apiKey, setApiKey] = useState("");
   const [steamUser, setSteamUser] = useState("");
+  const [epicCode, setEpicCode] = useState("");
   const [busy, setBusy] = useState<string | null>(null);
   const [message, setMessage] = useState<string | null>(null);
   const [excelPath, setExcelPath] = useState<string | null>(null);
@@ -116,6 +117,35 @@ export default function SettingsView({ onChanged, onError }: Props) {
       if (r.linked) msg += ` ${r.linked} juegos del Excel enlazados con Steam.`;
       if (r.wishlistError) msg += ` No se pudo leer la lista de deseados: ${r.wishlistError}`;
       return msg;
+    });
+
+  const openEpicLogin = async () => {
+    try {
+      openExternal(await api.epicLoginUrl());
+    } catch (e) {
+      onError(errorText(e));
+    }
+  };
+
+  const connectEpic = () =>
+    task("epic-connect", async () => {
+      const name = await api.connectEpic(epicCode);
+      setEpicCode("");
+      return `Epic conectado como ${name}. Ya puedes sincronizar tu biblioteca.`;
+    });
+
+  const syncEpic = () =>
+    task("epic-sync", async () => {
+      const r = await api.syncEpic();
+      let msg = `Epic sincronizado: ${r.games} juegos.`;
+      if (r.linked) msg += ` ${r.linked} juegos del Excel enlazados con Epic.`;
+      return msg;
+    });
+
+  const disconnectEpic = () =>
+    task("epic-disconnect", async () => {
+      await api.disconnectEpic();
+      return "Epic desconectado. Los juegos que ya tenías se quedan en la biblioteca.";
     });
 
   const pickExcel = async () => {
@@ -233,6 +263,65 @@ export default function SettingsView({ onChanged, onError }: Props) {
         </div>
         {settings?.steamLastSync && (
           <p className="hint">Última sincronización: {new Date(settings.steamLastSync * 1000).toLocaleString("es-ES")}</p>
+        )}
+      </section>
+
+      <section className="panel">
+        <h2>Epic Games</h2>
+        {settings?.epicAccount ? (
+          <>
+            <p className="hint">
+              Conectado como <strong>{settings.epicAccount}</strong>. Se traen tus juegos, sus horas y sus portadas; los
+              deseados de Epic no están disponibles.
+            </p>
+            <div className="actions">
+              <button className="primary" onClick={syncEpic} disabled={!!busy}>
+                {busy === "epic-sync" ? "Sincronizando…" : "Sincronizar biblioteca"}
+              </button>
+              <button onClick={disconnectEpic} disabled={!!busy}>
+                Desconectar
+              </button>
+            </div>
+          </>
+        ) : (
+          <>
+            <p className="hint">
+              Epic no tiene clave API, así que se conecta con un código de un solo uso:
+            </p>
+            <ol className="hint steps">
+              <li>
+                <a href="#" onClick={(e) => (e.preventDefault(), openEpicLogin())}>
+                  Abre la página de Epic
+                </a>{" "}
+                e inicia sesión con tu cuenta.
+              </li>
+              <li>
+                Verás un texto con <code>authorizationCode</code>. Cópialo entero (o solo el código) y pégalo aquí.
+              </li>
+            </ol>
+            <label>
+              Código de Epic
+              <input
+                type="password"
+                value={epicCode}
+                onChange={(e) => setEpicCode(e.target.value)}
+                autoComplete="off"
+                placeholder='{"authorizationCode":"…"}'
+              />
+            </label>
+            <div className="actions">
+              <button className="primary" onClick={connectEpic} disabled={!!busy || !epicCode.trim()}>
+                {busy === "epic-connect" ? "Conectando…" : "Conectar"}
+              </button>
+            </div>
+            <p className="hint">
+              El código caduca en unos minutos y no da acceso a tu contraseña. La sesión se guarda solo en este
+              ordenador.
+            </p>
+          </>
+        )}
+        {settings?.epicLastSync && (
+          <p className="hint">Última sincronización: {new Date(settings.epicLastSync * 1000).toLocaleString("es-ES")}</p>
         )}
       </section>
 

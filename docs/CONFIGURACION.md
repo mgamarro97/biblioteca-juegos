@@ -7,6 +7,7 @@ de tu ordenador: se guardan en la base de datos local de la app.
 |---|---|---|
 | [1. Instalar la app](#1-instalar-la-app) | Todo | Sí |
 | [2. Conectar Steam](#2-conectar-steam) | Biblioteca, horas y deseados de Steam | No |
+| [2b. Conectar Epic Games](#2b-conectar-epic-games) | Biblioteca y horas de Epic | No |
 | [3. Conectar IGDB](#3-conectar-igdb) | Portadas y fichas de juegos de consola | Muy recomendable |
 | [3b. Conectar TMDB](#3b-conectar-tmdb) | Pósters y fichas de series y películas | Muy recomendable |
 | [4. Importar tu Excel](#4-importar-tu-excel) | Historial de juegos, series y películas | No |
@@ -59,6 +60,23 @@ npm run tauri build    # crea el instalador en src-tauri/target/release/bundle
 Si Steam no devuelve juegos o deseados, revisa la privacidad de tu perfil en
 <https://steamcommunity.com/my/edit/settings>: "Detalles de juegos" debe estar en Público. Con la clave de tu propia
 cuenta normalmente no hace falta, pero la lista de deseados sí lo necesita a veces.
+
+## 2b. Conectar Epic Games
+
+Epic no da claves API, así que la app se conecta con un código de un solo uso, igual que Heroic o Legendary.
+
+1. En la app, ve a **Ajustes (⚙) → Epic Games** y pulsa **Abre la página de Epic**.
+2. Inicia sesión con tu cuenta de Epic. Al terminar verás una página con un texto parecido a
+   `{"redirectUrl":"…","authorizationCode":"a1b2c3…","sid":null}`.
+3. Copia ese texto entero (o solo el código), pégalo en **Código de Epic** y pulsa **Conectar**.
+4. Pulsa **Sincronizar biblioteca**.
+
+- El código caduca en unos minutos: si da error, vuelve a abrir la página y copia uno nuevo.
+- La app guarda solo una sesión renovable en este ordenador, nunca tu contraseña. **Desconectar** la borra.
+- Se traen tus juegos con sus horas y portadas. Los DLC, bandas sonoras y recursos de Unreal se ignoran.
+- Las horas son las que registra el launcher de Epic; algunos juegos antiguos no las tienen.
+- Los deseados de Epic no se pueden leer por esta vía: añádelos a mano en **Deseados**.
+- Si pasa mucho tiempo sin sincronizar, la sesión caduca y la app te pide conectar de nuevo.
 
 ## 3. Conectar IGDB
 

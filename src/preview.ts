@@ -138,6 +138,8 @@ export async function previewInvoke<T>(cmd: string, args: Args = {}): Promise<T>
         steamApiKeySet: false,
         steamId: null,
         steamLastSync: null,
+        epicAccount: null,
+        epicLastSync: null,
         igdbConfigured: false,
         tmdbConfigured: false,
         watchSearchConfigured: false,
@@ -185,6 +187,14 @@ export async function previewInvoke<T>(cmd: string, args: Args = {}): Promise<T>
       return r(undefined);
     case "save_steam_settings":
       return onlyInApp("Conectar Steam");
+    case "epic_login_url":
+      return r("https://www.epicgames.com/id/login");
+    case "connect_epic":
+      return onlyInApp("Conectar Epic");
+    case "disconnect_epic":
+      return onlyInApp("Desconectar Epic");
+    case "sync_epic":
+      return onlyInApp("Sincronizar Epic") as Promise<T & SyncResult>;
     case "sync_steam":
       return onlyInApp("Sincronizar Steam") as Promise<T & SyncResult>;
     case "preview_excel_import":

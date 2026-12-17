@@ -1,6 +1,7 @@
 mod covers;
 mod db;
 mod assistant;
+mod epic;
 mod error;
 mod igdb;
 mod import_excel;
@@ -32,6 +33,11 @@ struct AppState {
 const KEY_STEAM_API: &str = "steam.api_key";
 const KEY_STEAM_ID: &str = "steam.id";
 const KEY_STEAM_SYNC: &str = "steam.last_sync";
+const KEY_EPIC_REFRESH: &str = "epic.refresh_token";
+const KEY_EPIC_ACCOUNT: &str = "epic.account_id";
+const KEY_EPIC_NAME: &str = "epic.display_name";
+const KEY_EPIC_SYNC: &str = "epic.last_sync";
+const KEY_EPIC_SKIP: &str = "epic.skip";
 const KEY_IGDB_ID: &str = "igdb.client_id";
 const KEY_IGDB_SECRET: &str = "igdb.client_secret";
 const KEY_TMDB: &str = "tmdb.key";
@@ -46,6 +52,9 @@ struct Settings {
     steam_api_key_set: bool,
     steam_id: Option<String>,
     steam_last_sync: Option<i64>,
+    /// Cuenta de Epic conectada (nombre visible, o el id si no hay nombre).
+    epic_account: Option<String>,
+    epic_last_sync: Option<i64>,
     igdb_configured: bool,
     tmdb_configured: bool,
     /// Clave de búsqueda web de Ollama: el modelo local puede buscar dónde ver.
@@ -61,6 +70,11 @@ fn get_settings(app: tauri::AppHandle, state: State<'_, AppState>) -> AppResult<
         steam_api_key_set: state.db.get_setting(KEY_STEAM_API)?.is_some(),
         steam_id: state.db.get_setting(KEY_STEAM_ID)?,
         steam_last_sync: state.db.get_setting(KEY_STEAM_SYNC)?.and_then(|v| v.parse().ok()),
+        epic_account: match state.db.get_setting(KEY_EPIC_REFRESH)? {
+            Some(_) => state.db.get_setting(KEY_EPIC_NAME)?.or(state.db.get_setting(KEY_EPIC_ACCOUNT)?),
+            None => None,
+        },
+        epic_last_sync: state.db.get_setting(KEY_EPIC_SYNC)?.and_then(|v| v.parse().ok()),
         igdb_configured: igdb_credentials(&state.db)?.is_some(),
         tmdb_configured: state.db.get_setting(KEY_TMDB)?.is_some(),
         watch_search_configured: state.db.get_setting(KEY_OLLAMA_SEARCH)?.is_some(),
@@ -117,6 +131,81 @@ async fn sync_steam(state: State<'_, AppState>) -> AppResult<SyncResult> {
     state.db.set_setting(KEY_STEAM_SYNC, &db::now().to_string())?;
     let linked = import_excel::reconcile(&state.db)?;
     Ok(SyncResult { games, wishlist, wishlist_error, linked })
+}
+
+/// Página de Epic donde se inicia sesión y se copia el código.
+#[tauri::command]
+fn epic_login_url() -> String {
+    epic::login_url()
+}
+
+fn save_epic_session(db: &Db, s: &epic::Session) -> AppResult<()> {
+    db.set_setting(KEY_EPIC_REFRESH, &s.refresh_token)?;
+    db.set_setting(KEY_EPIC_ACCOUNT, &s.account_id)?;
+    match s.display_name.as_deref().filter(|n| !n.trim().is_empty()) {
+        Some(name) => db.set_setting(KEY_EPIC_NAME, name),
+        None => db.delete_setting(KEY_EPIC_NAME),
+    }
+}
+
+/// Conecta la cuenta de Epic con el código que muestra su página. Devuelve el nombre de la cuenta.
+#[tauri::command]
+async fn connect_epic(state: State<'_, AppState>, code: String) -> AppResult<String> {
+    let code = epic::parse_code(&code)?;
+    let session = epic::login(&state.http, &epic::Endpoints::live(), epic::Grant::Code(&code)).await?;
+    save_epic_session(&state.db, &session)?;
+    Ok(session.display_name.clone().unwrap_or(session.account_id))
+}
+
+/// Olvida la sesión de Epic. Los juegos ya sincronizados se quedan.
+#[tauri::command]
+fn disconnect_epic(state: State<'_, AppState>) -> AppResult<()> {
+    for key in [KEY_EPIC_REFRESH, KEY_EPIC_ACCOUNT, KEY_EPIC_NAME] {
+        state.db.delete_setting(key)?;
+    }
+    Ok(())
+}
+
+#[tauri::command]
+async fn sync_epic(state: State<'_, AppState>) -> AppResult<SyncResult> {
+    let refresh = state
+        .db
+        .get_setting(KEY_EPIC_REFRESH)?
+        .ok_or_else(|| AppError::Invalid("Conecta tu cuenta de Epic en Ajustes".into()))?;
+    let ep = epic::Endpoints::live();
+    let session = match epic::login(&state.http, &ep, epic::Grant::Refresh(&refresh)).await {
+        Ok(s) => s,
+        Err(e @ AppError::Invalid(_)) => {
+            // El token ya no vale: se olvida para que Ajustes pida conectar de nuevo.
+            state.db.delete_setting(KEY_EPIC_REFRESH)?;
+            return Err(e);
+        }
+        Err(e) => return Err(e),
+    };
+    // Epic entrega un token de renovación nuevo en cada inicio de sesión.
+    save_epic_session(&state.db, &session)?;
+
+    let known: std::collections::HashMap<String, (String, Option<String>)> = state
+        .db
+        .list_games()?
+        .into_iter()
+        .filter(|g| g.platform == epic::PLATFORM)
+        // Sin portada: así `replace_games` conserva la que ya tenga guardada.
+        .map(|g| (g.external_id, (g.title, None)))
+        .collect();
+    let mut skip: std::collections::HashSet<String> = state
+        .db
+        .get_setting(KEY_EPIC_SKIP)?
+        .and_then(|v| serde_json::from_str(&v).ok())
+        .unwrap_or_default();
+
+    let lib = epic::fetch_games(&state.http, &ep, &session, &known, &skip).await?;
+    let games = state.db.replace_games(epic::PLATFORM, &lib.games)?;
+    skip.extend(lib.skipped);
+    state.db.set_setting(KEY_EPIC_SKIP, &serde_json::to_string(&skip)?)?;
+    state.db.set_setting(KEY_EPIC_SYNC, &db::now().to_string())?;
+    let linked = import_excel::reconcile(&state.db)?;
+    Ok(SyncResult { games, wishlist: 0, wishlist_error: None, linked })
 }
 
 #[tauri::command]
@@ -1009,6 +1098,10 @@ pub fn run() {
             get_settings,
             save_steam_settings,
             sync_steam,
+            epic_login_url,
+            connect_epic,
+            disconnect_epic,
+            sync_epic,
             list_games,
             list_wishlist,
             list_tags,
