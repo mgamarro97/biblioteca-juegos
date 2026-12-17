@@ -319,8 +319,9 @@ export async function previewInvoke<T>(cmd: string, args: Args = {}): Promise<T>
           url: `https://gg.deals/game/${w.title.toLowerCase().replace(/[^a-z0-9]+/g, "-").replace(/^-|-$/g, "")}/`,
           retail: retail.toFixed(2),
           keyshop: key.toFixed(2),
-          histRetail: (retail * 0.6).toFixed(2),
-          histKeyshop: (key * 0.8).toFixed(2),
+          // Variedad para ver las etiquetas: en su mínimo, cerca y lejos.
+          histRetail: (retail * [1, 0.9, 0.6][h % 3]).toFixed(2),
+          histKeyshop: (key * [0.8, 1, 0.92][h % 3]).toFixed(2),
           currency: "EUR",
         };
         found++;
