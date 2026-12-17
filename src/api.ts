@@ -190,6 +190,9 @@ export interface GeminiModel {
   name: string;
 }
 
+/** Para qué es el chat: elegir qué jugar del backlog o qué comprar de los deseados. */
+export type ChatMode = "backlog" | "deseados";
+
 export interface OllamaStatus {
   url: string;
   model: string;
@@ -397,7 +400,7 @@ export const api = {
     invoke<AssistantResult[]>("assistant_apply", { kind, actions }),
   checkUpdate: () => invoke<UpdateInfo>("check_update"),
   installUpdate: () => invoke<void>("install_update"),
-  backlogChat: (messages: ChatMessage[]) => invoke<string>("backlog_chat", { messages }),
+  backlogChat: (messages: ChatMessage[], mode: ChatMode = "backlog") => invoke<string>("backlog_chat", { messages, mode }),
 };
 
 export function importText(r: ImportSummary): string {

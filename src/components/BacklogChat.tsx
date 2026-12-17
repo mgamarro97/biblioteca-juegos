@@ -1,18 +1,46 @@
 import { FormEvent, useEffect, useRef, useState } from "react";
-import { api, ChatMessage, errorText, OllamaStatus } from "../api";
+import { api, ChatMessage, ChatMode, errorText, OllamaStatus } from "../api";
 
-const HISTORY_KEY = "biblioteca.backlogChat";
+/** Textos de cada chat: el del backlog (qué jugar) y el de deseados (qué comprar). */
+export const CHAT_TEXT: Record<
+  ChatMode,
+  { open: string; title: string; subtitle: string; intro: string; placeholder: string; suggestions: string[] }
+> = {
+  backlog: {
+    open: "💬 ¿Qué juego hoy?",
+    title: "¿Qué te apetece jugar?",
+    subtitle: "Te ayudo a elegir entre tus pendientes",
+    intro:
+      "Cuéntame cuánto tiempo tienes o qué te apetece y te digo por cuál empezar. Me fijo en lo que tienes pendiente y en lo que más has jugado.",
+    placeholder: "Dime qué te apetece…",
+    suggestions: [
+      "Tengo un par de horas esta tarde",
+      "Algo cortito que pueda terminar esta semana",
+      "Algo parecido a lo que más me ha gustado",
+      "Algo tranquilo para desconectar",
+    ],
+  },
+  deseados: {
+    open: "💬 ¿Cuál me pillo?",
+    title: "¿Cuál te pillas?",
+    subtitle: "Te ayudo a elegir de tu lista de deseados",
+    intro:
+      "Pregúntame cuál merece la pena ahora. Miro precios y rebajas, si ya ha salido o sigue en early access, y lo que sueles jugar.",
+    placeholder: "Pregúntame lo que quieras…",
+    suggestions: [
+      "¿Cuál está mejor de precio ahora mismo?",
+      "¿Cuál encaja más con lo que suelo jugar?",
+      "Algo que ya haya salido del todo, nada de early access",
+      "Tengo 20 € para gastar, ¿qué me recomiendas?",
+    ],
+  },
+};
 
-const SUGGESTIONS = [
-  "Tengo un par de horas esta tarde, ¿a qué juego?",
-  "Recomiéndame algo corto para terminar esta semana",
-  "Quiero algo parecido a lo que más he jugado",
-  "Algo relajado para desconectar",
-];
+const historyKey = (mode: ChatMode) => (mode === "backlog" ? "biblioteca.backlogChat" : `biblioteca.chat.${mode}`);
 
-function savedHistory(): ChatMessage[] {
+function savedHistory(mode: ChatMode): ChatMessage[] {
   try {
-    const raw = sessionStorage.getItem(HISTORY_KEY);
+    const raw = sessionStorage.getItem(historyKey(mode));
     return raw ? (JSON.parse(raw) as ChatMessage[]) : [];
   } catch {
     return [];
@@ -21,11 +49,13 @@ function savedHistory(): ChatMessage[] {
 
 interface Props {
   onClose: () => void;
+  mode?: ChatMode;
 }
 
 /** Chat con un modelo local (Ollama) que conoce el backlog y ayuda a elegir a qué jugar. */
-export default function BacklogChat({ onClose }: Props) {
-  const [messages, setMessages] = useState<ChatMessage[]>(savedHistory);
+export default function BacklogChat({ onClose, mode = "backlog" }: Props) {
+  const text = CHAT_TEXT[mode];
+  const [messages, setMessages] = useState<ChatMessage[]>(() => savedHistory(mode));
   const [input, setInput] = useState("");
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
@@ -48,7 +78,7 @@ export default function BacklogChat({ onClose }: Props) {
 
   useEffect(() => {
     try {
-      sessionStorage.setItem(HISTORY_KEY, JSON.stringify(messages));
+      sessionStorage.setItem(historyKey(mode), JSON.stringify(messages));
     } catch {
       /* sin almacenamiento */
     }
@@ -64,7 +94,7 @@ export default function BacklogChat({ onClose }: Props) {
     setError(null);
     setBusy(true);
     try {
-      const reply = await api.backlogChat(next);
+      const reply = await api.backlogChat(next, mode);
       setMessages([...next, { role: "assistant", content: reply }]);
     } catch (e) {
       setError(errorText(e));
@@ -96,13 +126,13 @@ export default function BacklogChat({ onClose }: Props) {
     <aside className="chat">
       <div className="chat-head">
         <div>
-          <strong>¿A qué juego?</strong>
+          <strong>{text.title}</strong>
           <span className="hint small">{gemini ? `${gemini} (Google)` : status ? `${status.model} en tu PC` : "Modelo local"}</span>
         </div>
         <div className="chat-actions">
           {messages.length > 0 && (
             <button onClick={() => setMessages([])} disabled={busy} title="Empezar una conversación nueva">
-              Nueva
+              Empezar de cero
             </button>
           )}
           <button onClick={onClose} title="Ocultar el chat">
@@ -115,20 +145,20 @@ export default function BacklogChat({ onClose }: Props) {
         <div className="chat-setup">
           {!status.reachable ? (
             <p>
-              No encuentro Ollama en <code>{status.url}</code>. Instálalo (gratis) desde ollama.com, ábrelo y vuelve aquí.
-              Los pasos están en el README.
+              No consigo hablar con Ollama en <code>{status.url}</code>. Instálalo (es gratis) desde ollama.com, ábrelo y
+              vuelve aquí. Si prefieres no instalar nada, en Ajustes puedes usar Google.
             </p>
           ) : (
             <>
               <p>
-                Ollama está listo, pero falta el modelo <code>{status.model}</code> (varios GB).
+                Ollama ya está en marcha, solo falta bajar el modelo <code>{status.model}</code> (ocupa varios GB).
               </p>
               <button className="primary" onClick={pull} disabled={pulling}>
-                {pulling ? "Descargando… puede tardar varios minutos" : "Descargar modelo"}
+                {pulling ? "Bajándolo… tardará unos minutos" : "Bajar el modelo"}
               </button>
             </>
           )}
-          <button onClick={() => api.ollamaStatus().then(setStatus).catch(() => undefined)}>Volver a comprobar</button>
+          <button onClick={() => api.ollamaStatus().then(setStatus).catch(() => undefined)}>Ya está, mira otra vez</button>
         </div>
       )}
 
@@ -136,9 +166,10 @@ export default function BacklogChat({ onClose }: Props) {
         {messages.length === 0 && (
           <div className="chat-empty">
             <p className="hint">
-              Pregúntale qué jugar. Conoce tu backlog y los juegos a los que más has jugado.{gemini ? " Se envía a Google para contestar." : " Todo se queda en tu PC."}
+              {text.intro}
+              {gemini ? " Para contestarte, lo que escribas se envía a Google." : " Todo se queda en tu PC."}
             </p>
-            {SUGGESTIONS.map((s) => (
+            {text.suggestions.map((s) => (
               <button key={s} className="chip" onClick={() => send(s)} disabled={busy}>
                 {s}
               </button>
@@ -150,7 +181,7 @@ export default function BacklogChat({ onClose }: Props) {
             {m.content}
           </div>
         ))}
-        {busy && <div className="bubble assistant thinking">Pensando…</div>}
+        {busy && <div className="bubble assistant thinking">Dándole una vuelta…</div>}
         {error && <div className="bubble error">{error}</div>}
         <div ref={end} />
       </div>
@@ -158,7 +189,7 @@ export default function BacklogChat({ onClose }: Props) {
       <form className="chat-input" onSubmit={submit}>
         <textarea
           rows={2}
-          placeholder="Escribe aquí… (Intro para enviar)"
+          placeholder={`${text.placeholder} (Intro para enviar)`}
           value={input}
           onChange={(e) => setInput(e.target.value)}
           onKeyDown={(e) => {

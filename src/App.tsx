@@ -1,7 +1,7 @@
 import { useCallback, useEffect, useState } from "react";
 import { api, errorText, Game, inBacklog, Kind, KINDS, Tag, Wish } from "./api";
 import Library from "./components/Library";
-import BacklogChat from "./components/BacklogChat";
+import BacklogChat, { CHAT_TEXT } from "./components/BacklogChat";
 import Wishlist from "./components/Wishlist";
 import SettingsView from "./components/SettingsView";
 import { isPreview, resetPreview } from "./preview";
@@ -175,12 +175,24 @@ export default function App() {
               <BacklogChat onClose={() => setChatOpen(false)} />
             ) : (
               <button className="chat-open" onClick={() => setChatOpen(true)}>
-                💬 ¿A qué juego?
+                {CHAT_TEXT.backlog.open}
               </button>
             )}
           </div>
         )}
-        {activeTab === "deseados" && (
+        {activeTab === "deseados" && kind === "juego" && (
+          <div className={`backlog-view ${chatOpen ? "with-chat" : ""}`}>
+            <Wishlist key={kind} kind={kind} wishes={wished} games={items} onChanged={reload} onError={setError} />
+            {chatOpen ? (
+              <BacklogChat mode="deseados" onClose={() => setChatOpen(false)} />
+            ) : (
+              <button className="chat-open" onClick={() => setChatOpen(true)}>
+                {CHAT_TEXT.deseados.open}
+              </button>
+            )}
+          </div>
+        )}
+        {activeTab === "deseados" && kind !== "juego" && (
           <Wishlist key={kind} kind={kind} wishes={wished} games={items} onChanged={reload} onError={setError} />
         )}
         {activeTab === "ajustes" && <SettingsView onChanged={reload} onError={setError} />}

@@ -1254,9 +1254,16 @@ async fn install_update(app: tauri::AppHandle, state: State<'_, AppState>) -> Ap
 
 /// Una vuelta del chat del backlog: recibe la conversación y devuelve la respuesta.
 #[tauri::command]
-async fn backlog_chat(state: State<'_, AppState>, messages: Vec<ollama::ChatMessage>) -> AppResult<String> {
+async fn backlog_chat(state: State<'_, AppState>, messages: Vec<ollama::ChatMessage>, mode: Option<String>) -> AppResult<String> {
     let engine = engine(&state.db)?;
-    let system = ollama::system_prompt(&state.db.list_games()?);
+    let games = state.db.list_games()?;
+    // "deseados": ayuda a elegir qué comprar; si no, qué jugar del backlog.
+    let system = if mode.as_deref() == Some("deseados") {
+        let today = igdb::date_from_unix(db::now());
+        ollama::wishlist_prompt(&games, &state.db.list_wishlist()?, &today)
+    } else {
+        ollama::system_prompt(&games)
+    };
     engine.chat(&state.http, &system, &messages).await
 }
 

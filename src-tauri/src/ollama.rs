@@ -572,8 +572,8 @@ pub fn system_prompt(games: &[GameView]) -> String {
     played.truncate(40);
 
     let mut out = String::from(
-        "Eres un asistente que ayuda a Mario a elegir a qué jugar de su backlog (juegos que tiene pendientes). \
-         Responde siempre en español, de forma breve y cercana. Recomienda solo juegos de la lista BACKLOG, \
+        "Eres un amigo que ayuda a Mario a elegir a qué jugar de su backlog (juegos que tiene pendientes). \
+         Responde siempre en español, breve y con naturalidad, como hablaría un colega que sabe de juegos. Recomienda solo juegos de la lista BACKLOG, \
          escribiendo su título tal cual aparece. Para cada recomendación da una razón corta basada en lo que \
          te pide, en los géneros y en los juegos a los que más ha jugado. Si te pide algo corto o largo, usa \
          lo que sepas de la duración típica de cada juego. No inventes juegos que no estén en la lista.\n\n",
@@ -582,6 +582,56 @@ pub fn system_prompt(games: &[GameView]) -> String {
     for g in &backlog {
         out.push_str(&line(g, false));
         out.push('\n');
+    }
+    if !played.is_empty() {
+        out.push_str("\nJUEGOS A LOS QUE MÁS HA JUGADO (para conocer sus gustos):\n");
+        for g in &played {
+            out.push_str(&line(g, true));
+            out.push('\n');
+        }
+    }
+    out
+}
+
+/// Instrucciones y contexto para elegir qué comprar de los deseados: precios, rebajas,
+/// si ya han salido y lo que más ha jugado para conocer sus gustos.
+pub fn wishlist_prompt(games: &[GameView], wishes: &[crate::db::WishView], today: &str) -> String {
+    let mut played: Vec<&GameView> = games
+        .iter()
+        .filter(|g| g.kind == kinds::GAME && effective_minutes(g) > 0)
+        .collect();
+    played.sort_by_key(|g| -effective_minutes(g));
+    played.truncate(40);
+    let wishes: Vec<&crate::db::WishView> = wishes.iter().filter(|w| w.kind == kinds::GAME).collect();
+
+    let mut out = format!(
+        "Eres un amigo que ayuda a Mario a decidir qué juego comprarse de su lista de deseados. Hoy es {today}. \
+         Responde siempre en español, breve y con naturalidad, como hablaría un colega que sabe de juegos. \
+         Recomienda solo juegos de la lista DESEADOS, escribiendo su título tal cual aparece, y da una razón corta \
+         para cada uno: precio y rebaja, si ya ha salido o sigue en early access (eso cuenta como no salido), y lo \
+         que encaja con los juegos a los que más ha jugado. No inventes precios, fechas ni juegos que no estén en la lista.\n\n"
+    );
+    out.push_str(&format!("DESEADOS ({} juegos):\n", wishes.len()));
+    for w in &wishes {
+        let mut parts = vec![w.title.clone()];
+        if let Some(c) = &w.console {
+            parts.push(c.clone());
+        }
+        match (&w.price, w.discount_pct.filter(|d| *d > 0)) {
+            (Some(p), Some(d)) => parts.push(format!("{p} (-{d}%{})", w.original_price.as_ref().map(|o| format!(", antes {o}")).unwrap_or_default())),
+            (Some(p), None) => parts.push(p.clone()),
+            _ => {}
+        }
+        if w.early_access == Some(true) {
+            parts.push("early access, sin versión 1.0".into());
+        }
+        if let Some(d) = &w.release_date {
+            parts.push(format!("salida: {d}"));
+        }
+        if let Some(n) = w.notes.as_deref().filter(|n| !n.trim().is_empty()) {
+            parts.push(format!("nota: {}", n.trim()));
+        }
+        out.push_str(&format!("- {}\n", parts.join(" · ")));
     }
     if !played.is_empty() {
         out.push_str("\nJUEGOS A LOS QUE MÁS HA JUGADO (para conocer sus gustos):\n");

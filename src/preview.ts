@@ -326,15 +326,25 @@ export async function previewInvoke<T>(cmd: string, args: Args = {}): Promise<T>
     case "save_ollama_search_key":
       return onlyInApp("La búsqueda web de Ollama");
     case "backlog_chat": {
-      // Sin modelo en el navegador: respuesta de ejemplo con tres juegos del backlog.
+      // Sin modelo en el navegador: respuesta de ejemplo.
       await new Promise((ok) => setTimeout(ok, 900));
+      const note = "(Vista previa: respuesta de ejemplo. En la app contesta el modelo que elijas en Ajustes.)\n\n";
+      if (args.mode === "deseados") {
+        const wants = s.wishes.filter((w) => w.kind === "juego");
+        const picks = [...wants].sort(() => Math.random() - 0.5).slice(0, 3);
+        if (!picks.length) return r("Tu lista de deseados está vacía, ¡nada que comprar de momento!");
+        return r(
+          note + "Yo me pillaría:\n" +
+            picks.map((w, i) => `${i + 1}. ${w.title}: pinta muy de tu estilo.`).join("\n"),
+        );
+      }
       const pending = s.games.filter(
         (g) => g.kind === "juego" && (g.status === "sin_empezar" || (g.status == null && (g.playtimeOverrideMinutes ?? g.playtimeMinutes) === 0)),
       );
       const picks = [...pending].sort(() => Math.random() - 0.5).slice(0, 3);
       if (!picks.length) return r("Tu backlog está vacío, ¡no hay nada que elegir!");
       return r(
-        "(Vista previa: respuesta de ejemplo. En la app contesta Qwen desde tu PC.)\n\nTe propongo:\n" +
+        note + "Te propongo:\n" +
           picks.map((g, i) => `${i + 1}. ${g.title}: encaja con lo que buscas.`).join("\n"),
       );
     }
