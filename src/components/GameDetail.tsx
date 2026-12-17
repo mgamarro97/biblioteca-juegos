@@ -1,7 +1,6 @@
 import { useState } from "react";
 import {
   api,
-  effectiveMinutes,
   DEFAULT_CONSOLES,
   errorText,
   formatHours,
@@ -611,7 +610,6 @@ function HltbBox({
   const [busy, setBusy] = useState(false);
   const [notFound, setNotFound] = useState(false);
   const h = game.hltb;
-  const mine = effectiveMinutes(game);
   const find = async () => {
     setBusy(true);
     try {
@@ -631,7 +629,8 @@ function HltbBox({
         ["Al 100%", h.full],
       ]
     : [];
-  const max = Math.max(mine, ...rows.map(([, m]) => m ?? 0), 1);
+  // Solo las duraciones de HowLongToBeat: sin compararlas con tus horas.
+  const max = Math.max(...rows.map(([, m]) => m ?? 0), 1);
   return (
     <div className="hltb">
       {h ? (
@@ -646,15 +645,6 @@ function HltbBox({
                 <span className="hltb-value">{m ? formatHours(m) : "—"}</span>
               </li>
             ))}
-            {mine > 0 && (
-              <li className="mine">
-                <span className="hltb-label">Tú llevas</span>
-                <span className="hltb-bar">
-                  <span style={{ width: `${(mine / max) * 100}%` }} />
-                </span>
-                <span className="hltb-value">{formatHours(mine)}</span>
-              </li>
-            )}
           </ul>
           <p className="hint small">
             <a href="#" onClick={(e) => (e.preventDefault(), openExternal(h.url))}>

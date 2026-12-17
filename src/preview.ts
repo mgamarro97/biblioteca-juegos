@@ -23,6 +23,12 @@ const SAMPLE: State = {
     sample("steam", "2246340", "Monster Hunter Wilds", 2350, "completado", 2025, []),
     sample("manual", "nier automata", "NieR: Automata", 2085, "jugando", null, []),
     sample("manual", "alan wake 2", "Alan Wake 2", 0, "sin_empezar", null, []),
+    { ...sample("steam", "1903340", "Clair Obscur: Expedition 33", 1700, "jugando", null, []), lastPlayed: daysAgo(2) },
+    { ...sample("steam", "1086940", "Baldur's Gate 3", 4150, "jugando", null, []), lastPlayed: daysAgo(12) },
+    // Series en curso con su guía, para ver el panel de inicio y el +1.
+    serie("the bear", "The Bear", "jugando", 3, 4, [10, 10, 10], true, null),
+    serie("severance", "Severance", "live_service", 2, 10, [9, 10], false, "2027-01-15"),
+    serie("andor", "Andor", "en_pausa", 1, 9, [12, 12], true, null),
   ],
   wishes: [
     {
@@ -40,6 +46,24 @@ const SAMPLE: State = {
       storeLabel: null,
       console: null,
       notes: null,
+      deal: { url: "https://gg.deals/game/elden-ring/", retail: "23.99", keyshop: "19.50", histRetail: "23.99", histKeyshop: "17.10", currency: "EUR" },
+    },
+    {
+      kind: "juego",
+      platform: "steam",
+      externalId: "1174180",
+      title: "Red Dead Redemption 2",
+      addedAt: 1700000000,
+      priority: 2,
+      price: "19,79€",
+      originalPrice: "59,99€",
+      discountPct: 67,
+      coverUrl: "https://cdn.akamai.steamstatic.com/steam/apps/1174180/header.jpg",
+      storeUrl: "https://store.steampowered.com/app/1174180/",
+      storeLabel: null,
+      console: null,
+      notes: null,
+      deal: { url: "https://gg.deals/game/red-dead-redemption-2/", retail: "19.79", keyshop: "14.20", histRetail: "17.99", histKeyshop: "12.90", currency: "EUR" },
     },
   ],
 };
@@ -70,6 +94,33 @@ function sample(
     episode: null,
     tags,
     meta: null,
+  };
+}
+
+function daysAgo(n: number): number {
+  return Math.floor(Date.now() / 1000) - n * 86400;
+}
+
+function serie(
+  id: string,
+  title: string,
+  status: Game["status"],
+  season: number,
+  episode: number,
+  aired: number[],
+  ended: boolean,
+  nextAirDate: string | null,
+): Game {
+  return {
+    ...sample("manual_serie", id, title, 0, status, null, []),
+    season,
+    episode,
+    episodes: {
+      seasons: aired.map((n, i) => ({ number: i + 1, episodes: n, aired: n })),
+      ended,
+      nextAirDate,
+      updatedAt: 0,
+    },
   };
 }
 
