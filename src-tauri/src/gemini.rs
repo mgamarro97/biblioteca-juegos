@@ -12,6 +12,7 @@ use serde::{Deserialize, Serialize};
 use serde_json::{Value, json};
 
 use crate::error::{AppError, AppResult};
+use crate::gemini_quota::{self, Call};
 use crate::kinds;
 use crate::ollama::{self, ChatMessage, Providers, Trailer};
 use crate::tmdb::WatchInfo;
@@ -174,8 +175,7 @@ fn error_text(code: u16, status: &str, message: &str) -> String {
         return format!("Google rechazó la clave de Gemini. Crea otra en {KEY_URL}.");
     }
     if code == 429 || status == "RESOURCE_EXHAUSTED" {
-        return "Se ha agotado el cupo gratuito de Gemini por ahora. Prueba más tarde o elige un modelo Flash-Lite en Ajustes."
-            .into();
+        return gemini_quota::hit_text(None);
     }
     if code == 404 || status == "NOT_FOUND" {
         return "Ese modelo de Gemini no existe o tu clave no tiene acceso. Elige otro en Ajustes."
@@ -239,9 +239,21 @@ fn body(req: &Request<'_>, legacy_schema: bool) -> Value {
 }
 
 #[derive(Deserialize)]
+#[serde(rename_all = "camelCase")]
 struct GenerateResponse {
     #[serde(default)]
     candidates: Vec<Candidate>,
+    #[serde(default)]
+    usage_metadata: Option<UsageMetadata>,
+}
+
+#[derive(Deserialize, Default)]
+#[serde(rename_all = "camelCase")]
+struct UsageMetadata {
+    #[serde(default)]
+    prompt_token_count: i64,
+    #[serde(default)]
+    total_token_count: i64,
 }
 
 #[derive(Deserialize)]
@@ -388,7 +400,28 @@ async fn generate_full(
                 &message,
             )));
         }
+        if resp.status() == reqwest::StatusCode::TOO_MANY_REQUESTS {
+            // Google dice qué límite se ha alcanzado: se apunta para mostrarlo en Ajustes.
+            let text = resp.text().await.unwrap_or_default();
+            let hit = gemini_quota::parse_hit(&text);
+            let message = gemini_quota::hit_text(hit.as_ref());
+            gemini_quota::record(Call {
+                model: model.to_owned(),
+                search: req.search,
+                hit,
+                ..Default::default()
+            });
+            return Err(AppError::Invalid(message));
+        }
         let r: GenerateResponse = check(resp).await?.json().await?;
+        let usage = r.usage_metadata.as_ref();
+        gemini_quota::record(Call {
+            model: model.to_owned(),
+            search: req.search,
+            input_tokens: usage.map_or(0, |u| u.prompt_token_count),
+            total_tokens: usage.map_or(0, |u| u.total_token_count),
+            hit: None,
+        });
         return answer(r);
     }
     Err(AppError::Invalid(format!(

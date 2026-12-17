@@ -7,6 +7,7 @@ mod epic;
 mod episodes;
 mod error;
 mod gemini;
+mod gemini_quota;
 mod ggdeals;
 mod hltb;
 mod igdb;
@@ -1649,6 +1650,16 @@ async fn save_gemini_settings(
     Ok(models)
 }
 
+/// Uso de Gemini hoy, contado por la app, y los límites que Google ha indicado.
+#[tauri::command]
+fn gemini_usage(state: State<'_, AppState>) -> AppResult<db::GeminiUsage> {
+    let model = state
+        .db
+        .get_setting(KEY_GEMINI_MODEL)?
+        .unwrap_or_else(|| gemini::DEFAULT_MODEL.into());
+    state.db.gemini_usage(&model, db::now())
+}
+
 /// Guarda la clave de gg.deals tras probarla con un juego (Portal 2). Vacía = borrarla.
 #[tauri::command]
 async fn save_ggdeals_key(state: State<'_, AppState>, key: String) -> AppResult<()> {
@@ -2888,6 +2899,14 @@ pub fn run() {
                 tmdb: tmdb::Tmdb::new(),
                 alerts_lock: tokio::sync::Mutex::new(()),
             });
+            // Cada petición a Gemini se apunta para ver el uso del plan gratuito en Ajustes.
+            let handle = app.handle().clone();
+            gemini_quota::set_recorder(move |call| {
+                let _ = handle
+                    .state::<AppState>()
+                    .db
+                    .record_gemini_call(&call, db::now());
+            });
             setup_tray(app)?;
             spawn_alert_loop(app.handle().clone());
             Ok(())
@@ -2928,6 +2947,7 @@ pub fn run() {
             set_ai_provider,
             save_gemini_settings,
             list_gemini_models,
+            gemini_usage,
             save_ggdeals_key,
             get_alerts_config,
             save_alerts_config,
