@@ -77,6 +77,8 @@ const KEY_ALERTS: &str = "alerts.config";
 const KEY_ALERTS_DAY: &str = "alerts.last_day";
 /// Ya se avisó de que la X deja la app en segundo plano.
 const KEY_TRAY_HINT: &str = "alerts.tray_hint";
+/// Elementos quitados del panel de inicio ("plataforma:id", y "deseo:plataforma:id" para deseados).
+const KEY_HOME_HIDDEN: &str = "home.hidden";
 
 #[derive(Serialize)]
 #[serde(rename_all = "camelCase")]
@@ -668,6 +670,27 @@ fn set_manual_hours(
         &external_id,
         hours.map(import_excel::hours_to_minutes),
     )
+}
+
+/// Lee la lista de quitados del panel; si está dañada, se trata como vacía.
+fn parse_home_hidden(raw: Option<String>) -> Vec<String> {
+    raw.and_then(|v| serde_json::from_str(&v).ok())
+        .unwrap_or_default()
+}
+
+#[tauri::command]
+fn get_home_hidden(state: State<'_, AppState>) -> AppResult<Vec<String>> {
+    Ok(parse_home_hidden(state.db.get_setting(KEY_HOME_HIDDEN)?))
+}
+
+/// Guarda la lista entera: el panel la manda ya con el elemento añadido o quitado.
+#[tauri::command]
+fn set_home_hidden(state: State<'_, AppState>, keys: Vec<String>) -> AppResult<()> {
+    let mut keys = keys;
+    keys.sort();
+    keys.dedup();
+    let json = serde_json::to_string(&keys)?;
+    state.db.set_setting(KEY_HOME_HIDDEN, &json)
 }
 
 #[tauri::command]
@@ -2907,6 +2930,8 @@ pub fn run() {
         })
         .invoke_handler(tauri::generate_handler![
             get_settings,
+            get_home_hidden,
+            set_home_hidden,
             save_steam_settings,
             sync_steam,
             epic_login_url,
@@ -2990,6 +3015,17 @@ pub fn run() {
 
 #[cfg(test)]
 mod tests {
+
+    #[test]
+    fn home_hidden_tolera_lista_vacia_o_danada() {
+        assert!(parse_home_hidden(None).is_empty());
+        assert!(parse_home_hidden(Some("no es json".into())).is_empty());
+        assert_eq!(
+            parse_home_hidden(Some(r#"["steam:1","deseo:steam:2"]"#.into())),
+            vec!["steam:1".to_string(), "deseo:steam:2".to_string()]
+        );
+    }
+
     use super::*;
 
     #[test]

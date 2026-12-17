@@ -9,6 +9,8 @@ const kindOf = (platform: string): Kind =>
 export const isPreview = typeof window !== "undefined" && !("__TAURI_INTERNALS__" in window);
 
 const STORE = "biblioteca-preview-v1";
+/** Lo quitado del panel de inicio (en la app, en la base local). */
+const HOME_HIDDEN = "biblioteca-preview-home-hidden";
 
 interface State {
   games: Game[];
@@ -24,6 +26,7 @@ const SAMPLE: State = {
     sample("manual", "nier automata", "NieR: Automata", 2085, "jugando", null, []),
     sample("manual", "alan wake 2", "Alan Wake 2", 0, "sin_empezar", null, []),
     { ...sample("steam", "1903340", "Clair Obscur: Expedition 33", 1700, "jugando", null, []), lastPlayed: daysAgo(2) },
+    { ...sample("manual", "persona 5 royal", "Persona 5 Royal", 540, "jugando", null, []), console: "Switch", lastPlayed: daysAgo(5) },
     { ...sample("steam", "1086940", "Baldur's Gate 3", 4150, "jugando", null, []), lastPlayed: daysAgo(12) },
     // Series en curso con su guía, para ver el panel de inicio y el +1.
     serie("the bear", "The Bear", "jugando", 3, 4, [10, 10, 10], true, null),
@@ -65,6 +68,11 @@ const SAMPLE: State = {
       notes: null,
       deal: { url: "https://gg.deals/game/red-dead-redemption-2/", retail: "19.79", keyshop: "14.20", histRetail: "17.99", histKeyshop: "12.90", currency: "EUR" },
     },
+    // Deseados que salen pronto, para ver «Próximos lanzamientos» del panel de inicio.
+    futureWish("juego", "demo-fable", "Aventura de ejemplo", 6),
+    futureWish("juego", "demo-orbit", "Órbita Lejana", 23),
+    futureWish("serie", "demo-serie", "Serie de estreno", 12),
+    futureWish("juego", "demo-lejos", "Secuela muy esperada", 140),
   ],
 };
 
@@ -99,6 +107,32 @@ function sample(
 
 function daysAgo(n: number): number {
   return Math.floor(Date.now() / 1000) - n * 86400;
+}
+
+/** Fecha "AAAA-MM-DD" dentro de n días. */
+function inDays(n: number): string {
+  const d = new Date(Date.now() + n * 86400000);
+  return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, "0")}-${String(d.getDate()).padStart(2, "0")}`;
+}
+
+function futureWish(kind: Kind, id: string, title: string, days: number): Wish {
+  return {
+    kind,
+    platform: kind === "juego" ? "propio_juego" : `propio_${kind}`,
+    externalId: id,
+    title,
+    addedAt: 1700000000,
+    priority: null,
+    price: null,
+    originalPrice: null,
+    discountPct: null,
+    coverUrl: null,
+    storeUrl: null,
+    storeLabel: null,
+    console: null,
+    notes: null,
+    releaseDate: inDays(days),
+  };
 }
 
 function serie(
@@ -214,6 +248,7 @@ function save() {
 export function resetPreview() {
   try {
     localStorage.removeItem(STORE);
+    localStorage.removeItem(HOME_HIDDEN);
   } catch {
     /* nada que borrar */
   }
@@ -285,6 +320,19 @@ export async function previewInvoke<T>(cmd: string, args: Args = {}): Promise<T>
           .sort((a, b) => a.name.localeCompare(b.name, "es", { sensitivity: "base" })),
       );
     }
+    case "get_home_hidden":
+      try {
+        return r(JSON.parse(localStorage.getItem(HOME_HIDDEN) ?? "[]") as string[]);
+      } catch {
+        return r([] as string[]);
+      }
+    case "set_home_hidden":
+      try {
+        localStorage.setItem(HOME_HIDDEN, JSON.stringify(args.keys ?? []));
+      } catch {
+        /* sin almacenamiento */
+      }
+      return r(undefined);
     case "set_status":
       await update(args, (g) => (g.status = (args.status as Game["status"]) ?? null));
       return r(undefined);

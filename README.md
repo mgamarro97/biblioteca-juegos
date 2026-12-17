@@ -8,7 +8,7 @@ No lanza ni instala juegos. Todo se guarda en local, en una base SQLite dentro d
 ## Funcionalidades principales
 
 **Inicio**
-- Panel que se abre al arrancar (🏠 Inicio o **Ctrl+0**) con lo que tienes a medias: juegos **en curso** (horas y última partida), series con **capítulos ya emitidos por ver** (con su **+1**) y próximos estrenos, y deseados en **mínimo histórico** o cerca según gg.deals. Al pulsar uno se abre su ficha.
+- Panel que se abre al arrancar (🏠 Inicio o **Ctrl+0**) con lo que tienes a medias: juegos **en curso** (horas y última partida), series con **capítulos ya emitidos por ver** (con su **+1**) y, con el mismo aspecto y la etiqueta «Al día», las que llevas al día con su próximo capítulo; y deseados en **mínimo histórico** o cerca según gg.deals. Al pulsar uno se abre su ficha; las ofertas abren su página de gg.deals. Al pasar el ratón por una fila puedes **sumar horas** de juego (escribes las horas, por ejemplo «1,5»; solo en juegos cuyas horas no vienen de una tienda) y **quitarla del panel**: ponerla en pausa, darla por abandonada o terminada, o solo ocultarla ahí («Volver a mostrar» la recupera). Las bajadas de precio de la campana 🔔 también abren gg.deals. Cada bloque es una caja de alto fijo con su propio desplazamiento, y hay una más, **Próximos lanzamientos**: deseados y títulos de tu biblioteca que salen en los próximos 7, 14, 30, 60, 90 o 180 días (lo eliges en la propia caja).
 
 **Biblioteca**
 - Juegos, series y películas en una sola app, con un selector para cambiar de categoría.
