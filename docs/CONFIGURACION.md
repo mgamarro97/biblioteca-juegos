@@ -143,6 +143,8 @@ TMDB es la base de datos de cine y series. De ahí salen el póster, el año, lo
 Dónde verlo se consulta solo al añadir una serie o película, al importar el Excel (para lo nuevo) y al buscar su ficha.
 Como los catálogos cambian, en Series y Películas hay un botón **Actualizar dónde verlo** que lo refresca todo, y otro
 **Actualizar** en la ficha de cada título. La biblioteca se puede filtrar por servicio ("En Netflix"…).
+Las tarjetas muestran dónde verlo en todas las series y películas, también en las ya vistas (en esas solo si hay
+datos).
 
 Con TMDB también se sabe si una serie tiene una **temporada nueva anunciada** («✦ T4 anunciada» en la tarjeta y en la
 ficha). Se mira al pulsar Actualizar dónde verlo, al actualizar la ficha y, en segundo plano, una vez por semana en

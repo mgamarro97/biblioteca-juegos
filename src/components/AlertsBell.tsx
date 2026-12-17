@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useRef, useState } from "react";
 import { listen } from "@tauri-apps/api/event";
-import { Alert, AlertKind, api, errorText } from "../api";
+import { Alert, AlertKind, api, errorText, openExternal, Wish } from "../api";
+import { ggDealsUrl } from "./Dashboard";
 import { isPreview } from "../preview";
 
 const ICONS: Record<AlertKind, string> = { estreno: "📅", capitulo: "📺", precio: "💸" };
@@ -13,7 +14,15 @@ function when(ts: number): string {
 }
 
 /** Campana 🔔 de la barra superior: estrenos, capítulos nuevos y bajadas de precio. */
-export default function AlertsBell({ onNew, onError }: { onNew: () => void; onError: (e: string) => void }) {
+export default function AlertsBell({
+  wishes,
+  onNew,
+  onError,
+}: {
+  wishes: Wish[];
+  onNew: () => void;
+  onError: (e: string) => void;
+}) {
   const [alerts, setAlerts] = useState<Alert[]>([]);
   const [open, setOpen] = useState(false);
   const [checking, setChecking] = useState(false);
@@ -113,18 +122,31 @@ export default function AlertsBell({ onNew, onError }: { onNew: () => void; onEr
             </p>
           ) : (
             <ul className="alerts-list">
-              {alerts.map((a) => (
-                <li key={a.id} className={`alert-item k-${a.itemKind} ${a.read ? "" : "unread"}`}>
-                  <span className="alert-icon" aria-hidden>
-                    {ICONS[a.kind]}
-                  </span>
-                  <span className="alert-body">
-                    <span className="alert-title">{a.title}</span>
-                    <span className="alert-text">{a.text}</span>
-                  </span>
-                  <span className="alert-when">{when(a.createdAt)}</span>
-                </li>
-              ))}
+              {alerts.map((a) => {
+                // Las bajadas de precio llevan a gg.deals (el deseado puede haberse borrado: entonces, su búsqueda).
+                const wish = wishes.find((w) => w.platform === a.platform && w.externalId === a.externalId);
+                const url = a.kind === "precio" ? ggDealsUrl(wish ?? { title: a.title, deal: null }) : null;
+                return (
+                  <li
+                    key={a.id}
+                    className={`alert-item k-${a.itemKind} ${a.read ? "" : "unread"} ${url ? "link" : ""}`}
+                    title={url ? "Abrir en gg.deals" : undefined}
+                    role={url ? "link" : undefined}
+                    tabIndex={url ? 0 : undefined}
+                    onClick={url ? () => openExternal(url) : undefined}
+                    onKeyDown={url ? (e) => e.key === "Enter" && openExternal(url) : undefined}
+                  >
+                    <span className="alert-icon" aria-hidden>
+                      {ICONS[a.kind]}
+                    </span>
+                    <span className="alert-body">
+                      <span className="alert-title">{a.title}</span>
+                      <span className="alert-text">{a.text}</span>
+                    </span>
+                    <span className="alert-when">{when(a.createdAt)}</span>
+                  </li>
+                );
+              })}
             </ul>
           )}
         </div>
