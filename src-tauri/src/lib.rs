@@ -216,6 +216,7 @@ async fn sync_steam(state: State<'_, AppState>) -> AppResult<SyncResult> {
         Ok(items) => (state.db.replace_wishlist(steam::PLATFORM, &items)?, None),
         Err(e) => (0, Some(e.to_string())),
     };
+    update_wish_dates(&state).await;
     state
         .db
         .set_setting(KEY_STEAM_SYNC, &db::now().to_string())?;
@@ -734,12 +735,104 @@ async fn sync_wishlists(state: State<'_, AppState>) -> AppResult<usize> {
         state.db.get_setting(KEY_STEAM_API)?,
         state.db.get_setting(KEY_STEAM_ID)?,
     ) else {
+        // Los deseados propios también necesitan su fecha aunque Steam no esté conectado.
+        update_wish_dates(&state).await;
         return Err(AppError::Invalid(
             "Conecta Steam en Ajustes para sincronizar sus deseados".into(),
         ));
     };
     let items = steam::fetch_wishlist(&state.http, &key, &id).await?;
-    state.db.replace_wishlist(steam::PLATFORM, &items)
+    let count = state.db.replace_wishlist(steam::PLATFORM, &items)?;
+    update_wish_dates(&state).await;
+    Ok(count)
+}
+
+/// La fecha aún no ha llegado. Con solo mes o año se compara ese trozo («2026-12» sigue pendiente en diciembre).
+fn date_pending(date: &str, today: &str) -> bool {
+    date >= &today[..date.len().min(today.len())]
+}
+
+/// Rellena la fecha de salida de los juegos deseados que aún no han salido o están en early access:
+/// la de la tienda de Steam y, para la 1.0 de un early access o los que no son de Steam, la que encuentre
+/// el modelo buscando en la web. Cada deseado se mira como mucho una vez al día; los fallos se ignoran.
+async fn update_wish_dates(state: &AppState) {
+    use futures_util::stream::{self, StreamExt};
+    let Ok(wishes) = state.db.list_wishlist() else {
+        return;
+    };
+    let now = db::now();
+    let today = igdb::date_from_unix(now);
+    let due: Vec<_> = wishes
+        .into_iter()
+        .filter(|w| w.kind == kinds::GAME)
+        .filter(|w| w.trailer_checked_at.is_none_or(|t| now - t > 86_400))
+        .filter(|w| {
+            let pending = w
+                .release_date
+                .as_deref()
+                .is_none_or(|d| date_pending(d, &today));
+            pending
+                || w.early_access == Some(true)
+                || (w.platform == steam::PLATFORM && w.early_access.is_none())
+        })
+        .collect();
+
+    // 1. Tienda de Steam: early access y fecha de salida (pocas peticiones a la vez).
+    let steam_ids: Vec<String> = due
+        .iter()
+        .filter(|w| w.platform == steam::PLATFORM)
+        .map(|w| w.external_id.clone())
+        .collect();
+    let steam_info: Vec<(String, AppResult<Option<steam::StoreInfo>>)> = stream::iter(steam_ids)
+        .map(|id| {
+            let http = state.http.clone();
+            async move {
+                let r = steam::store_info(&http, &id).await;
+                (id, r)
+            }
+        })
+        .buffer_unordered(4)
+        .collect()
+        .await;
+    let mut to_search = Vec::new();
+    for w in &due {
+        let info = steam_info
+            .iter()
+            .find(|(id, _)| w.platform == steam::PLATFORM && *id == w.external_id)
+            .and_then(|(_, r)| r.as_ref().ok())
+            .and_then(|i| i.as_ref());
+        let early = info.map(|i| i.early_access).or(w.early_access);
+        if let Some(i) = info {
+            let _ = state
+                .db
+                .set_early_access(&w.platform, &w.external_id, Some(i.early_access));
+        }
+        // En early access la fecha de la tienda es la del acceso anticipado: la 1.0 hay que buscarla.
+        let date = match info {
+            Some(i) if !i.early_access => i.release_date.clone().or(w.release_date.clone()),
+            _ => w.release_date.clone(),
+        };
+        // Se guarda aunque no cambie, para apuntar cuándo se miró.
+        let _ = state
+            .db
+            .set_release_date(&w.platform, &w.external_id, date.as_deref());
+        let has_upcoming = date.as_deref().is_some_and(|d| date_pending(d, &today));
+        if (early == Some(true) && !has_upcoming) || (info.is_none() && date.is_none()) {
+            to_search.push((w.platform.clone(), w.external_id.clone()));
+        }
+    }
+
+    // 2. Búsqueda en la web con el modelo, solo si está configurada y con un tope por sincronización.
+    if !search_available(&state.db).unwrap_or(false) {
+        return;
+    }
+    stream::iter(to_search.into_iter().take(10))
+        .map(|(platform, id)| async move {
+            let _ = search_trailer(state, &platform, &id).await;
+        })
+        .buffer_unordered(2)
+        .for_each(|_| async {})
+        .await;
 }
 
 #[tauri::command]
@@ -2447,6 +2540,17 @@ pub fn run() {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn pending_dates() {
+        let today = "2026-12-17";
+        assert!(date_pending("2026-12-20", today));
+        assert!(!date_pending("2026-12-01", today));
+        assert!(date_pending("2026-12", today));
+        assert!(!date_pending("2026-11", today));
+        assert!(date_pending("2026", today));
+        assert!(date_pending("2027-03", today));
+    }
 
     #[test]
     fn watch_targets() {

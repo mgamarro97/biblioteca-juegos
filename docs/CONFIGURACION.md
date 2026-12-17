@@ -285,7 +285,16 @@ Al pulsar **Actualizar todo** en un juego, la app comprueba si sigue en early ac
 Steam lo mira en la tienda; para el resto, lo busca el modelo. Un juego en early access cuenta como **no salido**
 hasta su versión 1.0. En las tarjetas, los juegos que ya salieron no muestran la fecha.
 
-El desplegable **Más filtros** de juegos y deseados tiene **Ya a la venta** y **Early access**.
+En **Deseados** no hace falta ir uno a uno: al pulsar **Sincronizar deseados** (o al sincronizar Steam), los juegos
+sin fecha, con la salida pendiente o en early access se completan solos:
+
+- Los de Steam toman de la tienda la fecha de salida («Sale el 17 de marzo de 2027», «en marzo de 2027» o «en 2027»)
+  y si siguen en early access.
+- Para la **fecha de la 1.0** de un early access, y para los deseados que no son de Steam, la busca el modelo en la web.
+  Hace falta la búsqueda configurada (Gemini, o Ollama con su clave de búsqueda); se buscan hasta 10 por sincronización.
+- Cada deseado se vuelve a mirar como mucho una vez al día.
+
+El desplegable **Más filtros** de juegos y deseados tiene **Ya a la venta**, **Early access** y **Aún no disponible**.
 
 ### Corregir datos con el asistente
 

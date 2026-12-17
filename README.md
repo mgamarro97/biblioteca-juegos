@@ -15,7 +15,8 @@ No lanza ni instala juegos. Todo se guarda en local, en una base SQLite dentro d
 - Nombre editable a mano desde la ficha (✎).
 - Series y películas agrupadas en secciones por año.
 - Portadas y fichas de IGDB (juegos) y TMDB (series y películas), con dónde verlas en streaming.
-- Tráileres de YouTube y fecha de salida; los early access cuentan como no salidos hasta la 1.0.
+- Tráileres de YouTube y fecha de salida; los early access cuentan como no salidos hasta la 1.0. En deseados, la fecha
+  de salida y la de la 1.0 de los early access se rellenan solas al sincronizar.
 - Filtros por plataforma, estado, etiqueta y "Más filtros" con casillas (ya a la venta, early access).
 - Orden por título, horas, año, **última vez jugado** (por defecto en juegos) o **última modificación**, que la app guarda sola.
 - **Actualizar todo** en cada ficha: busca de nuevo portada, tráiler, fecha y early access, y propone el nombre oficial si el tuyo no coincide.

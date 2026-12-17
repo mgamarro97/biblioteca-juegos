@@ -297,8 +297,20 @@ export async function previewInvoke<T>(cmd: string, args: Args = {}): Promise<T>
       return onlyInApp("Importar el Excel") as Promise<T & ImportPreview>;
     case "apply_excel_import":
       return onlyInApp("Importar el Excel") as Promise<T & ImportSummary>;
-    case "sync_wishlists":
-      return onlyInApp("Sincronizar deseados");
+    case "sync_wishlists": {
+      // Fechas inventadas a partir del título: en la app salen de la tienda de Steam o de la búsqueda web.
+      await new Promise((ok) => setTimeout(ok, 400));
+      for (const w of s.wishes) {
+        if (w.kind !== "juego" || w.releaseDate) continue;
+        const h = [...w.title].reduce((a, c) => (a * 31 + c.charCodeAt(0)) >>> 0, 7);
+        const month = String(1 + (h % 12)).padStart(2, "0");
+        if (h % 3 === 0) Object.assign(w, { earlyAccess: true, releaseDate: `2027-${month}` });
+        else Object.assign(w, { earlyAccess: false, releaseDate: `2027-${month}-${String(1 + (h % 28)).padStart(2, "0")}` });
+        w.trailerCheckedAt = Date.now() / 1000;
+      }
+      save();
+      return r(s.wishes.filter((w) => w.platform === "steam").length);
+    }
     case "save_ggdeals_key":
       previewGg = String(args.key ?? "").trim() ? Math.floor(Date.now() / 1000) : null;
       return r(undefined);

@@ -1079,6 +1079,21 @@ impl Db {
         Ok(rows.collect::<Result<_, _>>()?)
     }
 
+    /// Solo la fecha de salida, sin tocar el tráiler.
+    pub fn set_release_date(
+        &self,
+        platform: &str,
+        external_id: &str,
+        date: Option<&str>,
+    ) -> AppResult<()> {
+        self.conn().execute(
+            "INSERT INTO trailer (platform, external_id, release_date, updated_at) VALUES (?1, ?2, ?3, ?4)
+             ON CONFLICT(platform, external_id) DO UPDATE SET release_date = excluded.release_date, updated_at = excluded.updated_at",
+            params![platform, external_id, date, now()],
+        )?;
+        Ok(())
+    }
+
     /// Marca si un juego sigue en early access (sin versión 1.0). `None` = no se sabe.
     pub fn set_early_access(
         &self,
