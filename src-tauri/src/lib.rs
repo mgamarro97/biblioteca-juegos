@@ -1988,7 +1988,7 @@ fn setup_tray(app: &tauri::App) -> tauri::Result<()> {
         .show_menu_on_left_click(false)
         .on_menu_event(|app, e| match e.id.as_ref() {
             "abrir" => show_main(app),
-            "salir" => app.exit(0),
+            "salir" => quit_now(app),
             _ => {}
         })
         .on_tray_icon_event(|tray, e| {
@@ -2006,6 +2006,15 @@ fn setup_tray(app: &tauri::App) -> tauri::Result<()> {
     }
     tray.build(app)?;
     Ok(())
+}
+
+/// Cierra la app al momento, como hace el actualizador oficial de Tauri. El cierre normal
+/// (`app.exit`) desmonta la ventana, WebView2 y la bandeja poco a poco y a veces se quedaba
+/// colgado en Windows. SQLite ya tiene todo guardado; solo se quita antes el icono de la
+/// bandeja para que no quede uno fantasma junto al reloj.
+fn quit_now(app: &tauri::AppHandle) -> ! {
+    let _ = app.remove_tray_by_id("principal");
+    std::process::exit(0)
 }
 
 /// La primera vez que la X deja la app en segundo plano se explica, para que no parezca que no se cierra.
@@ -3016,12 +3025,8 @@ async fn install_update(app: tauri::AppHandle, state: State<'_, AppState>) -> Ap
     };
     let path = update::download(&state.http, &url, &info.latest).await?;
     update::launch_installer(&path)?;
-    // Se sale en seco, como el actualizador oficial de Tauri. Con `app.exit` la app se cerraba
-    // poco a poco (ventana, WebView2, icono de la bandeja) y a veces seguía viva cuando el
-    // instalador iba a sustituirla: el instalador se quedaba esperando y no volvía a abrirla.
-    // SQLite ya tiene todo guardado; solo se quita antes el icono para que no quede uno fantasma.
-    let _ = app.remove_tray_by_id("principal");
-    std::process::exit(0)
+    // Si la app siguiera viva, el instalador se quedaría esperando a que se cerrara.
+    quit_now(&app)
 }
 
 /// Una vuelta del chat del backlog: recibe la conversación y devuelve la respuesta.
@@ -3088,10 +3093,15 @@ pub fn run() {
                 let background = alerts_config(&state.db)
                     .map(|c| c.background)
                     .unwrap_or(true);
-                if window.label() == "main" && background {
-                    api.prevent_close();
-                    let _ = window.hide();
-                    tray_hint(window.app_handle(), &state.db);
+                if window.label() == "main" {
+                    if background {
+                        api.prevent_close();
+                        let _ = window.hide();
+                        tray_hint(window.app_handle(), &state.db);
+                    } else {
+                        // Sin segundo plano la X cierra la app del todo, también al momento.
+                        quit_now(window.app_handle());
+                    }
                 }
             }
         })
