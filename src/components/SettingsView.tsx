@@ -1210,7 +1210,7 @@ export default function SettingsView({ onChanged, onError }: Props) {
             </label>
             <label className="check">
               <input type="checkbox" checked={alertsConfig.episodes} onChange={() => toggleAlert("episodes")} />
-              Capítulos nuevos de las series que sigues (necesita TMDB)
+              Capítulos nuevos de las series que sigues y temporadas nuevas (anunciadas o que empiezan) de todas salvo las abandonadas (necesita TMDB)
             </label>
             <label className="check">
               <input type="checkbox" checked={alertsConfig.prices} onChange={() => toggleAlert("prices")} />

@@ -360,6 +360,9 @@ Al cerrar con la X la app **sigue en segundo plano** con su icono junto al reloj
   completa (día, mes y año); las fechas de los deseados de juegos se rellenan solas una vez al día.
 - **Capítulos nuevos** de las series que estás viendo, en pausa o al día. Necesita **TMDB** y que la serie tenga su
   ficha; la guía de capítulos se lee como mucho una vez al día por serie (antes si ya tocaba un capítulo anunciado).
+- **Temporadas nuevas** de todas tus series salvo las abandonadas: cuando se anuncia una y cuando empieza (aunque se
+  estrene con varios capítulos de golpe, sale como temporada nueva, no como capítulo nuevo). Va con el mismo interruptor
+  que los capítulos.
 - **Ofertas** de los juegos deseados de PC: cuando el mejor precio de gg.deals está al menos un **75 %** por debajo del
   precio normal (el porcentaje se cambia en Ajustes → Avisos). El precio normal es el de Steam sin rebaja en los
   deseados de Steam y, en el resto, el más alto que se ha visto en tiendas oficiales. Cada precio avisa una sola vez y

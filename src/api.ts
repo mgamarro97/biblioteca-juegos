@@ -164,6 +164,15 @@ export function announcedSeason(g: Pick<Game, "status" | "episodes">): { number:
   return g.episodes?.upcoming ?? null;
 }
 
+/** Fecha del próximo capítulo si no es el estreno de la temporada anunciada (eso es temporada nueva, no
+ * capítulo nuevo). */
+export function newEpisodeDate(g: Pick<Game, "status" | "episodes">, date: string | null | undefined): string | null {
+  if (!date) return null;
+  const up = announcedSeason(g);
+  if (up && (!up.airDate || date >= up.airDate)) return null;
+  return date;
+}
+
 /** "T5 anunciada · mar 2027" (mes y año para que quepa en la tarjeta); con fecha pasada o sin ella, solo
  * "T5 anunciada". */
 export function announcedLabel(up: { number: number; airDate: string | null }): string {
@@ -299,7 +308,7 @@ export interface Deal {
 }
 
 /** Aviso de la campana 🔔. */
-export type AlertKind = "estreno" | "capitulo" | "precio";
+export type AlertKind = "estreno" | "capitulo" | "temporada" | "precio";
 export interface Alert {
   id: number;
   kind: AlertKind;

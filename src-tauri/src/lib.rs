@@ -2175,31 +2175,70 @@ async fn run_alert_check(state: &AppState) -> AppResult<Vec<alerts::NewAlert>> {
             }
         }
     }
+    // Temporadas nuevas (anunciadas o que empiezan): de todas las series menos las abandonadas.
+    // Capítulos sueltos: solo de las que sigues.
     for g in games
         .iter()
-        .filter(|g| g.kind == kinds::SERIES && follows_series(g.status.as_deref()))
+        .filter(|g| g.kind == kinds::SERIES && wants_episodes(g.status.as_deref()))
     {
-        let Some(mark) = g.episodes.as_ref().and_then(alerts::last_aired) else {
+        let Some(guide) = g.episodes.as_ref() else {
             continue;
         };
-        let seen = state
-            .db
-            .alert_seen(&g.platform, &g.external_id, alerts::EPISODE)?;
-        if config.episodes {
-            found.extend(alerts::episode(
+        let mark = alerts::last_aired(guide);
+        if let Some(mark) = mark {
+            let seen = state
+                .db
+                .alert_seen(&g.platform, &g.external_id, alerts::EPISODE)?;
+            if config.episodes {
+                if follows_series(g.status.as_deref()) {
+                    found.extend(alerts::episode(
+                        &g.platform,
+                        &g.external_id,
+                        &g.title,
+                        seen.as_deref(),
+                        mark,
+                    ));
+                }
+                found.extend(alerts::season_start(
+                    &g.platform,
+                    &g.external_id,
+                    &g.title,
+                    seen.as_deref(),
+                    mark,
+                ));
+            }
+            // Se apunta aunque el aviso esté apagado: al encenderlo no avisa de lo ya emitido.
+            state.db.set_alert_seen(
+                &g.platform,
+                &g.external_id,
+                alerts::EPISODE,
+                &alerts::episode_value(mark),
+            )?;
+        }
+        // Se apunta la temporada más alta conocida, para avisar cuando se anuncie la siguiente.
+        let known = guide
+            .upcoming
+            .as_ref()
+            .map(|u| u.number)
+            .or(mark.map(|m| m.0))
+            .unwrap_or(0);
+        if let Some(up) = guide.upcoming.as_ref().filter(|_| config.episodes) {
+            let seen = state
+                .db
+                .alert_seen(&g.platform, &g.external_id, alerts::ANNOUNCED)?;
+            found.extend(alerts::season_announced(
                 &g.platform,
                 &g.external_id,
                 &g.title,
                 seen.as_deref(),
-                mark,
+                up,
             ));
         }
-        // Se apunta aunque el aviso esté apagado: al encenderlo no avisa de lo ya emitido.
         state.db.set_alert_seen(
             &g.platform,
             &g.external_id,
-            alerts::EPISODE,
-            &alerts::episode_value(mark),
+            alerts::ANNOUNCED,
+            &known.to_string(),
         )?;
     }
     for w in &wishes {
