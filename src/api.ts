@@ -86,6 +86,9 @@ export interface Game {
   tags: string[];
   meta: GameMeta | null;
   watch?: WatchInfo | null;
+  trailerUrl?: string | null;
+  releaseDate?: string | null;
+  trailerCheckedAt?: number | null;
 }
 
 export interface WatchInfo {
@@ -140,6 +143,9 @@ export interface Wish {
   console: string | null;
   notes: string | null;
   watch?: WatchInfo | null;
+  trailerUrl?: string | null;
+  releaseDate?: string | null;
+  trailerCheckedAt?: number | null;
 }
 
 export interface NewWish {
@@ -318,6 +324,11 @@ export const api = {
   saveOllamaSearchKey: (key: string) => invoke<void>("save_ollama_search_key", { key }),
   setExcelSource: (source: string) => invoke<void>("set_excel_source", { source }),
   syncExcelSource: (force: boolean) => invoke<ExcelSync>("sync_excel_source", { force }),
+  findTrailer: (k: Key) => invoke<{ url: string | null; releaseDate: string | null }>("find_trailer", { ...k }),
+  setTrailer: (k: Key, url: string | null, releaseDate: string | null) =>
+    invoke<void>("set_trailer", { ...k, url, releaseDate }),
+  fetchMissingTrailers: (kind: Kind) =>
+    invoke<{ found: number; notFound: number }>("fetch_missing_trailers", { kind }),
   backlogChat: (messages: ChatMessage[]) => invoke<string>("backlog_chat", { messages }),
 };
 
@@ -341,6 +352,32 @@ export async function enrichAfterImport(s: Settings | null): Promise<string> {
     return ` Dónde verlas, buscado con el modelo local: ${a.updated + b.updated} títulos.`;
   }
   return "";
+}
+
+/** Id de un vídeo de YouTube (watch?v=, youtu.be/, /embed/, /shorts/). */
+export function youtubeId(url: string | null | undefined): string | null {
+  if (!url) return null;
+  const m = url.match(/(?:youtube\.com\/(?:watch\?(?:.*&)?v=|embed\/|shorts\/)|youtu\.be\/)([A-Za-z0-9_-]{11})/);
+  return m ? m[1] : null;
+}
+
+const MONTHS = ["enero", "febrero", "marzo", "abril", "mayo", "junio", "julio", "agosto", "septiembre", "octubre", "noviembre", "diciembre"];
+
+/** "2025-09-25" → "25 de septiembre de 2025"; "2026-03" → "marzo de 2026"; "2027" → "2027". */
+export function formatRelease(date: string | null | undefined): string | null {
+  if (!date) return null;
+  const [y, m, d] = date.split("-").map(Number);
+  if (!m) return String(y);
+  if (!d) return `${MONTHS[m - 1]} de ${y}`;
+  return `${d} de ${MONTHS[m - 1]} de ${y}`;
+}
+
+/** La fecha de salida aún no ha llegado (con solo año o mes, cuenta el final de ese periodo). */
+export function isUpcoming(date: string | null | undefined): boolean {
+  if (!date) return false;
+  const [y, m, d] = date.split("-").map(Number);
+  const end = new Date(y, m ? (d ? m - 1 : m) : 12, d ?? 0, 23, 59);
+  return end.getTime() > Date.now();
 }
 
 export function errorText(e: unknown): string {

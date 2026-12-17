@@ -16,6 +16,7 @@ import {
   Tag,
 } from "../api";
 import Cover from "./Cover";
+import { TrailerBox } from "./Trailer";
 
 interface Props {
   kind: Kind;
@@ -192,6 +193,17 @@ export default function GameDetail({ kind, game, allTags, onClose, onChanged, on
         </select>
       </label>
       )}
+
+      <TrailerBox
+        kind={kind}
+        platform={game.platform}
+        externalId={game.externalId}
+        title={game.title}
+        trailerUrl={game.trailerUrl}
+        releaseDate={game.releaseDate}
+        onChanged={onChanged}
+        onError={onError}
+      />
 
       {!isGame && (
         <div className="watch-box">

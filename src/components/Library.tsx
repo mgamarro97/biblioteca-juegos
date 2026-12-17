@@ -6,6 +6,7 @@ import {
   formatHours,
   Game,
   showsWatchOnCard,
+  isUpcoming,
   Kind,
   KINDS,
   PLATFORM_LABELS,
@@ -17,6 +18,7 @@ import {
   watchSummary,
 } from "../api";
 import Cover from "./Cover";
+import { ReleaseLabel } from "./Trailer";
 import GameDetail from "./GameDetail";
 
 type Sort = "titulo" | "horas" | "anio" | "reciente";
@@ -84,6 +86,21 @@ export default function Library({ kind, games, tags, onChanged, onError, backlog
   const [syncing, setSyncing] = useState(false);
   const [message, setMessage] = useState<string | null>(null);
   const services = useMemo(() => [...new Set(games.flatMap((g) => watchServices(g.watch)))].sort(), [games]);
+
+  const [trailers, setTrailers] = useState(false);
+  const fetchTrailers = async () => {
+    setTrailers(true);
+    setMessage(null);
+    try {
+      const r = await api.fetchMissingTrailers(kind);
+      setMessage(`Tráileres: ${r.found} encontrados, ${r.notFound} sin tráiler claro.`);
+      await onChanged();
+    } catch (e) {
+      onError(errorText(e));
+    } finally {
+      setTrailers(false);
+    }
+  };
 
   const syncWatch = async () => {
     setSyncing(true);
@@ -219,6 +236,19 @@ export default function Library({ kind, games, tags, onChanged, onError, backlog
               {syncing ? "Actualizando…" : "Actualizar dónde verlo"}
             </button>
           )}
+          {(backlog || !isGame) && (
+            <button
+              onClick={fetchTrailers}
+              disabled={trailers}
+              title={
+                isGame
+                  ? "Busca con el modelo local el tráiler y la fecha de salida de los juegos del backlog que aún no lo tienen"
+                  : "Busca con el modelo local el tráiler y la fecha de estreno de lo pendiente que aún no lo tiene"
+              }
+            >
+              {trailers ? "Buscando tráileres…" : "Buscar tráileres"}
+            </button>
+          )}
           {!backlog && addForm}
         </div>
         {backlog && (
@@ -255,6 +285,7 @@ export default function Library({ kind, games, tags, onChanged, onError, backlog
                       {g.completedYear ? ` · ${g.completedYear}` : ""}
                     </span>
                   )}
+                  {isUpcoming(g.releaseDate) && <ReleaseLabel date={g.releaseDate} kind={kind} />}
                   {showsWatchOnCard(g) && (
                     <span className={`watch ${g.watch ? "" : "unknown"}`} title={watchSummary(g.watch) ?? undefined}>
                       {g.watch ? watchSummary(g.watch) : "Dónde verlo: sin datos"}

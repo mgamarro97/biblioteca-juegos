@@ -606,6 +606,9 @@ mod tests {
             tags: vec![],
             meta: None,
             watch: None,
+            trailer_url: None,
+            release_date: None,
+            trailer_checked_at: None,
         }
     }
 

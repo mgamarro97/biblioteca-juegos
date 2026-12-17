@@ -655,6 +655,106 @@ async fn save_ollama_search_key(state: State<'_, AppState>, key: String) -> AppR
     state.db.set_setting(KEY_OLLAMA_SEARCH, key)
 }
 
+/// Ollama + clave de búsqueda web, o un error que explica qué falta.
+fn search_config(db: &Db) -> AppResult<(String, String, String)> {
+    let key = db.get_setting(KEY_OLLAMA_SEARCH)?.ok_or_else(|| {
+        AppError::Invalid("Conecta la búsqueda web de Ollama en Ajustes → Chat del backlog".into())
+    })?;
+    let (url, model) = ollama_config(db)?;
+    Ok((url, model, key))
+}
+
+#[derive(Serialize)]
+#[serde(rename_all = "camelCase")]
+struct TrailerView {
+    url: Option<String>,
+    release_date: Option<String>,
+}
+
+/// Título, año, tráiler y fecha guardados de un elemento de la biblioteca o de los deseados.
+type ItemInfo = (String, Option<i64>, Option<String>, Option<String>);
+
+fn lookup_item(db: &Db, platform: &str, external_id: &str) -> AppResult<ItemInfo> {
+    if let Some(g) = db.list_games()?.into_iter().find(|g| g.platform == platform && g.external_id == external_id) {
+        let year = g.meta.as_ref().and_then(|m| m.release_year);
+        return Ok((g.title, year, g.trailer_url, g.release_date));
+    }
+    if let Some(w) = db.list_wishlist()?.into_iter().find(|w| w.platform == platform && w.external_id == external_id) {
+        return Ok((w.title, None, w.trailer_url, w.release_date));
+    }
+    Err(AppError::Invalid("No encuentro ese elemento".into()))
+}
+
+/// Busca con el modelo local el tráiler de YouTube y la fecha de salida, y los guarda.
+/// Si no encuentra algo, se mantiene lo que hubiera (por ejemplo un enlace puesto a mano).
+async fn search_trailer(state: &AppState, platform: &str, external_id: &str) -> AppResult<TrailerView> {
+    let (url, model, key) = search_config(&state.db)?;
+    let (title, year, old_url, old_date) = lookup_item(&state.db, platform, external_id)?;
+    let kind = kinds::kind_of(platform);
+    let found = ollama::find_trailer(&state.http, &url, &model, &key, kind, &title, year).await?;
+    let view = TrailerView { url: found.url.or(old_url), release_date: found.release_date.or(old_date) };
+    state.db.set_trailer(platform, external_id, view.url.as_deref(), view.release_date.as_deref())?;
+    Ok(view)
+}
+
+#[tauri::command]
+async fn find_trailer(state: State<'_, AppState>, platform: String, external_id: String) -> AppResult<TrailerView> {
+    search_trailer(&state, &platform, &external_id).await
+}
+
+/// Pone a mano el tráiler (cualquier enlace de YouTube) y la fecha de salida.
+#[tauri::command]
+fn set_trailer(
+    state: State<'_, AppState>,
+    platform: String,
+    external_id: String,
+    url: Option<String>,
+    release_date: Option<String>,
+) -> AppResult<()> {
+    let url = match url.as_deref().map(str::trim).filter(|u| !u.is_empty()) {
+        Some(u) => Some(ollama::youtube_url(
+            &ollama::youtube_id(u).ok_or_else(|| AppError::Invalid("Ese enlace no es un vídeo de YouTube".into()))?,
+        )),
+        None => None,
+    };
+    state.db.set_trailer(&platform, &external_id, url.as_deref(), release_date.as_deref())
+}
+
+#[derive(Serialize)]
+#[serde(rename_all = "camelCase")]
+struct TrailerSummary {
+    found: usize,
+    not_found: usize,
+}
+
+/// Busca tráiler y fecha de lo pendiente que aún no se ha buscado: el backlog en juegos,
+/// lo pendiente en series y películas, y todos los deseados de ese tipo.
+#[tauri::command]
+async fn fetch_missing_trailers(state: State<'_, AppState>, kind: String) -> AppResult<TrailerSummary> {
+    let kind = kinds::validate(&kind)?;
+    search_config(&state.db)?;
+    let mut targets: Vec<(String, String)> = Vec::new();
+    for g in state.db.list_games()?.into_iter().filter(|g| g.kind == kind && g.trailer_checked_at.is_none()) {
+        let pending = if kind == kinds::GAME { ollama::in_backlog(&g) } else { matches!(g.status.as_deref(), None | Some("sin_empezar")) };
+        if pending {
+            targets.push((g.platform, g.external_id));
+        }
+    }
+    for w in state.db.list_wishlist()?.into_iter().filter(|w| w.kind == kind && w.trailer_checked_at.is_none()) {
+        targets.push((w.platform, w.external_id));
+    }
+    let mut summary = TrailerSummary { found: 0, not_found: 0 };
+    for (platform, id) in targets {
+        let t = search_trailer(&state, &platform, &id).await?;
+        if t.url.is_some() {
+            summary.found += 1;
+        } else {
+            summary.not_found += 1;
+        }
+    }
+    Ok(summary)
+}
+
 /// Una vuelta del chat del backlog: recibe la conversación y devuelve la respuesta.
 #[tauri::command]
 async fn backlog_chat(state: State<'_, AppState>, messages: Vec<ollama::ChatMessage>) -> AppResult<String> {
@@ -718,6 +818,9 @@ pub fn run() {
             save_ollama_search_key,
             set_excel_source,
             sync_excel_source,
+            find_trailer,
+            set_trailer,
+            fetch_missing_trailers,
         ])
         .run(tauri::generate_context!())
         .expect("error al arrancar la aplicación");

@@ -88,6 +88,15 @@ CREATE TABLE IF NOT EXISTS game_meta (
     platforms    TEXT,
     PRIMARY KEY (platform, external_id)
 );
+-- Tráiler de YouTube y fecha de salida de un juego (buscados con el modelo local o puestos a mano).
+CREATE TABLE IF NOT EXISTS trailer (
+    platform     TEXT NOT NULL,
+    external_id  TEXT NOT NULL,
+    url          TEXT,
+    release_date TEXT,
+    updated_at   INTEGER NOT NULL,
+    PRIMARY KEY (platform, external_id)
+);
 -- Dónde ver series y películas (TMDB / JustWatch), para la biblioteca y los deseados.
 CREATE TABLE IF NOT EXISTS watch (
     platform    TEXT NOT NULL,
@@ -146,6 +155,12 @@ pub struct GameView {
     pub tags: Vec<String>,
     pub meta: Option<GameMeta>,
     pub watch: Option<WatchInfo>,
+    /// Tráiler de YouTube (https://www.youtube.com/watch?v=…).
+    pub trailer_url: Option<String>,
+    /// Fecha de salida del juego: "2025-09-04", "2026-03" o "2027".
+    pub release_date: Option<String>,
+    /// Cuándo se buscó el tráiler por última vez (aunque no se encontrara).
+    pub trailer_checked_at: Option<i64>,
 }
 
 /// Ficha de un juego en IGDB.
@@ -183,6 +198,9 @@ pub struct WishView {
     pub console: Option<String>,
     pub notes: Option<String>,
     pub watch: Option<WatchInfo>,
+    pub trailer_url: Option<String>,
+    pub release_date: Option<String>,
+    pub trailer_checked_at: Option<i64>,
 }
 
 #[derive(Debug, Serialize, PartialEq)]
@@ -343,8 +361,9 @@ impl Db {
                     (SELECT group_concat(t.name, char(31)) FROM game_tags gt JOIN tags t ON t.id = gt.tag_id
                       WHERE gt.platform = g.platform AND gt.external_id = g.external_id),
                     u.console, m.igdb_id, m.name, m.cover_url, m.release_year, m.genres, m.summary, m.platforms,
-                    u.season, u.episode, w.data
+                    u.season, u.episode, w.data, tr.url, tr.release_date, tr.updated_at
              FROM games g
+             LEFT JOIN trailer tr ON tr.platform = g.platform AND tr.external_id = g.external_id
              LEFT JOIN watch w ON w.platform = g.platform AND w.external_id = g.external_id
              LEFT JOIN user_data u ON u.platform = g.platform AND u.external_id = g.external_id
              LEFT JOIN game_meta m ON m.platform = g.platform AND m.external_id = g.external_id
@@ -374,6 +393,9 @@ impl Db {
                 season: r.get(19)?,
                 episode: r.get(20)?,
                 watch: parse_watch(r.get(21)?),
+                trailer_url: r.get(22)?,
+                release_date: r.get(23)?,
+                trailer_checked_at: r.get(24)?,
                 meta: match r.get::<_, Option<i64>>(12)? {
                     Some(igdb_id) => Some(GameMeta {
                         igdb_id,
@@ -466,6 +488,7 @@ impl Db {
             params![platform, external_id],
         )?;
         conn.execute("DELETE FROM watch WHERE platform = ?1 AND external_id = ?2", params![platform, external_id])?;
+        conn.execute("DELETE FROM trailer WHERE platform = ?1 AND external_id = ?2", params![platform, external_id])?;
         Ok(())
     }
 
@@ -480,10 +503,13 @@ impl Db {
     pub fn list_wishlist(&self) -> AppResult<Vec<WishView>> {
         let conn = self.conn();
         let mut stmt = conn.prepare(
-            "SELECT platform, external_id, title, added_at, priority, price, original_price, discount_pct, cover_url, store_url,
-                    store_label, notes, console,
-                    (SELECT data FROM watch w WHERE w.platform = wishlist.platform AND w.external_id = wishlist.external_id)
-             FROM wishlist ORDER BY COALESCE(priority, 1e9), title COLLATE NOCASE",
+            "SELECT wishlist.platform, wishlist.external_id, title, added_at, priority, price, original_price, discount_pct,
+                    cover_url, store_url, store_label, notes, console,
+                    (SELECT data FROM watch w WHERE w.platform = wishlist.platform AND w.external_id = wishlist.external_id),
+                    tr.url, tr.release_date, tr.updated_at
+             FROM wishlist
+             LEFT JOIN trailer tr ON tr.platform = wishlist.platform AND tr.external_id = wishlist.external_id
+             ORDER BY COALESCE(priority, 1e9), title COLLATE NOCASE",
         )?;
         let rows = stmt.query_map([], |r| {
             let platform: String = r.get(0)?;
@@ -503,6 +529,9 @@ impl Db {
                 notes: r.get(11)?,
                 console: r.get(12)?,
                 watch: parse_watch(r.get(13)?),
+                trailer_url: r.get(14)?,
+                release_date: r.get(15)?,
+                trailer_checked_at: r.get(16)?,
             })
         })?;
         Ok(rows.collect::<Result<_, _>>()?)
@@ -553,7 +582,7 @@ impl Db {
     pub fn delete_game(&self, platform: &str, external_id: &str) -> AppResult<()> {
         let mut conn = self.conn();
         let tx = conn.transaction()?;
-        for table in ["games", "user_data", "game_tags", "game_meta", "watch"] {
+        for table in ["games", "user_data", "game_tags", "game_meta", "watch", "trailer"] {
             tx.execute(
                 &format!("DELETE FROM {table} WHERE platform = ?1 AND external_id = ?2"),
                 params![platform, external_id],
@@ -607,6 +636,16 @@ impl Db {
             "INSERT INTO user_data (platform, external_id, season, episode) VALUES (?1, ?2, ?3, ?4)
              ON CONFLICT(platform, external_id) DO UPDATE SET season = excluded.season, episode = excluded.episode",
             params![platform, external_id, season, episode],
+        )?;
+        Ok(())
+    }
+
+    /// Guarda el tráiler y la fecha de salida (vacíos se guardan como NULL).
+    pub fn set_trailer(&self, platform: &str, external_id: &str, url: Option<&str>, release_date: Option<&str>) -> AppResult<()> {
+        let clean = |v: Option<&str>| v.map(str::trim).filter(|v| !v.is_empty()).map(str::to_owned);
+        self.conn().execute(
+            "INSERT OR REPLACE INTO trailer (platform, external_id, url, release_date, updated_at) VALUES (?1, ?2, ?3, ?4, ?5)",
+            params![platform, external_id, clean(url), clean(release_date), now()],
         )?;
         Ok(())
     }

@@ -280,6 +280,18 @@ export async function previewInvoke<T>(cmd: string, args: Args = {}): Promise<T>
       return r({ configured: false, imported: false, summary: null, linked: 0 });
     case "set_excel_source":
       return onlyInApp("Vincular el Excel");
+    case "find_trailer":
+    case "fetch_missing_trailers":
+      return onlyInApp("Buscar tráileres con el modelo local");
+    case "set_trailer": {
+      const url = (args.url as string | null) ?? null;
+      const releaseDate = (args.releaseDate as string | null) ?? null;
+      await update(args, (g) => Object.assign(g, { trailerUrl: url, releaseDate, trailerCheckedAt: Date.now() / 1000 }));
+      const w = s.wishes.find((x) => x.platform === args.platform && x.externalId === args.externalId);
+      if (w) Object.assign(w, { trailerUrl: url, releaseDate });
+      save();
+      return r(undefined);
+    }
     case "save_ollama_search_key":
       return onlyInApp("La búsqueda web de Ollama");
     case "backlog_chat": {

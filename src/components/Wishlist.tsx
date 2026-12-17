@@ -1,6 +1,7 @@
 import { FormEvent, useMemo, useState } from "react";
 import { api, DEFAULT_CONSOLES, errorText, Game, isOwn, Kind, openExternal, PLATFORM_LABELS, Wish, watchSummary } from "../api";
 import Cover from "./Cover";
+import { ReleaseLabel, TrailerPlayer } from "./Trailer";
 
 interface Props {
   kind: Kind;
@@ -30,6 +31,7 @@ export default function Wishlist({ kind, wishes, games, onChanged, onError }: Pr
   const [message, setMessage] = useState<string | null>(null);
   const empty = { title: "", console: "", storeLabel: "", url: "", notes: "" };
   const [form, setForm] = useState(empty);
+  const [playing, setPlaying] = useState<Wish | null>(null);
 
   const platforms = useMemo(() => [...new Set(wishes.map((w) => w.platform))].sort(), [wishes]);
   const owned = useMemo(() => new Set(games.map((g) => norm(g.title))), [games]);
@@ -102,6 +104,18 @@ export default function Wishlist({ kind, wishes, games, onChanged, onError }: Pr
         )}
         <button onClick={sync} disabled={busy}>
           {busy ? "Un momento…" : isGame ? "Sincronizar deseados" : "Actualizar dónde verlo"}
+        </button>
+        <button
+          onClick={() =>
+            run(async () => {
+              const r = await api.fetchMissingTrailers(kind);
+              return `Tráileres: ${r.found} encontrados, ${r.notFound} sin tráiler claro.`;
+            })
+          }
+          disabled={busy}
+          title="Busca con el modelo local el tráiler y la fecha de salida de los deseados que aún no lo tienen"
+        >
+          Buscar tráileres
         </button>
         <button className="primary" onClick={() => setAdding((a) => !a)} disabled={busy}>
           {adding ? "Cancelar" : "Añadir deseado"}
@@ -185,9 +199,28 @@ export default function Wishlist({ kind, wishes, games, onChanged, onError }: Pr
                 {w.originalPrice && w.discountPct ? <span className="old-price">{w.originalPrice}</span> : null}
               </span>
               {!isGame && watchSummary(w.watch) && <span className="watch">{watchSummary(w.watch)}</span>}
+              <ReleaseLabel date={w.releaseDate} kind={kind} />
               {owned.has(norm(w.title)) && <span className="status s-completado">Ya en tu biblioteca</span>}
               {w.notes && <span className="note">{w.notes}</span>}
               <span className="card-actions">
+                {w.trailerUrl ? (
+                  <button onClick={() => setPlaying(w)} title="Ver el tráiler">
+                    ▶ Tráiler
+                  </button>
+                ) : (
+                  <button
+                    onClick={() =>
+                      run(async () => {
+                        const r = await api.findTrailer({ platform: w.platform, externalId: w.externalId });
+                        return r.url ? undefined : `No he encontrado un tráiler claro de ${w.title}.`;
+                      })
+                    }
+                    disabled={busy}
+                    title="Busca con el modelo local el tráiler y la fecha de salida"
+                  >
+                    Buscar tráiler
+                  </button>
+                )}
                 {w.storeUrl && (
                   <button onClick={() => openExternal(w.storeUrl!)} title="Abrir en la tienda">
                     Abrir
@@ -203,6 +236,7 @@ export default function Wishlist({ kind, wishes, games, onChanged, onError }: Pr
           </div>
         ))}
       </div>
+      {playing?.trailerUrl && <TrailerPlayer url={playing.trailerUrl} title={playing.title} onClose={() => setPlaying(null)} />}
     </section>
   );
 }

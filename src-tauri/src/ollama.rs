@@ -346,6 +346,128 @@ pub async fn find_watch(
     })
 }
 
+/// Id de un vídeo de YouTube a partir de su URL (watch?v=, youtu.be/, /embed/, /shorts/).
+pub fn youtube_id(url: &str) -> Option<String> {
+    let url = url.trim();
+    let after = |marker: &str| url.find(marker).map(|i| &url[i + marker.len()..]);
+    let raw = if url.contains("youtube.com/watch") {
+        url.split(['?', '&']).find_map(|p| p.strip_prefix("v="))
+    } else {
+        after("youtu.be/").or_else(|| after("/embed/")).or_else(|| after("/shorts/"))
+    }?;
+    let id: String = raw.chars().take_while(|c| c.is_ascii_alphanumeric() || *c == '-' || *c == '_').collect();
+    (id.len() == 11).then_some(id)
+}
+
+pub fn youtube_url(id: &str) -> String {
+    format!("https://www.youtube.com/watch?v={id}")
+}
+
+#[derive(Debug, Default, PartialEq)]
+pub struct Trailer {
+    pub url: Option<String>,
+    pub release_date: Option<String>,
+}
+
+#[derive(Deserialize)]
+struct TrailerPick {
+    #[serde(default)]
+    trailer: i64,
+    #[serde(default)]
+    release_date: String,
+}
+
+/// Fecha en formato AAAA-MM-DD, AAAA-MM o AAAA; cualquier otra cosa se descarta.
+fn clean_date(d: &str) -> Option<String> {
+    let d = d.trim();
+    let parts: Vec<&str> = d.split('-').collect();
+    let ok = match parts.as_slice() {
+        [y] => y.len() == 4,
+        [y, m] => y.len() == 4 && m.len() == 2,
+        [y, m, day] => y.len() == 4 && m.len() == 2 && day.len() == 2,
+        _ => false,
+    } && parts.iter().all(|p| p.chars().all(|c| c.is_ascii_digit()));
+    ok.then(|| d.to_owned())
+}
+
+/// (palabra para buscar, cómo nombrarlo en la frase, palabra para la fecha)
+fn kind_words(kind: &str) -> (&'static str, &'static str, &'static str) {
+    match kind {
+        k if k == kinds::SERIES => ("serie", "de la serie", "estreno"),
+        k if k == kinds::MOVIE => ("película", "de la película", "estreno"),
+        _ => ("videojuego", "del videojuego", "lanzamiento"),
+    }
+}
+
+/// Busca en la web el tráiler de YouTube y la fecha de salida de un juego, serie o película.
+/// El modelo solo elige entre los vídeos que devuelve la búsqueda, así que no se inventa enlaces.
+#[allow(clippy::too_many_arguments)]
+pub async fn find_trailer(
+    http: &reqwest::Client,
+    url: &str,
+    model: &str,
+    api_key: &str,
+    kind: &str,
+    title: &str,
+    year: Option<i64>,
+) -> AppResult<Trailer> {
+    let (what, of_what, launch) = kind_words(kind);
+    let year_txt = year.map(|y| format!(" {y}")).unwrap_or_default();
+    let videos_q = format!("{title}{year_txt} {what} official trailer youtube");
+    let date_q = format!("{title} {what} fecha de {launch}");
+    let videos = web_search(http, api_key, &videos_q).await?;
+    let dates = web_search(http, api_key, &date_q).await.unwrap_or_default();
+
+    // Candidatos: vídeos de YouTube distintos que aparecen en los resultados.
+    let mut candidates: Vec<(String, &SearchResult)> = Vec::new();
+    for r in videos.iter().chain(dates.iter()) {
+        if let Some(id) = youtube_id(&r.url).filter(|id| !candidates.iter().any(|(c, _)| c == id)) {
+            candidates.push((id, r));
+        }
+    }
+
+    let mut prompt = format!(
+        "Busco el tráiler oficial en YouTube y la fecha de {launch} {of_what} «{title}»{year_txt}.\n\
+         1) Elige el número del vídeo que sea el tráiler (mejor el oficial o el de lanzamiento) de ese mismo título, \
+         o -1 si ninguno lo es.\n\
+         2) Da la fecha de {launch} (en España o mundial) en formato AAAA-MM-DD, o AAAA-MM o AAAA si solo se sabe eso, \
+         según los resultados; si no aparece, deja una cadena vacía.\n\nVÍDEOS:\n"
+    );
+    for (i, (_, r)) in candidates.iter().enumerate() {
+        let snippet: String = r.content.chars().take(300).collect();
+        prompt.push_str(&format!("{i}. {} — {}\n", r.title, snippet.replace('\n', " ")));
+    }
+    if candidates.is_empty() {
+        prompt.push_str("(ninguno)\n");
+    }
+    prompt.push_str("\nRESULTADOS SOBRE LA FECHA:\n");
+    for r in dates.iter().chain(videos.iter()).take(8) {
+        let snippet: String = r.content.chars().take(500).collect();
+        prompt.push_str(&format!("### {}\n{}\n\n", r.title, snippet));
+    }
+
+    let schema = json!({
+        "type": "object",
+        "properties": { "trailer": { "type": "integer" }, "release_date": { "type": "string" } },
+        "required": ["trailer", "release_date"],
+    });
+    let body = json!({
+        "model": model,
+        "messages": [{ "role": "user", "content": prompt }],
+        "stream": false,
+        "think": false,
+        "format": schema,
+        "options": { "temperature": 0, "num_ctx": 8192 },
+    });
+    let text = post_chat(http, url, model, body).await?;
+    let pick: TrailerPick = serde_json::from_str(text.trim()).unwrap_or(TrailerPick { trailer: -1, release_date: String::new() });
+    let chosen = usize::try_from(pick.trailer).ok().and_then(|i| candidates.get(i));
+    Ok(Trailer {
+        url: chosen.map(|(id, _)| youtube_url(id)),
+        release_date: clean_date(&pick.release_date),
+    })
+}
+
 fn effective_minutes(g: &GameView) -> i64 {
     g.playtime_override_minutes.unwrap_or(g.playtime_minutes)
 }
@@ -444,6 +566,9 @@ mod tests {
             tags: vec![],
             meta: None,
             watch: None,
+            trailer_url: None,
+            release_date: None,
+            trailer_checked_at: None,
         }
     }
 
@@ -492,6 +617,26 @@ mod tests {
     }
 
     #[test]
+    fn youtube_ids() {
+        let id = "dQw4w9WgXcQ";
+        assert_eq!(youtube_id(&format!("https://www.youtube.com/watch?v={id}&t=3")).as_deref(), Some(id));
+        assert_eq!(youtube_id(&format!("https://m.youtube.com/watch?feature=x&v={id}")).as_deref(), Some(id));
+        assert_eq!(youtube_id(&format!("https://youtu.be/{id}?si=abc")).as_deref(), Some(id));
+        assert_eq!(youtube_id(&format!("https://www.youtube.com/embed/{id}")).as_deref(), Some(id));
+        assert_eq!(youtube_id("https://www.youtube.com/@canal"), None);
+        assert_eq!(youtube_id("https://example.com/watch?v=dQw4w9WgXcQ"), None);
+    }
+
+    #[test]
+    fn dates() {
+        assert_eq!(clean_date("2026-11-19").as_deref(), Some("2026-11-19"));
+        assert_eq!(clean_date(" 2027 ").as_deref(), Some("2027"));
+        assert_eq!(clean_date("2026-03").as_deref(), Some("2026-03"));
+        assert_eq!(clean_date("19 de noviembre"), None);
+        assert_eq!(clean_date(""), None);
+    }
+
+    #[test]
     fn thinking_is_removed() {
         assert_eq!(strip_thinking("<think>hmm</think>\n\nJuega a X"), "Juega a X");
         assert_eq!(strip_thinking(" Hola "), "Hola");
@@ -525,5 +670,7 @@ mod live {
         let info = find_watch(&http, &url, &model, "clave", kinds::MOVIE, "Highlander", Some(1986), "ES", 1).await.unwrap();
         println!("{info:?}");
         assert_eq!(info.source.as_deref(), Some(SEARCH_SOURCE));
+        let t = find_trailer(&http, &url, &model, "clave", kinds::GAME, "Hades II", None).await.unwrap();
+        println!("{t:?}");
     }
 }

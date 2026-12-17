@@ -20,7 +20,7 @@
       }
     ],
     "security": {
-      "csp": "default-src 'self'; connect-src 'self' ipc: http://ipc.localhost; img-src 'self' https://*.steamstatic.com https://images.igdb.com https://image.tmdb.org data:; style-src 'self' 'unsafe-inline'"
+      "csp": "default-src 'self'; connect-src 'self' ipc: http://ipc.localhost; img-src 'self' https://*.steamstatic.com https://images.igdb.com https://image.tmdb.org https://i.ytimg.com data:; frame-src https://www.youtube-nocookie.com https://www.youtube.com; style-src 'self' 'unsafe-inline'"
     }
   },
   "bundle": {

@@ -11,7 +11,7 @@ de tu ordenador: se guardan en la base de datos local de la app.
 | [3b. Conectar TMDB](#3b-conectar-tmdb) | Pósters y fichas de series y películas | Muy recomendable |
 | [4. Importar tu Excel](#4-importar-tu-excel) | Historial de juegos, series y películas | No |
 | [5. Buscar fichas y portadas](#5-buscar-fichas-y-portadas) | Portadas de los juegos del Excel | No |
-| [6. Chat del backlog con Ollama](#6-chat-del-backlog-con-ollama) | Elegir a qué jugar y dónde ver series y películas | No |
+| [6. Chat del backlog con Ollama](#6-chat-del-backlog-con-ollama) | Elegir a qué jugar, dónde ver series y películas, tráileres | No |
 
 ## 1. Instalar la app
 
@@ -178,6 +178,19 @@ TMDB o el título no tenga ficha de TMDB. Si tienes las dos cosas, TMDB manda po
 envía a ollama.com el título que se busca. Al ser un resumen de una búsqueda, puede equivocarse: la ficha enlaza
 al resultado para comprobarlo.
 
+### Tráileres y fechas de salida
+
+Con la misma clave de búsqueda web, el modelo local busca el tráiler en YouTube y la fecha de salida (o de estreno)
+de juegos, series y películas. El modelo solo elige entre los vídeos de YouTube que devuelve la búsqueda, así que no
+se inventa enlaces, pero puede escoger uno que no sea el oficial: en la ficha puedes buscar otra vez o pegar tú el
+enlace con **Editar**.
+
+- En la ficha de cualquier juego, serie o película: bloque **Tráiler** → **Buscar**. La miniatura abre el visor
+  (Esc para cerrar); **Abrir en YouTube** lo abre en el navegador.
+- **Buscar tráileres** en Backlog (juegos), en la biblioteca de series y películas (lo pendiente) y en Deseados busca
+  de una vez los que aún no se han buscado.
+- Las fechas futuras salen en las tarjetas ("Sale en marzo de 2027", "Se estrena el …").
+
 ## Dónde se guardan tus datos
 
 Todo está en `%APPDATA%\com.mgamarro.bibliotecajuegos\biblioteca.sqlite3`, con tus claves de Steam e IGDB. Para
@@ -197,4 +210,5 @@ hacer una copia de seguridad, cierra la app y copia ese fichero. Para empezar de
 | "No encuentro Ollama" en el chat | Abre Ollama (icono de la llama en la bandeja) o reinstálalo; revisa la dirección en Ajustes. |
 | El chat tarda mucho o va muy lento | Prueba un modelo más pequeño, como `qwen3.5:4b`. |
 | "Lo descargado no es un Excel" | El enlace de Drive no es público: compártelo como "Cualquier persona con el enlace" o usa Google Drive para escritorio. |
+| El tráiler no se reproduce en el visor | Algunos vídeos no permiten verse insertados: usa "Abrir en YouTube". |
 | "Ollama rechazó la clave de búsqueda" | Crea otra clave en <https://ollama.com/settings/keys> y guárdala de nuevo. |
