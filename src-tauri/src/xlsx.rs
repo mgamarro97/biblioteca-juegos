@@ -18,7 +18,11 @@ pub enum Value {
     Text(String),
     Number(f64),
     /// Celda numérica con formato de fecha.
-    Date { year: i32, month: u32, day: u32 },
+    Date {
+        year: i32,
+        month: u32,
+        day: u32,
+    },
     Bool(bool),
 }
 
@@ -67,14 +71,18 @@ fn attr(e: &BytesStart, name: &[u8]) -> Option<String> {
         .and_then(|a| a.unescape_value().ok().map(|v| v.into_owned()))
 }
 
-fn read_entry<R: Read + Seek>(zip: &mut zip::ZipArchive<R>, name: &str) -> AppResult<Option<String>> {
+fn read_entry<R: Read + Seek>(
+    zip: &mut zip::ZipArchive<R>,
+    name: &str,
+) -> AppResult<Option<String>> {
     let mut file = match zip.by_name(name) {
         Ok(f) => f,
         Err(zip::result::ZipError::FileNotFound) => return Ok(None),
         Err(e) => return Err(bad(e.to_string())),
     };
     let mut s = String::new();
-    file.read_to_string(&mut s).map_err(|e| bad(e.to_string()))?;
+    file.read_to_string(&mut s)
+        .map_err(|e| bad(e.to_string()))?;
     Ok(Some(s))
 }
 
@@ -92,7 +100,9 @@ fn is_date_format(id: u32, custom: &HashMap<u32, String>) -> bool {
     if (14..=22).contains(&id) || (45..=47).contains(&id) {
         return true;
     }
-    let Some(code) = custom.get(&id) else { return false };
+    let Some(code) = custom.get(&id) else {
+        return false;
+    };
     // Quita textos entre comillas y bloques [..] antes de buscar d, m o y.
     let mut clean = String::new();
     let (mut in_quote, mut in_bracket) = (false, false);
@@ -105,7 +115,9 @@ fn is_date_format(id: u32, custom: &HashMap<u32, String>) -> bool {
             _ => {}
         }
     }
-    clean.contains('d') || clean.contains('y') || (clean.contains('m') && !clean.contains('h') && !clean.contains('s'))
+    clean.contains('d')
+        || clean.contains('y')
+        || (clean.contains('m') && !clean.contains('h') && !clean.contains('s'))
 }
 
 fn parse_styles(xml: &str) -> AppResult<Styles> {
@@ -123,10 +135,12 @@ fn parse_styles(xml: &str) -> AppResult<Styles> {
                 let empty = matches!(ev, Event::Empty(_));
                 match e.local_name().as_ref() {
                     b"numFmt" => {
-                        if let (Some(id), Some(code)) = (attr(e, b"numFmtId"), attr(e, b"formatCode"))
-                            && let Ok(id) = id.parse() {
-                                custom_fmts.insert(id, code);
-                            }
+                        if let (Some(id), Some(code)) =
+                            (attr(e, b"numFmtId"), attr(e, b"formatCode"))
+                            && let Ok(id) = id.parse()
+                        {
+                            custom_fmts.insert(id, code);
+                        }
                     }
                     b"fills" if !empty => in_fills = true,
                     b"fill" if in_fills => {
@@ -147,8 +161,11 @@ fn parse_styles(xml: &str) -> AppResult<Styles> {
                     }
                     b"cellXfs" if !empty => in_cell_xfs = true,
                     b"xf" if in_cell_xfs => {
-                        let fmt: u32 = attr(e, b"numFmtId").and_then(|v| v.parse().ok()).unwrap_or(0);
-                        let fill: usize = attr(e, b"fillId").and_then(|v| v.parse().ok()).unwrap_or(0);
+                        let fmt: u32 = attr(e, b"numFmtId")
+                            .and_then(|v| v.parse().ok())
+                            .unwrap_or(0);
+                        let fill: usize =
+                            attr(e, b"fillId").and_then(|v| v.parse().ok()).unwrap_or(0);
                         xfs.push((fmt, fill));
                     }
                     _ => {}
@@ -171,7 +188,12 @@ fn parse_styles(xml: &str) -> AppResult<Styles> {
     Ok(Styles {
         xfs: xfs
             .into_iter()
-            .map(|(fmt, fill)| (is_date_format(fmt, &custom_fmts), fills.get(fill).copied().flatten()))
+            .map(|(fmt, fill)| {
+                (
+                    is_date_format(fmt, &custom_fmts),
+                    fills.get(fill).copied().flatten(),
+                )
+            })
             .collect(),
     })
 }
@@ -223,7 +245,9 @@ fn push_entity(out: &mut String, r: &quick_xml::events::BytesRef) {
         "gt" => Some('>'),
         "quot" => Some('"'),
         "apos" => Some('\''),
-        n if n.starts_with("#x") => u32::from_str_radix(&n[2..], 16).ok().and_then(char::from_u32),
+        n if n.starts_with("#x") => u32::from_str_radix(&n[2..], 16)
+            .ok()
+            .and_then(char::from_u32),
         n if n.starts_with('#') => n[1..].parse().ok().and_then(char::from_u32),
         _ => None,
     };
@@ -299,9 +323,10 @@ fn parse_sheet(xml: &str, name: &str, shared: &[String], styles: &Styles) -> App
             },
         };
         if (value != Value::Empty || fill.is_some())
-            && let Some(r) = row.as_mut() {
-                r.cells.push(Cell { col, value, fill });
-            }
+            && let Some(r) = row.as_mut()
+        {
+            r.cells.push(Cell { col, value, fill });
+        }
     };
 
     loop {
@@ -311,16 +336,25 @@ fn parse_sheet(xml: &str, name: &str, shared: &[String], styles: &Styles) -> App
                 let empty = matches!(ev, Event::Empty(_));
                 match e.local_name().as_ref() {
                     b"row" => {
-                        let index = attr(e, b"r").and_then(|v| v.parse().ok()).unwrap_or(rows.len() as u32 + 1);
-                        row = Some(Row { index, cells: Vec::new() });
+                        let index = attr(e, b"r")
+                            .and_then(|v| v.parse().ok())
+                            .unwrap_or(rows.len() as u32 + 1);
+                        row = Some(Row {
+                            index,
+                            cells: Vec::new(),
+                        });
                         if empty {
                             rows.push(row.take().unwrap());
                         }
                     }
                     b"c" => {
-                        let col = attr(e, b"r").and_then(|r| col_index(&r)).unwrap_or_else(|| {
-                            row.as_ref().map(|r| r.cells.last().map(|c| c.col + 1).unwrap_or(0)).unwrap_or(0)
-                        });
+                        let col = attr(e, b"r")
+                            .and_then(|r| col_index(&r))
+                            .unwrap_or_else(|| {
+                                row.as_ref()
+                                    .map(|r| r.cells.last().map(|c| c.col + 1).unwrap_or(0))
+                                    .unwrap_or(0)
+                            });
                         let t = attr(e, b"t");
                         let s = attr(e, b"s").and_then(|v| v.parse().ok()).unwrap_or(0);
                         text.clear();
@@ -358,13 +392,20 @@ fn parse_sheet(xml: &str, name: &str, shared: &[String], styles: &Styles) -> App
             _ => {}
         }
     }
-    Ok(Sheet { name: name.to_owned(), rows })
+    Ok(Sheet {
+        name: name.to_owned(),
+        rows,
+    })
 }
 
 /// Lee las hojas cuyo nombre acepta `want`.
-pub fn read_workbook<R: Read + Seek>(reader: R, want: impl Fn(&str) -> bool) -> AppResult<Vec<Sheet>> {
+pub fn read_workbook<R: Read + Seek>(
+    reader: R,
+    want: impl Fn(&str) -> bool,
+) -> AppResult<Vec<Sheet>> {
     let mut zip = zip::ZipArchive::new(reader).map_err(|_| bad("no es un fichero .xlsx válido"))?;
-    let workbook = read_entry(&mut zip, "xl/workbook.xml")?.ok_or_else(|| bad("falta xl/workbook.xml"))?;
+    let workbook =
+        read_entry(&mut zip, "xl/workbook.xml")?.ok_or_else(|| bad("falta xl/workbook.xml"))?;
     let rels = read_entry(&mut zip, "xl/_rels/workbook.xml.rels")?.unwrap_or_default();
     let styles = match read_entry(&mut zip, "xl/styles.xml")? {
         Some(x) => parse_styles(&x)?,
@@ -412,8 +453,11 @@ pub fn read_workbook<R: Read + Seek>(reader: R, want: impl Fn(&str) -> bool) -> 
         if !want(&name) {
             continue;
         }
-        let path = targets.get(&rid).ok_or_else(|| bad(format!("no encuentro la hoja {name}")))?;
-        let xml = read_entry(&mut zip, path)?.ok_or_else(|| bad(format!("no encuentro la hoja {name}")))?;
+        let path = targets
+            .get(&rid)
+            .ok_or_else(|| bad(format!("no encuentro la hoja {name}")))?;
+        let xml = read_entry(&mut zip, path)?
+            .ok_or_else(|| bad(format!("no encuentro la hoja {name}")))?;
         out.push(parse_sheet(&xml, &name, &shared, &styles)?);
     }
     Ok(out)
@@ -430,13 +474,29 @@ pub mod tests {
         {
             let mut z = zip::ZipWriter::new(&mut buf);
             let opts = zip::write::SimpleFileOptions::default();
-            let mut wb = String::from(r#"<workbook xmlns="http://schemas.openxmlformats.org/spreadsheetml/2006/main" xmlns:r="http://schemas.openxmlformats.org/officeDocument/2006/relationships"><sheets>"#);
-            let mut rels = String::from(r#"<Relationships xmlns="http://schemas.openxmlformats.org/package/2006/relationships">"#);
+            let mut wb = String::from(
+                r#"<workbook xmlns="http://schemas.openxmlformats.org/spreadsheetml/2006/main" xmlns:r="http://schemas.openxmlformats.org/officeDocument/2006/relationships"><sheets>"#,
+            );
+            let mut rels = String::from(
+                r#"<Relationships xmlns="http://schemas.openxmlformats.org/package/2006/relationships">"#,
+            );
             for (i, (name, xml)) in sheets.iter().enumerate() {
-                wb.push_str(&format!(r#"<sheet name="{name}" sheetId="{}" r:id="rId{}"/>"#, i + 1, i + 1));
-                rels.push_str(&format!(r#"<Relationship Id="rId{}" Target="worksheets/sheet{}.xml"/>"#, i + 1, i + 1));
-                z.start_file(format!("xl/worksheets/sheet{}.xml", i + 1), opts).unwrap();
-                z.write_all(format!(r#"<worksheet><sheetData>{xml}</sheetData></worksheet>"#).as_bytes()).unwrap();
+                wb.push_str(&format!(
+                    r#"<sheet name="{name}" sheetId="{}" r:id="rId{}"/>"#,
+                    i + 1,
+                    i + 1
+                ));
+                rels.push_str(&format!(
+                    r#"<Relationship Id="rId{}" Target="worksheets/sheet{}.xml"/>"#,
+                    i + 1,
+                    i + 1
+                ));
+                z.start_file(format!("xl/worksheets/sheet{}.xml", i + 1), opts)
+                    .unwrap();
+                z.write_all(
+                    format!(r#"<worksheet><sheetData>{xml}</sheetData></worksheet>"#).as_bytes(),
+                )
+                .unwrap();
             }
             wb.push_str("</sheets></workbook>");
             rels.push_str("</Relationships>");
@@ -446,7 +506,10 @@ pub mod tests {
             z.write_all(rels.as_bytes()).unwrap();
             z.start_file("xl/styles.xml", opts).unwrap();
             z.write_all(styles.as_bytes()).unwrap();
-            let sst: String = shared.iter().map(|s| format!("<si><t>{s}</t></si>")).collect();
+            let sst: String = shared
+                .iter()
+                .map(|s| format!("<si><t>{s}</t></si>"))
+                .collect();
             z.start_file("xl/sharedStrings.xml", opts).unwrap();
             z.write_all(format!("<sst>{sst}</sst>").as_bytes()).unwrap();
             z.finish().unwrap();
@@ -464,9 +527,12 @@ pub mod tests {
     fn reads_values_fills_and_dates() {
         let data = build_xlsx(
             &[
-                ("2024", r#"<row r="1"><c r="A1" t="s"><v>0</v></c></row>
+                (
+                    "2024",
+                    r#"<row r="1"><c r="A1" t="s"><v>0</v></c></row>
                            <row r="3"><c r="A3" s="1" t="s"><v>1</v></c><c r="B3" s="1"><v>12.5</v></c><c r="C3" t="str"><v>A &amp; B</v></c></row>
-                           <row r="4"><c r="A4" s="3" t="inlineStr"><is><t>Inline</t></is></c><c r="B4" s="2"><v>45935</v></c></row>"#),
+                           <row r="4"><c r="A4" s="3" t="inlineStr"><is><t>Inline</t></is></c><c r="B4" s="2"><v>45935</v></c></row>"#,
+                ),
                 ("Otra", r#"<row r="1"><c r="A1"><v>1</v></c></row>"#),
             ],
             &["JUEGOS", "Portal &amp; 2"],
@@ -485,7 +551,14 @@ pub mod tests {
         let r4 = &s.rows[2];
         assert_eq!(r4.cell(0).unwrap().value, Value::Text("Inline".into()));
         assert_eq!(r4.cell(0).unwrap().fill, Some([0xFF, 0xE5, 0x99]));
-        assert_eq!(r4.cell(1).unwrap().value, Value::Date { year: 2025, month: 10, day: 5 });
+        assert_eq!(
+            r4.cell(1).unwrap().value,
+            Value::Date {
+                year: 2025,
+                month: 10,
+                day: 5
+            }
+        );
     }
 
     #[test]

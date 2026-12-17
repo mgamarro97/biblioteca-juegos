@@ -56,6 +56,9 @@ export const PLATFORM_LABELS: Record<string, string> = {
   steam: "Steam",
   gog: "GOG",
   epic: "Epic",
+  psn: "PlayStation",
+  xbox: "Xbox",
+  nintendo: "Nintendo",
   ea: "EA",
   manual: "Excel",
   manual_serie: "Excel",
@@ -67,6 +70,24 @@ export const PLATFORM_LABELS: Record<string, string> = {
 
 export const isOwn = (platform: string) => platform.startsWith("propio_");
 export const isLocal = (platform: string) => isOwn(platform) || platform.startsWith("manual");
+
+export interface GameSource {
+  platform: string;
+  externalId: string;
+  title: string;
+  playtimeMinutes: number;
+  lastPlayed: number | null;
+}
+
+export interface XboxCode {
+  userCode: string;
+  deviceCode: string;
+  verificationUri: string;
+  interval: number;
+  expiresIn: number;
+}
+
+export const PSN_NPSSO_URL = "https://ca.account.sony.com/api/v1/ssocookie";
 
 export interface Game {
   kind: Kind;
@@ -99,6 +120,8 @@ export interface Game {
   episodes?: EpisodeGuide | null;
   /** Logros conseguidos y totales (Steam). */
   achievements?: { unlocked: number; total: number } | null;
+  /** Tiendas de las que viene este juego cuando está en varias (horas sumadas). */
+  sources?: GameSource[];
 }
 
 export interface SeasonInfo {
@@ -283,6 +306,12 @@ export interface Settings {
   steamLastSync: number | null;
   epicAccount: string | null;
   epicLastSync: number | null;
+  psnConnected: boolean;
+  psnLastSync: number | null;
+  nintendoConnected: boolean;
+  nintendoLastSync: number | null;
+  xboxAccount: string | null;
+  xboxLastSync: number | null;
   igdbConfigured: boolean;
   tmdbConfigured: boolean;
   watchSearchConfigured: boolean;
@@ -421,8 +450,13 @@ export function sourceLabel(g: Game): string | null {
   // En películas el origen (Excel o añadida a mano) no aporta nada.
   if (g.kind === "pelicula" && isLocal(g.platform)) return null;
   if (isLocal(g.platform) && g.console) return g.console;
+  if (g.sources && g.sources.length > 1) return platformsOf(g).map((p) => PLATFORM_LABELS[p] ?? p).join(" + ");
   return PLATFORM_LABELS[g.platform] ?? g.platform;
 }
+
+/** Tiendas de un elemento: varias si el mismo juego está en más de una. */
+export const platformsOf = (g: Game): string[] =>
+  g.sources && g.sources.length > 1 ? [...new Set(g.sources.map((s) => s.platform))] : [g.platform];
 
 export const DEFAULT_CONSOLES = ["PC", "PS2", "PS3", "GBA", "NDS", "3DS", "Switch"];
 
@@ -463,6 +497,17 @@ export const api = {
   connectEpic: (code: string) => invoke<string>("connect_epic", { code }),
   disconnectEpic: () => invoke<void>("disconnect_epic"),
   syncEpic: () => invoke<SyncResult>("sync_epic"),
+  connectPsn: (npsso: string) => invoke<void>("connect_psn", { npsso }),
+  disconnectPsn: () => invoke<void>("disconnect_psn"),
+  syncPsn: () => invoke<SyncResult>("sync_psn"),
+  nintendoLoginUrl: () => invoke<string>("nintendo_login_url"),
+  connectNintendo: (link: string) => invoke<void>("connect_nintendo", { link }),
+  disconnectNintendo: () => invoke<void>("disconnect_nintendo"),
+  syncNintendo: () => invoke<SyncResult>("sync_nintendo"),
+  xboxStartLogin: () => invoke<XboxCode>("xbox_start_login"),
+  connectXbox: (code: XboxCode) => invoke<string>("connect_xbox", { code }),
+  disconnectXbox: () => invoke<void>("disconnect_xbox"),
+  syncXbox: () => invoke<SyncResult>("sync_xbox"),
   listGames: () => invoke<Game[]>("list_games"),
   listWishlist: () => invoke<Wish[]>("list_wishlist"),
   listTags: () => invoke<Tag[]>("list_tags"),

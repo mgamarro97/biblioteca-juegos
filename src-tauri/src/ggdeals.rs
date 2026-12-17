@@ -147,7 +147,12 @@ pub fn parse(body: &Value) -> HashMap<String, Option<Prices>> {
 
 /// Pide precios de hasta [`BATCH`] juegos. Devuelve, por id o slug, los precios o `None`
 /// si gg.deals no lo conoce.
-pub async fn fetch(http: &reqwest::Client, key: &str, by: By, ids: &[String]) -> AppResult<HashMap<String, Option<Prices>>> {
+pub async fn fetch(
+    http: &reqwest::Client,
+    key: &str,
+    by: By,
+    ids: &[String],
+) -> AppResult<HashMap<String, Option<Prices>>> {
     if ids.is_empty() {
         return Ok(HashMap::new());
     }
@@ -213,7 +218,10 @@ mod tests {
         assert_eq!(slug("Hollow Knight: Silksong"), "hollow-knight-silksong");
         assert_eq!(slug("  DOOM™ Eternal "), "doom-eternal");
         assert_eq!(slug("Pokémon Legends"), "pokemon-legends");
-        assert_eq!(slug("Ratchet & Clank: Rift Apart"), "ratchet-and-clank-rift-apart");
+        assert_eq!(
+            slug("Ratchet & Clank: Rift Apart"),
+            "ratchet-and-clank-rift-apart"
+        );
     }
 
     #[test]

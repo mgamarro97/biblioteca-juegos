@@ -41,7 +41,11 @@ impl Endpoints {
         // Para pruebas: EPIC_API_BASE manda todas las llamadas a un mismo servidor.
         if let Ok(base) = std::env::var("EPIC_API_BASE") {
             let base = base.trim_end_matches('/').to_owned();
-            return Endpoints { oauth: base.clone(), library: base.clone(), catalog: base };
+            return Endpoints {
+                oauth: base.clone(),
+                library: base.clone(),
+                catalog: base,
+            };
         }
         Endpoints {
             oauth: "https://account-public-service-prod03.ol.epicgames.com".into(),
@@ -53,10 +57,14 @@ impl Endpoints {
 
 /// Página donde se inicia sesión y que acaba mostrando el código de autorización.
 pub fn login_url() -> String {
-    let redirect = format!("https://www.epicgames.com/id/api/redirect?clientId={CLIENT_ID}&responseType=code");
-    reqwest::Url::parse_with_params("https://www.epicgames.com/id/login", &[("redirectUrl", redirect)])
-        .map(|u| u.to_string())
-        .unwrap_or_default()
+    let redirect =
+        format!("https://www.epicgames.com/id/api/redirect?clientId={CLIENT_ID}&responseType=code");
+    reqwest::Url::parse_with_params(
+        "https://www.epicgames.com/id/login",
+        &[("redirectUrl", redirect)],
+    )
+    .map(|u| u.to_string())
+    .unwrap_or_default()
 }
 
 /// Saca el código de lo que pegue el usuario: el código suelto, el JSON
@@ -65,15 +73,23 @@ pub fn parse_code(input: &str) -> AppResult<String> {
     let s = input.trim();
     let is_code = |v: &str| v.len() >= 20 && v.chars().all(|c| c.is_ascii_alphanumeric());
     if let Ok(v @ serde_json::Value::Object(_)) = serde_json::from_str::<serde_json::Value>(s) {
-        if let Some(code) = v.get("authorizationCode").and_then(|c| c.as_str()).filter(|c| is_code(c)) {
+        if let Some(code) = v
+            .get("authorizationCode")
+            .and_then(|c| c.as_str())
+            .filter(|c| is_code(c))
+        {
             return Ok(code.to_owned());
         }
         return Err(AppError::Invalid(
-            "La página de Epic no trae código. Inicia sesión primero y vuelve a abrir el enlace".into(),
+            "La página de Epic no trae código. Inicia sesión primero y vuelve a abrir el enlace"
+                .into(),
         ));
     }
     if let Some(pos) = s.find("code=") {
-        let code: String = s[pos + 5..].chars().take_while(|c| c.is_ascii_alphanumeric()).collect();
+        let code: String = s[pos + 5..]
+            .chars()
+            .take_while(|c| c.is_ascii_alphanumeric())
+            .collect();
         if is_code(&code) {
             return Ok(code);
         }
@@ -82,7 +98,9 @@ pub fn parse_code(input: &str) -> AppResult<String> {
     if is_code(unquoted) {
         return Ok(unquoted.to_owned());
     }
-    Err(AppError::Invalid("No reconozco el código de Epic: pega el texto que muestra la página".into()))
+    Err(AppError::Invalid(
+        "No reconozco el código de Epic: pega el texto que muestra la página".into(),
+    ))
 }
 
 #[derive(Debug, Clone, Deserialize, PartialEq)]
@@ -110,8 +128,16 @@ struct OauthError {
 /// Cambia un código de autorización o un token de renovación por una sesión.
 pub async fn login(http: &reqwest::Client, ep: &Endpoints, grant: Grant<'_>) -> AppResult<Session> {
     let form: Vec<(&str, &str)> = match grant {
-        Grant::Code(code) => vec![("grant_type", "authorization_code"), ("code", code), ("token_type", "eg1")],
-        Grant::Refresh(token) => vec![("grant_type", "refresh_token"), ("refresh_token", token), ("token_type", "eg1")],
+        Grant::Code(code) => vec![
+            ("grant_type", "authorization_code"),
+            ("code", code),
+            ("token_type", "eg1"),
+        ],
+        Grant::Refresh(token) => vec![
+            ("grant_type", "refresh_token"),
+            ("refresh_token", token),
+            ("token_type", "eg1"),
+        ],
     };
     let refreshing = matches!(grant, Grant::Refresh(_));
     let r = http
@@ -126,7 +152,9 @@ pub async fn login(http: &reqwest::Client, ep: &Endpoints, grant: Grant<'_>) -> 
         return Err(AppError::Invalid(oauth_message(&err, refreshing)));
     }
     if !status.is_success() {
-        return Err(AppError::Invalid(format!("Epic respondió con error {status}")));
+        return Err(AppError::Invalid(format!(
+            "Epic respondió con error {status}"
+        )));
     }
     Ok(serde_json::from_str(&body)?)
 }
@@ -135,15 +163,20 @@ fn oauth_message(err: &OauthError, refreshing: bool) -> String {
     if refreshing {
         return "La sesión de Epic ha caducado: vuelve a conectar Epic en Ajustes".into();
     }
-    if err.error_code.ends_with("invalid_grant") || err.error_code.ends_with("authorization_code_not_found") {
-        return "El código de Epic no vale o ya se usó: abre otra vez el enlace y copia uno nuevo".into();
+    if err.error_code.ends_with("invalid_grant")
+        || err.error_code.ends_with("authorization_code_not_found")
+    {
+        return "El código de Epic no vale o ya se usó: abre otra vez el enlace y copia uno nuevo"
+            .into();
     }
     if err.error_code.ends_with("corrective_action_required") {
         return "Epic te pide aceptar algo en tu cuenta: entra en epicgames.com, acéptalo y vuelve a intentarlo".into();
     }
     format!(
         "Epic rechazó el inicio de sesión ({})",
-        err.error_message.clone().unwrap_or_else(|| err.error_code.clone())
+        err.error_message
+            .clone()
+            .unwrap_or_else(|| err.error_code.clone())
     )
 }
 
@@ -177,12 +210,18 @@ struct PageMeta {
 
 fn status_error(e: reqwest::Error) -> AppError {
     match e.status().map(|s| s.as_u16()) {
-        Some(401) | Some(403) => AppError::Invalid("La sesión de Epic ha caducado: vuelve a conectar Epic en Ajustes".into()),
+        Some(401) | Some(403) => AppError::Invalid(
+            "La sesión de Epic ha caducado: vuelve a conectar Epic en Ajustes".into(),
+        ),
         _ => AppError::Http(e),
     }
 }
 
-pub async fn fetch_library(http: &reqwest::Client, ep: &Endpoints, token: &str) -> AppResult<Vec<LibraryRecord>> {
+pub async fn fetch_library(
+    http: &reqwest::Client,
+    ep: &Endpoints,
+    token: &str,
+) -> AppResult<Vec<LibraryRecord>> {
     let mut records = Vec::new();
     let mut cursor: Option<String> = None;
     // Tope de páginas por si el servicio devolviera el mismo cursor siempre.
@@ -194,9 +233,19 @@ pub async fn fetch_library(http: &reqwest::Client, ep: &Endpoints, token: &str) 
         if let Some(c) = &cursor {
             req = req.query(&[("cursor", c.as_str())]);
         }
-        let page: LibraryPage = req.send().await?.error_for_status().map_err(status_error)?.json().await?;
+        let page: LibraryPage = req
+            .send()
+            .await?
+            .error_for_status()
+            .map_err(status_error)?
+            .json()
+            .await?;
         records.extend(page.records);
-        match page.response_metadata.and_then(|m| m.next_cursor).filter(|c| !c.is_empty()) {
+        match page
+            .response_metadata
+            .and_then(|m| m.next_cursor)
+            .filter(|c| !c.is_empty())
+        {
             Some(next) if Some(&next) != cursor.as_ref() => cursor = Some(next),
             _ => break,
         }
@@ -229,7 +278,10 @@ pub async fn fetch_playtime(
     account_id: &str,
 ) -> AppResult<HashMap<String, i64>> {
     let list: Vec<PlaytimeEntry> = http
-        .get(format!("{}/library/api/public/playtime/account/{account_id}/all", ep.library))
+        .get(format!(
+            "{}/library/api/public/playtime/account/{account_id}/all",
+            ep.library
+        ))
         .bearer_auth(token)
         .send()
         .await?
@@ -239,7 +291,10 @@ pub async fn fetch_playtime(
         .await?;
     let mut out = HashMap::new();
     for e in list {
-        if let (Some(id), Some(secs)) = (e.artifact_id, e.total_time.filter(|s| s.is_finite() && *s >= 0.0)) {
+        if let (Some(id), Some(secs)) = (
+            e.artifact_id,
+            e.total_time.filter(|s| s.is_finite() && *s >= 0.0),
+        ) {
             *out.entry(id).or_insert(0) += (secs / 60.0).floor() as i64;
         }
     }
@@ -278,15 +333,29 @@ impl CatalogItem {
     pub fn is_game(&self) -> bool {
         self.main_game_item.is_none()
             && !self.title.trim().is_empty()
-            && !self.categories.iter().any(|c| matches!(c.path.as_str(), "mods" | "addons" | "digitalextras"))
+            && !self
+                .categories
+                .iter()
+                .any(|c| matches!(c.path.as_str(), "mods" | "addons" | "digitalextras"))
     }
 
     /// Portada apaisada, como las cabeceras de Steam; si no hay, la vertical.
     pub fn cover(&self) -> Option<String> {
-        const ORDER: &[&str] = &["DieselGameBox", "OfferImageWide", "DieselStoreFrontWide", "DieselGameBoxTall", "OfferImageTall", "Thumbnail"];
+        const ORDER: &[&str] = &[
+            "DieselGameBox",
+            "OfferImageWide",
+            "DieselStoreFrontWide",
+            "DieselGameBoxTall",
+            "OfferImageTall",
+            "Thumbnail",
+        ];
         ORDER
             .iter()
-            .find_map(|k| self.key_images.iter().find(|i| i.kind == *k && i.url.starts_with("https://")))
+            .find_map(|k| {
+                self.key_images
+                    .iter()
+                    .find(|i| i.kind == *k && i.url.starts_with("https://"))
+            })
             .map(|i| small_image(&i.url))
     }
 }
@@ -309,7 +378,10 @@ pub async fn fetch_catalog_item(
     catalog_id: &str,
 ) -> AppResult<Option<CatalogItem>> {
     let mut map: HashMap<String, CatalogItem> = http
-        .get(format!("{}/catalog/api/shared/namespace/{namespace}/bulk/items", ep.catalog))
+        .get(format!(
+            "{}/catalog/api/shared/namespace/{namespace}/bulk/items",
+            ep.catalog
+        ))
         .bearer_auth(token)
         .query(&[
             ("id", catalog_id),
@@ -345,14 +417,20 @@ pub async fn fetch_games(
     skip: &HashSet<String>,
 ) -> AppResult<Library> {
     let token = session.access_token.as_str();
-    let mut records: Vec<LibraryRecord> = fetch_library(http, ep, token).await?.into_iter().filter(is_candidate).collect();
+    let mut records: Vec<LibraryRecord> = fetch_library(http, ep, token)
+        .await?
+        .into_iter()
+        .filter(is_candidate)
+        .collect();
     // Un mismo juego puede salir varias veces (una por plataforma).
     let mut seen = HashSet::new();
     records.retain(|r| seen.insert(r.catalog_item_id.clone()));
     records.retain(|r| !skip.contains(&r.catalog_item_id));
 
     // Las horas son un extra: si fallan, la biblioteca se guarda igual.
-    let playtime = fetch_playtime(http, ep, token, &session.account_id).await.unwrap_or_default();
+    let playtime = fetch_playtime(http, ep, token, &session.account_id)
+        .await
+        .unwrap_or_default();
 
     // Cada petición lleva sus propios datos para que el futuro sea `Send` en Tauri.
     let missing: Vec<(String, String)> = records
@@ -399,7 +477,12 @@ pub async fn fetch_games(
             Some(SyncedGame {
                 external_id: r.catalog_item_id.clone(),
                 title,
-                playtime_minutes: r.app_name.as_ref().and_then(|a| playtime.get(a)).copied().unwrap_or(0),
+                playtime_minutes: r
+                    .app_name
+                    .as_ref()
+                    .and_then(|a| playtime.get(a))
+                    .copied()
+                    .unwrap_or(0),
                 last_played: None,
                 cover_url: cover,
             })
@@ -417,9 +500,17 @@ mod tests {
         let code = "0123456789abcdef0123456789abcdef";
         assert_eq!(parse_code(code).unwrap(), code);
         assert_eq!(parse_code(&format!("  \"{code}\" ")).unwrap(), code);
-        let json = format!(r#"{{"warning":"Do not share","redirectUrl":"https://localhost/launcher/authorized?code={code}","authorizationCode":"{code}","sid":null}}"#);
+        let json = format!(
+            r#"{{"warning":"Do not share","redirectUrl":"https://localhost/launcher/authorized?code={code}","authorizationCode":"{code}","sid":null}}"#
+        );
         assert_eq!(parse_code(&json).unwrap(), code);
-        assert_eq!(parse_code(&format!("https://localhost/launcher/authorized?code={code}")).unwrap(), code);
+        assert_eq!(
+            parse_code(&format!(
+                "https://localhost/launcher/authorized?code={code}"
+            ))
+            .unwrap(),
+            code
+        );
         assert!(parse_code(r#"{"redirectUrl":"x","authorizationCode":null}"#).is_err());
         assert!(parse_code("hola").is_err());
     }
@@ -450,10 +541,15 @@ mod tests {
         )
         .unwrap();
         assert!(item.is_game());
-        assert_eq!(item.cover().unwrap(), "https://cdn1.epicgames.com/w.jpg?resize=1&w=460&quality=medium");
-        let dlc: CatalogItem = serde_json::from_str(r#"{"title":"Pack","mainGameItem":{"id":"x"}}"#).unwrap();
+        assert_eq!(
+            item.cover().unwrap(),
+            "https://cdn1.epicgames.com/w.jpg?resize=1&w=460&quality=medium"
+        );
+        let dlc: CatalogItem =
+            serde_json::from_str(r#"{"title":"Pack","mainGameItem":{"id":"x"}}"#).unwrap();
         assert!(!dlc.is_game());
-        let m: CatalogItem = serde_json::from_str(r#"{"title":"Mod","categories":[{"path":"mods"}]}"#).unwrap();
+        let m: CatalogItem =
+            serde_json::from_str(r#"{"title":"Mod","categories":[{"path":"mods"}]}"#).unwrap();
         assert!(!m.is_game());
     }
 
@@ -463,10 +559,17 @@ mod tests {
     async fn epic_live() {
         let http = reqwest::Client::new();
         let ep = Endpoints::live();
-        let s = login(&http, &ep, Grant::Code("0123456789abcdef0123456789abcdef")).await.unwrap();
-        let lib = fetch_games(&http, &ep, &s, &HashMap::new(), &HashSet::new()).await.unwrap();
+        let s = login(&http, &ep, Grant::Code("0123456789abcdef0123456789abcdef"))
+            .await
+            .unwrap();
+        let lib = fetch_games(&http, &ep, &s, &HashMap::new(), &HashSet::new())
+            .await
+            .unwrap();
         for g in &lib.games {
-            println!("{} | {} | {} min | {:?}", g.external_id, g.title, g.playtime_minutes, g.cover_url);
+            println!(
+                "{} | {} | {} min | {:?}",
+                g.external_id, g.title, g.playtime_minutes, g.cover_url
+            );
         }
         println!("skipped: {:?}", lib.skipped);
         assert!(login(&http, &ep, Grant::Refresh("caducado")).await.is_err());

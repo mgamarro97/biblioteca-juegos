@@ -112,7 +112,11 @@ pub fn parse_games(body: &str) -> AppResult<Vec<GameMeta>> {
                 genres: g.genres.into_iter().filter_map(|n| n.name).collect(),
                 summary: g.summary,
                 platforms,
-                aliases: g.alternative_names.into_iter().filter_map(|n| n.name).collect(),
+                aliases: g
+                    .alternative_names
+                    .into_iter()
+                    .filter_map(|n| n.name)
+                    .collect(),
             }
         })
         .collect())
@@ -120,16 +124,25 @@ pub fn parse_games(body: &str) -> AppResult<Vec<GameMeta>> {
 
 /// Elige la ficha que corresponde a un título (y a una consola, si se sabe).
 /// Solo acepta nombres que coinciden: ante la duda, mejor ninguna ficha que una equivocada.
-pub fn pick_best<'a>(candidates: &'a [GameMeta], title: &str, console: Option<&str>) -> Option<&'a GameMeta> {
+pub fn pick_best<'a>(
+    candidates: &'a [GameMeta],
+    title: &str,
+    console: Option<&str>,
+) -> Option<&'a GameMeta> {
     let key = normalize_title(title);
     let same_name: Vec<&GameMeta> = candidates
         .iter()
-        .filter(|c| normalize_title(&c.name) == key || c.aliases.iter().any(|a| normalize_title(a) == key))
+        .filter(|c| {
+            normalize_title(&c.name) == key || c.aliases.iter().any(|a| normalize_title(a) == key)
+        })
         .collect();
     if let Some(console) = console
-        && let Some(c) = same_name.iter().find(|c| c.platforms.iter().any(|p| p == console)) {
-            return Some(c);
-        }
+        && let Some(c) = same_name
+            .iter()
+            .find(|c| c.platforms.iter().any(|p| p == console))
+    {
+        return Some(c);
+    }
     same_name.into_iter().next()
 }
 
@@ -139,21 +152,33 @@ pub struct Igdb {
 
 impl Igdb {
     pub fn new() -> Self {
-        Self { token: Mutex::new(None) }
+        Self {
+            token: Mutex::new(None),
+        }
     }
 
     pub fn forget_token(&self) {
         *self.token.lock().unwrap_or_else(|e| e.into_inner()) = None;
     }
 
-    async fn token(&self, http: &reqwest::Client, client_id: &str, secret: &str) -> AppResult<String> {
+    async fn token(
+        &self,
+        http: &reqwest::Client,
+        client_id: &str,
+        secret: &str,
+    ) -> AppResult<String> {
         if let Some((t, until)) = self.token.lock().unwrap_or_else(|e| e.into_inner()).clone()
-            && Instant::now() < until {
-                return Ok(t);
-            }
+            && Instant::now() < until
+        {
+            return Ok(t);
+        }
         let res = http
             .post("https://id.twitch.tv/oauth2/token")
-            .query(&[("client_id", client_id), ("client_secret", secret), ("grant_type", "client_credentials")])
+            .query(&[
+                ("client_id", client_id),
+                ("client_secret", secret),
+                ("grant_type", "client_credentials"),
+            ])
             .send()
             .await?;
         if !res.status().is_success() {
@@ -163,11 +188,18 @@ impl Igdb {
         }
         let t: Token = res.json().await?;
         let until = Instant::now() + Duration::from_secs(t.expires_in.saturating_sub(300));
-        *self.token.lock().unwrap_or_else(|e| e.into_inner()) = Some((t.access_token.clone(), until));
+        *self.token.lock().unwrap_or_else(|e| e.into_inner()) =
+            Some((t.access_token.clone(), until));
         Ok(t.access_token)
     }
 
-    pub async fn search(&self, http: &reqwest::Client, client_id: &str, secret: &str, title: &str) -> AppResult<Vec<GameMeta>> {
+    pub async fn search(
+        &self,
+        http: &reqwest::Client,
+        client_id: &str,
+        secret: &str,
+        title: &str,
+    ) -> AppResult<Vec<GameMeta>> {
         let token = self.token(http, client_id, secret).await?;
         let term: String = title.chars().filter(|c| *c != '"' && *c != '\\').collect();
         let body = format!(
@@ -184,9 +216,13 @@ impl Igdb {
         match res.status().as_u16() {
             401 | 403 => {
                 self.forget_token();
-                Err(AppError::Invalid("IGDB no aceptó el acceso. Revisa las credenciales en Ajustes.".into()))
+                Err(AppError::Invalid(
+                    "IGDB no aceptó el acceso. Revisa las credenciales en Ajustes.".into(),
+                ))
             }
-            429 => Err(AppError::Invalid("IGDB está limitando las peticiones. Prueba en un minuto.".into())),
+            429 => Err(AppError::Invalid(
+                "IGDB está limitando las peticiones. Prueba en un minuto.".into(),
+            )),
             _ => parse_games(&res.error_for_status()?.text().await?),
         }
     }
@@ -212,13 +248,20 @@ mod tests {
         let games = parse_games(BODY).unwrap();
         assert_eq!(games.len(), 6);
         let gs = &games[0];
-        assert_eq!(gs.cover_url.as_deref(), Some("https://images.igdb.com/igdb/image/upload/t_cover_big/co2abc.jpg"));
+        assert_eq!(
+            gs.cover_url.as_deref(),
+            Some("https://images.igdb.com/igdb/image/upload/t_cover_big/co2abc.jpg")
+        );
         assert_eq!(gs.release_year, Some(2001));
         assert_eq!(gs.release_date.as_deref(), Some("2001-08-01"));
         assert_eq!(date_from_unix(0), "1970-01-01");
         assert_eq!(date_from_unix(1_709_251_200), "2024-03-01");
         assert_eq!(gs.genres, vec!["Role-playing (RPG)"]);
-        assert_eq!(gs.platforms, vec!["GBA"], "Wii U no es una consola de la app");
+        assert_eq!(
+            gs.platforms,
+            vec!["GBA"],
+            "Wii U no es una consola de la app"
+        );
         assert!(games[2].platforms.is_empty());
     }
 
@@ -226,16 +269,32 @@ mod tests {
     fn picks_exact_name_and_prefers_console() {
         let games = parse_games(BODY).unwrap();
         assert_eq!(pick_best(&games, "Golden Sun", None).unwrap().igdb_id, 1);
-        assert_eq!(pick_best(&games, "golden sun", Some("GBA")).unwrap().igdb_id, 1);
-        assert_eq!(pick_best(&games, "Persona 4", Some("PS2")).unwrap().igdb_id, 4);
+        assert_eq!(
+            pick_best(&games, "golden sun", Some("GBA"))
+                .unwrap()
+                .igdb_id,
+            1
+        );
+        assert_eq!(
+            pick_best(&games, "Persona 4", Some("PS2")).unwrap().igdb_id,
+            4
+        );
         assert!(pick_best(&games, "Golden Sun 3", None).is_none());
-        assert_eq!(pick_best(&games, "Pokemon Diamante Brillante", None).unwrap().igdb_id, 6);
+        assert_eq!(
+            pick_best(&games, "Pokemon Diamante Brillante", None)
+                .unwrap()
+                .igdb_id,
+            6
+        );
     }
 
     #[test]
     fn console_names() {
         assert_eq!(console_from_igdb(Some("Switch"), None), Some("Switch"));
         assert_eq!(console_from_igdb(None, Some("Nintendo 3DS")), Some("3DS"));
-        assert_eq!(console_from_igdb(Some("Switch 2"), Some("Nintendo Switch 2")), None);
+        assert_eq!(
+            console_from_igdb(Some("Switch 2"), Some("Nintendo Switch 2")),
+            None
+        );
     }
 }

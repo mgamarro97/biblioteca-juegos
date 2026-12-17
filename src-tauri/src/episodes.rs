@@ -3,7 +3,7 @@
 //! web con el modelo. La usa el botón +1 para saltar de temporada o dar la serie por terminada.
 
 use serde::{Deserialize, Serialize};
-use serde_json::{json, Value};
+use serde_json::{Value, json};
 
 use crate::error::{AppError, AppResult};
 
@@ -33,11 +33,15 @@ pub struct EpisodeGuide {
 }
 
 fn int(v: Option<&Value>) -> Option<i64> {
-    v.and_then(|v| v.as_i64().or_else(|| v.as_str().and_then(|s| s.trim().parse().ok())))
+    v.and_then(|v| {
+        v.as_i64()
+            .or_else(|| v.as_str().and_then(|s| s.trim().parse().ok()))
+    })
 }
 
 fn date(v: Option<&Value>) -> Option<String> {
-    v.and_then(Value::as_str).and_then(crate::ollama::clean_date)
+    v.and_then(Value::as_str)
+        .and_then(crate::ollama::clean_date)
 }
 
 /// Lee la respuesta de TMDB /tv/{id}.
@@ -63,7 +67,11 @@ pub fn parse_tmdb(body: &Value, now: i64) -> EpisodeGuide {
                         // Sin último capítulo emitido: se da por emitida si ya tiene fecha pasada.
                         (None, _) => episodes,
                     };
-                    Some(SeasonInfo { number, episodes, aired })
+                    Some(SeasonInfo {
+                        number,
+                        episodes,
+                        aired,
+                    })
                 })
                 .collect()
         })
@@ -117,7 +125,8 @@ pub fn schema() -> Value {
 
 /// Lee la respuesta del modelo y descarta lo que no tiene sentido.
 pub fn parse_model(text: &str, now: i64) -> AppResult<EpisodeGuide> {
-    let v = crate::gemini::extract_json(text).ok_or_else(|| AppError::Invalid("El modelo no devolvió la guía de capítulos".into()))?;
+    let v = crate::gemini::extract_json(text)
+        .ok_or_else(|| AppError::Invalid("El modelo no devolvió la guía de capítulos".into()))?;
     let mut seasons: Vec<SeasonInfo> = v
         .get("seasons")
         .and_then(Value::as_array)
@@ -130,7 +139,11 @@ pub fn parse_model(text: &str, now: i64) -> AppResult<EpisodeGuide> {
                         return None;
                     }
                     let aired = int(s.get("aired")).unwrap_or(episodes).clamp(0, episodes);
-                    Some(SeasonInfo { number, episodes, aired })
+                    Some(SeasonInfo {
+                        number,
+                        episodes,
+                        aired,
+                    })
                 })
                 .collect()
         })
@@ -138,7 +151,9 @@ pub fn parse_model(text: &str, now: i64) -> AppResult<EpisodeGuide> {
     seasons.sort_by_key(|s| s.number);
     seasons.dedup_by_key(|s| s.number);
     if seasons.is_empty() {
-        return Err(AppError::Invalid("No encontré cuántos capítulos tiene".into()));
+        return Err(AppError::Invalid(
+            "No encontré cuántos capítulos tiene".into(),
+        ));
     }
     Ok(EpisodeGuide {
         seasons,
@@ -170,9 +185,21 @@ mod tests {
         assert_eq!(
             g.seasons,
             vec![
-                SeasonInfo { number: 1, episodes: 9, aired: 9 },
-                SeasonInfo { number: 2, episodes: 10, aired: 10 },
-                SeasonInfo { number: 3, episodes: 8, aired: 0 },
+                SeasonInfo {
+                    number: 1,
+                    episodes: 9,
+                    aired: 9
+                },
+                SeasonInfo {
+                    number: 2,
+                    episodes: 10,
+                    aired: 10
+                },
+                SeasonInfo {
+                    number: 3,
+                    episodes: 8,
+                    aired: 0
+                },
             ]
         );
         assert!(!g.ended);
@@ -201,7 +228,14 @@ mod tests {
         )
         .unwrap();
         assert_eq!(g.seasons.len(), 2);
-        assert_eq!(g.seasons[0], SeasonInfo { number: 1, episodes: 8, aired: 8 });
+        assert_eq!(
+            g.seasons[0],
+            SeasonInfo {
+                number: 1,
+                episodes: 8,
+                aired: 8
+            }
+        );
         assert_eq!(g.seasons[1].aired, 3);
         assert_eq!(g.source.as_deref(), Some("busqueda"));
         assert!(parse_model(r#"{"seasons": []}"#, 1).is_err());

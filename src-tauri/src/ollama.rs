@@ -9,9 +9,9 @@ use serde::{Deserialize, Serialize};
 use serde_json::json;
 
 use crate::db::GameView;
-use crate::tmdb::WatchInfo;
 use crate::error::{AppError, AppResult};
 use crate::kinds;
+use crate::tmdb::WatchInfo;
 
 pub const DEFAULT_URL: &str = "http://localhost:11434";
 /// Qwen 3.5 de 9B: cabe en una gráfica de 8 GB o en 16 GB de RAM.
@@ -76,7 +76,11 @@ pub async fn list_models(http: &reqwest::Client, url: &str) -> AppResult<Vec<Str
 
 /// "qwen3.5:9b" está instalado si aparece tal cual; "qwen3.5" equivale a "qwen3.5:latest".
 pub fn is_installed(models: &[String], model: &str) -> bool {
-    let wanted = if model.contains(':') { model.to_owned() } else { format!("{model}:latest") };
+    let wanted = if model.contains(':') {
+        model.to_owned()
+    } else {
+        format!("{model}:latest")
+    };
     models.iter().any(|m| m == &wanted)
 }
 
@@ -110,8 +114,12 @@ pub async fn pull(http: &reqwest::Client, url: &str, model: &str) -> AppResult<(
         .map_err(|_| unreachable(&url))?;
     if !resp.status().is_success() {
         let text = resp.text().await.unwrap_or_default();
-        let msg = serde_json::from_str::<ErrorBody>(&text).map(|e| e.error).unwrap_or(text);
-        return Err(AppError::Invalid(format!("Ollama no pudo descargar {model}: {msg}")));
+        let msg = serde_json::from_str::<ErrorBody>(&text)
+            .map(|e| e.error)
+            .unwrap_or(text);
+        return Err(AppError::Invalid(format!(
+            "Ollama no pudo descargar {model}: {msg}"
+        )));
     }
     Ok(())
 }
@@ -129,7 +137,10 @@ pub async fn chat(
     system: &str,
     history: &[ChatMessage],
 ) -> AppResult<String> {
-    let mut messages = vec![ChatMessage { role: "system".into(), content: system.to_owned() }];
+    let mut messages = vec![ChatMessage {
+        role: "system".into(),
+        content: system.to_owned(),
+    }];
     messages.extend(
         history
             .iter()
@@ -168,7 +179,12 @@ pub async fn complete_json(
 }
 
 /// Llama a /api/chat y devuelve el texto de la respuesta.
-async fn post_chat(http: &reqwest::Client, url: &str, model: &str, mut body: serde_json::Value) -> AppResult<String> {
+async fn post_chat(
+    http: &reqwest::Client,
+    url: &str,
+    model: &str,
+    mut body: serde_json::Value,
+) -> AppResult<String> {
     let url = base(url);
     for attempt in 0..2 {
         let resp = http
@@ -190,7 +206,9 @@ async fn post_chat(http: &reqwest::Client, url: &str, model: &str, mut body: ser
         }
         let code = resp.status();
         let text = resp.text().await.unwrap_or_default();
-        let msg = serde_json::from_str::<ErrorBody>(&text).map(|e| e.error).unwrap_or(text);
+        let msg = serde_json::from_str::<ErrorBody>(&text)
+            .map(|e| e.error)
+            .unwrap_or(text);
         // Modelos sin razonamiento rechazan el parámetro "think": se repite sin él.
         if attempt == 0 && msg.contains("think") {
             if let Some(o) = body.as_object_mut() {
@@ -203,7 +221,9 @@ async fn post_chat(http: &reqwest::Client, url: &str, model: &str, mut body: ser
                 "El modelo {model} no está descargado. Descárgalo en Ajustes o con «ollama pull {model}»."
             )));
         }
-        return Err(AppError::Invalid(format!("Ollama respondió con un error: {msg}")));
+        return Err(AppError::Invalid(format!(
+            "Ollama respondió con un error: {msg}"
+        )));
     }
     unreachable!("el bucle siempre devuelve")
 }
@@ -211,7 +231,10 @@ async fn post_chat(http: &reqwest::Client, url: &str, model: &str, mut body: ser
 /// Quita un bloque <think>…</think> si el modelo lo mete en la respuesta.
 fn strip_thinking(text: &str) -> String {
     let t = text.trim();
-    if let Some((_, answer)) = t.strip_prefix("<think>").and_then(|rest| rest.split_once("</think>")) {
+    if let Some((_, answer)) = t
+        .strip_prefix("<think>")
+        .and_then(|rest| rest.split_once("</think>"))
+    {
         return answer.trim().to_owned();
     }
     t.to_owned()
@@ -237,7 +260,11 @@ struct SearchResponse {
 }
 
 /// Búsqueda web de Ollama (gratis con una cuenta de ollama.com y su clave).
-pub async fn web_search(http: &reqwest::Client, api_key: &str, query: &str) -> AppResult<Vec<SearchResult>> {
+pub async fn web_search(
+    http: &reqwest::Client,
+    api_key: &str,
+    query: &str,
+) -> AppResult<Vec<SearchResult>> {
     // Para probar contra un servidor simulado.
     let endpoint = std::env::var("OLLAMA_WEB_SEARCH_URL").unwrap_or_else(|_| WEB_SEARCH.into());
     let resp = http
@@ -247,7 +274,9 @@ pub async fn web_search(http: &reqwest::Client, api_key: &str, query: &str) -> A
         .json(&json!({ "query": query, "max_results": 6 }))
         .send()
         .await?;
-    if resp.status() == reqwest::StatusCode::UNAUTHORIZED || resp.status() == reqwest::StatusCode::FORBIDDEN {
+    if resp.status() == reqwest::StatusCode::UNAUTHORIZED
+        || resp.status() == reqwest::StatusCode::FORBIDDEN
+    {
         return Err(AppError::Invalid(
             "Ollama rechazó la clave de búsqueda. Crea otra en ollama.com/settings/keys.".into(),
         ));
@@ -280,13 +309,30 @@ pub(crate) fn country_name(code: &str) -> &str {
 }
 
 pub fn watch_query(kind: &str, title: &str, year: Option<i64>, country: &str) -> String {
-    let what = if kind == kinds::SERIES { "serie" } else { "película" };
+    let what = if kind == kinds::SERIES {
+        "serie"
+    } else {
+        "película"
+    };
     let year = year.map(|y| format!(" ({y})")).unwrap_or_default();
-    format!("dónde ver {what} {title}{year} streaming {}", country_name(country))
+    format!(
+        "dónde ver {what} {title}{year} streaming {}",
+        country_name(country)
+    )
 }
 
-fn watch_prompt(kind: &str, title: &str, year: Option<i64>, country: &str, results: &[SearchResult]) -> String {
-    let what = if kind == kinds::SERIES { "la serie" } else { "la película" };
+fn watch_prompt(
+    kind: &str,
+    title: &str,
+    year: Option<i64>,
+    country: &str,
+    results: &[SearchResult],
+) -> String {
+    let what = if kind == kinds::SERIES {
+        "la serie"
+    } else {
+        "la película"
+    };
     let year = year.map(|y| format!(" ({y})")).unwrap_or_default();
     let mut p = format!(
         "Con estos resultados de búsqueda, di en qué servicios se puede ver {what} «{title}»{year} en {}. \
@@ -305,7 +351,11 @@ fn watch_prompt(kind: &str, title: &str, year: Option<i64>, country: &str, resul
 
 pub(crate) fn clean(list: Vec<String>) -> Vec<String> {
     let mut out: Vec<String> = Vec::new();
-    for s in list.into_iter().map(|s| s.trim().to_owned()).filter(|s| !s.is_empty() && s.len() < 40) {
+    for s in list
+        .into_iter()
+        .map(|s| s.trim().to_owned())
+        .filter(|s| !s.is_empty() && s.len() < 40)
+    {
         if !out.iter().any(|o| o.eq_ignore_ascii_case(&s)) {
             out.push(s);
         }
@@ -372,9 +422,14 @@ pub fn youtube_id(url: &str) -> Option<String> {
     let raw = if url.contains("youtube.com/watch") {
         url.split(['?', '&']).find_map(|p| p.strip_prefix("v="))
     } else {
-        after("youtu.be/").or_else(|| after("/embed/")).or_else(|| after("/shorts/"))
+        after("youtu.be/")
+            .or_else(|| after("/embed/"))
+            .or_else(|| after("/shorts/"))
     }?;
-    let id: String = raw.chars().take_while(|c| c.is_ascii_alphanumeric() || *c == '-' || *c == '_').collect();
+    let id: String = raw
+        .chars()
+        .take_while(|c| c.is_ascii_alphanumeric() || *c == '-' || *c == '_')
+        .collect();
     (id.len() == 11).then_some(id)
 }
 
@@ -479,7 +534,11 @@ pub async fn find_trailer(
     );
     for (i, (_, r)) in candidates.iter().enumerate() {
         let snippet: String = r.content.chars().take(300).collect();
-        prompt.push_str(&format!("{i}. {} — {}\n", r.title, snippet.replace('\n', " ")));
+        prompt.push_str(&format!(
+            "{i}. {} — {}\n",
+            r.title,
+            snippet.replace('\n', " ")
+        ));
     }
     if candidates.is_empty() {
         prompt.push_str("(ninguno)\n");
@@ -508,13 +567,22 @@ pub async fn find_trailer(
         "options": { "temperature": 0, "num_ctx": 8192 },
     });
     let text = post_chat(http, url, model, body).await?;
-    let pick: TrailerPick =
-        serde_json::from_str(text.trim()).unwrap_or(TrailerPick { trailer: -1, release_date: String::new(), early_access: -1 });
-    let chosen = usize::try_from(pick.trailer).ok().and_then(|i| candidates.get(i));
+    let pick: TrailerPick = serde_json::from_str(text.trim()).unwrap_or(TrailerPick {
+        trailer: -1,
+        release_date: String::new(),
+        early_access: -1,
+    });
+    let chosen = usize::try_from(pick.trailer)
+        .ok()
+        .and_then(|i| candidates.get(i));
     Ok(Trailer {
         url: chosen.map(|(id, _)| youtube_url(id)),
         release_date: clean_date(&pick.release_date),
-        early_access: if kind == kinds::GAME { tri(pick.early_access) } else { None },
+        early_access: if kind == kinds::GAME {
+            tri(pick.early_access)
+        } else {
+            None
+        },
     })
 }
 
@@ -525,12 +593,17 @@ fn effective_minutes(g: &GameView) -> i64 {
 /// Misma regla que la pestaña Backlog.
 pub fn in_backlog(g: &GameView) -> bool {
     g.kind == kinds::GAME
-        && (g.status.as_deref() == Some("sin_empezar") || (g.status.is_none() && effective_minutes(g) == 0))
+        && (g.status.as_deref() == Some("sin_empezar")
+            || (g.status.is_none() && effective_minutes(g) == 0))
 }
 
 fn hours(minutes: i64) -> String {
     let h = minutes as f64 / 60.0;
-    if h >= 10.0 { format!("{h:.0} h") } else { format!("{h:.1} h").replace('.', ",") }
+    if h >= 10.0 {
+        format!("{h:.0} h")
+    } else {
+        format!("{h:.1} h").replace('.', ",")
+    }
 }
 
 fn line(g: &GameView, with_hours: bool) -> String {
@@ -602,7 +675,8 @@ pub fn wishlist_prompt(games: &[GameView], wishes: &[crate::db::WishView], today
         .collect();
     played.sort_by_key(|g| -effective_minutes(g));
     played.truncate(40);
-    let wishes: Vec<&crate::db::WishView> = wishes.iter().filter(|w| w.kind == kinds::GAME).collect();
+    let wishes: Vec<&crate::db::WishView> =
+        wishes.iter().filter(|w| w.kind == kinds::GAME).collect();
 
     let mut out = format!(
         "Eres un amigo que ayuda a Mario a decidir qué juego comprarse de su lista de deseados. Hoy es {today}. \
@@ -618,7 +692,13 @@ pub fn wishlist_prompt(games: &[GameView], wishes: &[crate::db::WishView], today
             parts.push(c.clone());
         }
         match (&w.price, w.discount_pct.filter(|d| *d > 0)) {
-            (Some(p), Some(d)) => parts.push(format!("{p} (-{d}%{})", w.original_price.as_ref().map(|o| format!(", antes {o}")).unwrap_or_default())),
+            (Some(p), Some(d)) => parts.push(format!(
+                "{p} (-{d}%{})",
+                w.original_price
+                    .as_ref()
+                    .map(|o| format!(", antes {o}"))
+                    .unwrap_or_default()
+            )),
             (Some(p), None) => parts.push(p.clone()),
             _ => {}
         }
@@ -691,6 +771,7 @@ mod tests {
             modified_at: None,
             episodes: None,
             achievements: None,
+            sources: Vec::new(),
         }
     }
 
@@ -709,7 +790,11 @@ mod tests {
     fn prompt_lists_backlog_and_played() {
         let mut played = game("Hades", 3000, Some("completado"));
         played.tags = vec!["roguelike".into()];
-        let p = system_prompt(&[game("Alan Wake 2", 0, Some("sin_empezar")), played, game("Tetris", 0, None)]);
+        let p = system_prompt(&[
+            game("Alan Wake 2", 0, Some("sin_empezar")),
+            played,
+            game("Tetris", 0, None),
+        ]);
         assert!(p.contains("BACKLOG (2 juegos)"));
         assert!(p.contains("- Alan Wake 2\n"));
         assert!(p.contains("- Hades · 50 h · completado · etiquetas: roguelike"));
@@ -730,10 +815,17 @@ mod tests {
             "dónde ver película Highlander (1986) streaming España"
         );
         assert_eq!(
-            clean(vec![" Netflix ".into(), "netflix".into(), "".into(), "Prime Video".into()]),
+            clean(vec![
+                " Netflix ".into(),
+                "netflix".into(),
+                "".into(),
+                "Prime Video".into()
+            ]),
             vec!["Netflix".to_string(), "Prime Video".to_string()]
         );
-        let p: Providers = serde_json::from_str(r#"{"flatrate":["Max"],"free":[],"rent":["Apple TV"],"buy":[]}"#).unwrap();
+        let p: Providers =
+            serde_json::from_str(r#"{"flatrate":["Max"],"free":[],"rent":["Apple TV"],"buy":[]}"#)
+                .unwrap();
         assert_eq!(p.flatrate, vec!["Max"]);
         assert_eq!(p.rent, vec!["Apple TV"]);
     }
@@ -741,10 +833,22 @@ mod tests {
     #[test]
     fn youtube_ids() {
         let id = "dQw4w9WgXcQ";
-        assert_eq!(youtube_id(&format!("https://www.youtube.com/watch?v={id}&t=3")).as_deref(), Some(id));
-        assert_eq!(youtube_id(&format!("https://m.youtube.com/watch?feature=x&v={id}")).as_deref(), Some(id));
-        assert_eq!(youtube_id(&format!("https://youtu.be/{id}?si=abc")).as_deref(), Some(id));
-        assert_eq!(youtube_id(&format!("https://www.youtube.com/embed/{id}")).as_deref(), Some(id));
+        assert_eq!(
+            youtube_id(&format!("https://www.youtube.com/watch?v={id}&t=3")).as_deref(),
+            Some(id)
+        );
+        assert_eq!(
+            youtube_id(&format!("https://m.youtube.com/watch?feature=x&v={id}")).as_deref(),
+            Some(id)
+        );
+        assert_eq!(
+            youtube_id(&format!("https://youtu.be/{id}?si=abc")).as_deref(),
+            Some(id)
+        );
+        assert_eq!(
+            youtube_id(&format!("https://www.youtube.com/embed/{id}")).as_deref(),
+            Some(id)
+        );
         assert_eq!(youtube_id("https://www.youtube.com/@canal"), None);
         assert_eq!(youtube_id("https://example.com/watch?v=dQw4w9WgXcQ"), None);
     }
@@ -760,7 +864,10 @@ mod tests {
 
     #[test]
     fn thinking_is_removed() {
-        assert_eq!(strip_thinking("<think>hmm</think>\n\nJuega a X"), "Juega a X");
+        assert_eq!(
+            strip_thinking("<think>hmm</think>\n\nJuega a X"),
+            "Juega a X"
+        );
         assert_eq!(strip_thinking(" Hola "), "Hola");
     }
 }
@@ -783,16 +890,33 @@ mod live {
             &url,
             &model,
             "Responde en una frase.",
-            &[ChatMessage { role: "user".into(), content: "¿A qué juego?".into() }],
+            &[ChatMessage {
+                role: "user".into(),
+                content: "¿A qué juego?".into(),
+            }],
         )
         .await
         .unwrap();
         println!("{reply}");
         assert!(!reply.is_empty());
-        let info = find_watch(&http, &url, &model, "clave", kinds::MOVIE, "Highlander", Some(1986), "ES", 1).await.unwrap();
+        let info = find_watch(
+            &http,
+            &url,
+            &model,
+            "clave",
+            kinds::MOVIE,
+            "Highlander",
+            Some(1986),
+            "ES",
+            1,
+        )
+        .await
+        .unwrap();
         println!("{info:?}");
         assert_eq!(info.source.as_deref(), Some(SEARCH_SOURCE));
-        let t = find_trailer(&http, &url, &model, "clave", kinds::GAME, "Hades II", None).await.unwrap();
+        let t = find_trailer(&http, &url, &model, "clave", kinds::GAME, "Hades II", None)
+            .await
+            .unwrap();
         println!("{t:?}");
     }
 }

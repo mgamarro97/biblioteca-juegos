@@ -1,0 +1,166 @@
+//! Un mismo juego en varias tiendas (Steam, Epic, PlayStation, Xbox, Nintendo): en la biblioteca
+//! sale una sola vez, con la suma de horas, y la ficha muestra el desglose por tienda.
+//! Los del Excel y los añadidos a mano no cuentan: sus datos ya se copian a la tienda al enlazar.
+
+use std::collections::HashMap;
+
+use serde::{Deserialize, Serialize};
+
+use crate::db::GameView;
+use crate::import_excel::normalize_title;
+use crate::kinds;
+
+#[derive(Debug, Clone, Serialize, Deserialize, PartialEq)]
+#[serde(rename_all = "camelCase")]
+pub struct Source {
+    pub platform: String,
+    pub external_id: String,
+    pub title: String,
+    pub playtime_minutes: i64,
+    pub last_played: Option<i64>,
+}
+
+/// Orden fijo para elegir qué tienda manda (la que guarda estado, notas y etiquetas).
+fn rank(platform: &str) -> usize {
+    ["steam", "epic", "psn", "xbox", "nintendo", "gog", "ea"]
+        .iter()
+        .position(|p| *p == platform)
+        .unwrap_or(99)
+}
+
+pub fn group(games: Vec<GameView>) -> Vec<GameView> {
+    let mut groups: HashMap<String, Vec<usize>> = HashMap::new();
+    for (i, g) in games.iter().enumerate() {
+        if g.kind == kinds::GAME && !kinds::is_local_platform(&g.platform) {
+            groups.entry(normalize_title(&g.title)).or_default().push(i);
+        }
+    }
+    let mut drop = vec![false; games.len()];
+    let mut merged: HashMap<usize, Vec<Source>> = HashMap::new();
+    for idx in groups.into_values().filter(|v| v.len() > 1) {
+        // Manda la que ya tiene estado; si no, la tienda con más prioridad.
+        let primary = *idx
+            .iter()
+            .min_by_key(|i| {
+                (
+                    games[**i].status.is_none(),
+                    rank(&games[**i].platform),
+                    games[**i].external_id.clone(),
+                )
+            })
+            .expect("grupo con elementos");
+        let mut sources: Vec<Source> = idx
+            .iter()
+            .map(|i| {
+                let g = &games[*i];
+                Source {
+                    platform: g.platform.clone(),
+                    external_id: g.external_id.clone(),
+                    title: g.title.clone(),
+                    playtime_minutes: g.playtime_minutes,
+                    last_played: g.last_played,
+                }
+            })
+            .collect();
+        sources.sort_by_key(|s| -s.playtime_minutes);
+        for i in &idx {
+            if *i != primary {
+                drop[*i] = true;
+            }
+        }
+        merged.insert(primary, sources);
+    }
+    let mut ach_complete: HashMap<usize, crate::db::Achievements> = HashMap::new();
+    for (p, sources) in &merged {
+        // Si en alguna tienda tiene todos los logros, cuenta.
+        for s in sources {
+            if let Some(a) = games
+                .iter()
+                .find(|g| g.platform == s.platform && g.external_id == s.external_id)
+                .and_then(|g| g.achievements.clone())
+                .filter(|a| a.total > 0 && a.unlocked >= a.total)
+            {
+                ach_complete.insert(*p, a);
+            }
+        }
+    }
+    games
+        .into_iter()
+        .enumerate()
+        .filter(|(i, _)| !drop[*i])
+        .map(|(i, mut g)| {
+            if let Some(sources) = merged.remove(&i) {
+                g.playtime_minutes = sources.iter().map(|s| s.playtime_minutes).sum();
+                g.last_played = sources.iter().filter_map(|s| s.last_played).max();
+                if let Some(a) = ach_complete.remove(&i) {
+                    g.achievements = Some(a);
+                }
+                g.sources = sources;
+            }
+            g
+        })
+        .collect()
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn game(platform: &str, id: &str, title: &str, mins: i64) -> GameView {
+        GameView {
+            kind: crate::kinds::kind_of(platform).into(),
+            platform: platform.into(),
+            external_id: id.into(),
+            title: title.into(),
+            playtime_minutes: mins,
+            last_played: None,
+            cover_url: None,
+            status: None,
+            completed_year: None,
+            playtime_override_minutes: None,
+            notes: None,
+            console: None,
+            season: None,
+            episode: None,
+            tags: vec![],
+            meta: None,
+            watch: None,
+            trailer_url: None,
+            release_date: None,
+            trailer_checked_at: None,
+            early_access: None,
+            excel_year: None,
+            modified_at: None,
+            episodes: None,
+            achievements: None,
+            sources: Vec::new(),
+        }
+    }
+
+    #[test]
+    fn sums_hours_across_stores() {
+        let mut steam = game("steam", "1", "Hades", 600);
+        steam.last_played = Some(100);
+        let mut psn = game("psn", "p1", "HADES", 300);
+        psn.last_played = Some(200);
+        psn.status = Some("jugando".into());
+        let other = game("steam", "2", "Celeste", 50);
+        let excel = game(
+            crate::kinds::excel_platform(crate::kinds::GAME),
+            "e1",
+            "Hades",
+            999,
+        );
+        let out = group(vec![steam, psn, other, excel]);
+        assert_eq!(out.len(), 3);
+        let hades = out.iter().find(|g| g.platform == "psn").unwrap();
+        assert_eq!(hades.playtime_minutes, 900);
+        assert_eq!(hades.last_played, Some(200));
+        assert_eq!(hades.sources.len(), 2);
+        assert_eq!(hades.sources[0].platform, "steam");
+        assert!(
+            out.iter()
+                .any(|g| crate::kinds::is_excel_platform(&g.platform) && g.sources.is_empty())
+        );
+    }
+}

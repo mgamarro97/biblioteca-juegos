@@ -4,6 +4,7 @@ import {
   DEFAULT_CONSOLES,
   errorText,
   formatHours,
+  PLATFORM_LABELS,
   nextStep,
   shortDate,
   modifiedText,
@@ -193,7 +194,9 @@ export default function GameDetail({ kind, game, allTags, onClose, onChanged, on
           <span className={`platform p-${kind === "serie" ? "progress" : game.platform}`}>{sourceLabel(game)}</span>
         )}
         {isGame && !game.platform.startsWith("manual") && !isOwn(game.platform) && (
-          <span>{formatHours(game.playtimeMinutes)} según la tienda</span>
+          <span>
+            {formatHours(game.playtimeMinutes)} {game.sources && game.sources.length > 1 ? "sumando todas las tiendas" : "según la tienda"}
+          </span>
         )}
         {game.lastPlayed && <span>Última vez: {new Date(game.lastPlayed * 1000).toLocaleDateString("es-ES")}</span>}
         {game.achievements && (
@@ -202,6 +205,17 @@ export default function GameDetail({ kind, game, allTags, onClose, onChanged, on
           </span>
         )}
       </p>
+      {isGame && game.sources && game.sources.length > 1 && (
+        <ul className="hours-breakdown">
+          {game.sources.map((s) => (
+            <li key={`${s.platform}:${s.externalId}`}>
+              <span className={`platform p-${s.platform}`}>{PLATFORM_LABELS[s.platform] ?? s.platform}</span>
+              <span>{formatHours(s.playtimeMinutes)}</span>
+              {s.lastPlayed && <span className="hint small">última vez {new Date(s.lastPlayed * 1000).toLocaleDateString("es-ES")}</span>}
+            </li>
+          ))}
+        </ul>
+      )}
       <p className="modified hint small" title="Se actualiza sola cuando cambias algo o la tienda trae horas o nombre nuevos">
         Última modificación: {modifiedText(game.modifiedAt) ?? "sin datos todavía"}
       </p>

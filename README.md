@@ -9,7 +9,7 @@ No lanza ni instala juegos. Todo se guarda en local, en una base SQLite dentro d
 
 **Biblioteca**
 - Juegos, series y películas en una sola app, con un selector para cambiar de categoría.
-- Juegos de **Steam** y **Epic Games** con sus horas (un decimal), más los de tu **Excel** de seguimiento y los que añadas a mano con el botón **+**.
+- Juegos de **Steam**, **Epic Games**, **PlayStation**, **Xbox** y **Nintendo Switch** con sus horas (un decimal). Si un juego está en varias tiendas sale una vez, con las horas sumadas y el desglose en la ficha, más los de tu **Excel** de seguimiento y los que añadas a mano con el botón **+**.
 - Estado, año de completado, notas, etiquetas, consola y horas manuales en cada ficha.
 - Series con temporada y capítulo (selectores con solo los valores válidos) y un botón **+1** en la tarjeta que salta de temporada, avisa cuando vas al día y da la serie por terminada en el último capítulo. Los capítulos de cada temporada salen de TMDB o de una búsqueda web.
 - Nombre editable a mano desde la ficha (✎).
@@ -40,6 +40,9 @@ No lanza ni instala juegos. Todo se guarda en local, en una base SQLite dentro d
 |---|---|---|---|
 | Steam | ✅ | ✅ | ✅ (con precio y descuento) |
 | Epic Games | ✅ | ✅ | — |
+| PlayStation (PS4/PS5) | ✅ | ✅ (+ trofeos) | — |
+| Xbox | ✅ | ✅ (+ logros) | — |
+| Nintendo Switch | ✅ | ✅ | — |
 | Excel de seguimiento | ✅ | ✅ | — |
 | Deseados propios | — | — | ✅ (cualquier consola) |
 | Series y películas | ✅ (Excel o a mano) | — | ✅ (a mano) |
@@ -84,6 +87,22 @@ La clave se guarda solo en la base local. Las horas de Steam son el total de la 
 Epic no tiene API pública: se usan los mismos servicios que el launcher (como Legendary o Heroic). Se traen
 juegos, horas y portadas, sin DLC ni recursos de Unreal. Los deseados de Epic no están disponibles.
 
+## PlayStation, Xbox y Nintendo Switch
+
+Ninguna de las tres tiene API pública para esto: se usan las mismas que sus apps móviles, así que podrían dejar
+de funcionar algún día. Los pasos están en **Ajustes → Integraciones** y en la
+[guía de configuración](docs/CONFIGURACION.md#2c-playstation-xbox-y-nintendo-switch).
+
+- **PlayStation**: inicia sesión en playstation.com, abre la página del código NPSSO y pégalo. Trae juegos de
+  PS4/PS5, horas y trofeos.
+- **Xbox**: pulsa **Conectar con Microsoft**, escribe el código en microsoft.com/link y listo. Trae juegos,
+  horas y logros.
+- **Nintendo Switch**: inicia sesión en la página de Nintendo, copia el enlace de **Elegir a esta persona** y
+  pégalo. Trae juegos y horas del historial de juego.
+
+Cuando el mismo juego está en varias tiendas (sin contar el Excel), la biblioteca lo muestra una sola vez con la
+suma de horas, la última vez jugado más reciente y el desglose por tienda en la ficha.
+
 ## Fichas y portadas (IGDB)
 
 Las portadas, el año, los géneros y las consolas salen de [IGDB](https://www.igdb.com), que cubre PC y consolas
@@ -126,6 +145,9 @@ src-tauri/src/
   db.rs              SQLite: lo sincronizado aparte de tus datos (estado, año, notas, etiquetas, última modificación)
   steam.rs           conector de Steam (Steam Web API)
   epic.rs            conector de Epic Games (servicios del launcher)
+  psn.rs, xbox.rs,   conectores de PlayStation, Xbox y Nintendo Switch
+  nintendo.rs
+  sources.rs         junta un juego que está en varias tiendas y suma sus horas
   igdb.rs, tmdb.rs   fichas y portadas de juegos, series y películas
   ggdeals.rs         precios de gg.deals y comprobación de si un juego está en Steam
   ai.rs              elige el modelo: Ollama (ollama.rs) o Google Gemini (gemini.rs)

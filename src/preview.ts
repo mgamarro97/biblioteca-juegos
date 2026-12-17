@@ -116,6 +116,20 @@ async function load(): Promise<State> {
         updatedAt: 0,
       };
     });
+  // Un par de juegos que también están en PlayStation o Switch, para ver la suma de horas.
+  state.games
+    .filter((g) => g.kind === "juego" && g.playtimeMinutes > 600 && !g.sources?.length)
+    .slice(0, 2)
+    .forEach((g, i) => {
+      // Los ejemplos vienen del Excel: se hacen pasar por juegos de Steam.
+      if (g.platform.startsWith("manual")) g.platform = "steam";
+      const other = { platform: i === 0 ? "psn" : "nintendo", externalId: `demo-${i}`, title: g.title, playtimeMinutes: 1260 + i * 400, lastPlayed: g.lastPlayed };
+      g.sources = [
+        { platform: g.platform, externalId: g.externalId, title: g.title, playtimeMinutes: g.playtimeMinutes, lastPlayed: g.lastPlayed },
+        other,
+      ].sort((a, b) => b.playtimeMinutes - a.playtimeMinutes);
+      g.playtimeMinutes += other.playtimeMinutes;
+    });
   return state;
 }
 
@@ -164,6 +178,12 @@ export async function previewInvoke<T>(cmd: string, args: Args = {}): Promise<T>
         steamLastSync: null,
         epicAccount: null,
         epicLastSync: null,
+        psnConnected: false,
+        psnLastSync: null,
+        nintendoConnected: false,
+        nintendoLastSync: null,
+        xboxAccount: null,
+        xboxLastSync: null,
         igdbConfigured: false,
         tmdbConfigured: false,
         watchSearchConfigured: false,
@@ -224,6 +244,20 @@ export async function previewInvoke<T>(cmd: string, args: Args = {}): Promise<T>
       return onlyInApp("Desconectar Epic");
     case "sync_epic":
       return onlyInApp("Sincronizar Epic") as Promise<T & SyncResult>;
+    case "nintendo_login_url":
+      return r("https://accounts.nintendo.com/");
+    case "xbox_start_login":
+    case "connect_psn":
+    case "connect_nintendo":
+    case "connect_xbox":
+      return onlyInApp("Conectar consolas");
+    case "disconnect_psn":
+    case "disconnect_nintendo":
+    case "disconnect_xbox":
+    case "sync_psn":
+    case "sync_nintendo":
+    case "sync_xbox":
+      return onlyInApp("Sincronizar consolas");
     case "set_ai_provider":
       previewProvider = args.provider === "google" ? "google" : "ollama";
       return r(undefined);

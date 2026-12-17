@@ -3,6 +3,8 @@ import { open } from "@tauri-apps/plugin-dialog";
 import {
   priceText,
   AiProvider,
+  PSN_NPSSO_URL,
+  XboxCode,
   api,
   enrichAfterImport,
   errorText,
@@ -31,6 +33,9 @@ export default function SettingsView({ onChanged, onError }: Props) {
   const [apiKey, setApiKey] = useState("");
   const [steamUser, setSteamUser] = useState("");
   const [epicCode, setEpicCode] = useState("");
+  const [psnCode, setPsnCode] = useState("");
+  const [nintendoLink, setNintendoLink] = useState("");
+  const [xboxCode, setXboxCode] = useState<XboxCode | null>(null);
   const [busy, setBusy] = useState<string | null>(null);
   const [excelPath, setExcelPath] = useState<string | null>(null);
   const [preview, setPreview] = useState<ImportPreview | null>(null);
@@ -236,6 +241,57 @@ export default function SettingsView({ onChanged, onError }: Props) {
       return "Epic desconectado. Los juegos que ya tenías se quedan en la biblioteca.";
     });
 
+  const storeSync = (label: string, store: string, run: () => Promise<import("../api").SyncResult>) =>
+    task(label, async () => {
+      const r = await run();
+      let msg = `${store} sincronizado: ${r.games} juegos.`;
+      if (r.linked) msg += ` ${r.linked} juegos del Excel enlazados con ${store}.`;
+      if (r.achievementsError) msg += ` ${r.achievementsError}`;
+      return msg;
+    });
+  const disconnected = (store: string) => `${store} desconectado. Los juegos que ya tenías se quedan en la biblioteca.`;
+
+  const connectPsn = () =>
+    task("psn-connect", async () => {
+      await api.connectPsn(psnCode);
+      setPsnCode("");
+      return "PlayStation conectado. Ya puedes sincronizar tu biblioteca.";
+    });
+  const syncPsn = () => storeSync("psn-sync", "PlayStation", api.syncPsn);
+  const disconnectPsn = () => task("psn-disconnect", async () => (await api.disconnectPsn(), disconnected("PlayStation")));
+
+  const openNintendoLogin = async () => {
+    try {
+      openExternal(await api.nintendoLoginUrl());
+    } catch (e) {
+      onError(errorText(e));
+    }
+  };
+  const connectNintendo = () =>
+    task("nintendo-connect", async () => {
+      await api.connectNintendo(nintendoLink);
+      setNintendoLink("");
+      return "Nintendo conectado. Ya puedes sincronizar tu biblioteca.";
+    });
+  const syncNintendo = () => storeSync("nintendo-sync", "Nintendo", api.syncNintendo);
+  const disconnectNintendo = () =>
+    task("nintendo-disconnect", async () => (await api.disconnectNintendo(), disconnected("Nintendo")));
+
+  const connectXbox = () =>
+    task("xbox-connect", async () => {
+      const code = await api.xboxStartLogin();
+      setXboxCode(code);
+      openExternal(code.verificationUri);
+      try {
+        const name = await api.connectXbox(code);
+        return `Xbox conectado como ${name}. Ya puedes sincronizar tu biblioteca.`;
+      } finally {
+        setXboxCode(null);
+      }
+    });
+  const syncXbox = () => storeSync("xbox-sync", "Xbox", api.syncXbox);
+  const disconnectXbox = () => task("xbox-disconnect", async () => (await api.disconnectXbox(), disconnected("Xbox")));
+
   const pickExcel = async () => {
     if (isPreview) {
       onError(
@@ -320,30 +376,49 @@ export default function SettingsView({ onChanged, onError }: Props) {
     toggle(id, true);
     requestAnimationFrame(() => document.getElementById(`ajustes-${id}`)?.scrollIntoView({ behavior: "smooth", block: "start" }));
   };
-  const index: [string, string, boolean | null][] = [
-    ["actualizaciones", "Actualizaciones", null],
-    ["steam", "Steam", !!settings?.steamApiKeySet && !!settings?.steamId],
-    ["epic", "Epic Games", !!settings?.epicAccount],
-    ["excel", "Importar Excel", null],
-    ["igdb", "IGDB", !!settings?.igdbConfigured],
-    ["tmdb", "TMDB", !!settings?.tmdbConfigured],
-    ["ggdeals", "gg.deals", !!settings?.ggdealsKeySet],
-    ["modelo", "Modelo de IA", null],
-    settings?.aiProvider === "google"
-      ? ["gemini", "Google Gemini", !!settings?.geminiKeySet]
-      : ["ollama", "Ollama", !!ollama?.reachable && !!ollama?.modelInstalled],
-    ["quitados", "Elementos quitados", null],
-    ["portadas", "Portadas sin IGDB", null],
+  const aiOk = settings?.aiProvider === "google" ? !!settings?.geminiKeySet : !!ollama?.reachable && !!ollama?.modelInstalled;
+  const aiBad =
+    settings?.aiProvider === "google" ? "Falta la clave" : ollama?.reachable ? "Falta el modelo" : "Ollama no responde";
+  const groups: [string, [string, string, boolean | null][]][] = [
+    [
+      "Integraciones",
+      [
+        ["steam", "Steam", !!settings?.steamApiKeySet && !!settings?.steamId],
+        ["epic", "Epic Games", !!settings?.epicAccount],
+        ["psn", "PlayStation", !!settings?.psnConnected],
+        ["xbox", "Xbox", !!settings?.xboxAccount],
+        ["nintendo", "Nintendo Switch", !!settings?.nintendoConnected],
+        ["igdb", "IGDB", !!settings?.igdbConfigured],
+        ["tmdb", "TMDB", !!settings?.tmdbConfigured],
+        ["ggdeals", "gg.deals", !!settings?.ggdealsKeySet],
+        ["excel", "Importar Excel", null],
+      ],
+    ],
+    ["Inteligencia artificial", [["ia", settings?.aiProvider === "google" ? "Modelo: Gemini" : "Modelo: Ollama", aiOk]]],
+    [
+      "La app",
+      [
+        ["actualizaciones", "Actualizaciones", null],
+        ["quitados", "Elementos quitados", null],
+        ["portadas", "Portadas sin IGDB", null],
+      ],
+    ],
   ];
+  const index = groups.flatMap(([, items]) => items);
 
   return (
     <div className="settings-layout">
       <nav className="settings-index" aria-label="Secciones de Ajustes">
-        {index.map(([id, label, ok]) => (
-          <button key={id} className={openSet.has(id) ? "active" : ""} onClick={() => goTo(id)}>
-            {ok != null && <span className={`dot ${ok ? "ok" : "bad"}`} />}
-            {label}
-          </button>
+        {groups.map(([group, items]) => (
+          <div key={group} className="index-group">
+            <span className="index-group-title">{group}</span>
+            {items.map(([id, label, ok]) => (
+              <button key={id} className={openSet.has(id) ? "active" : ""} onClick={() => goTo(id)}>
+                {ok != null && <span className={`dot ${ok ? "ok" : "bad"}`} />}
+                {label}
+              </button>
+            ))}
+          </div>
         ))}
         <button className="link" onClick={() => setOpenSet(new Set(index.map(([id]) => id)))}>
           Abrir todas
@@ -353,34 +428,7 @@ export default function SettingsView({ onChanged, onError }: Props) {
         </button>
       </nav>
     <div className="settings">
-      <Section id="actualizaciones" title="Actualizaciones" open={openSet.has("actualizaciones")} onToggle={toggle}>
-        <p className="hint">
-          Versión instalada: <strong>{settings?.appVersion ?? "…"}</strong>.
-          Cada vez que hay cambios se publica una versión nueva en GitHub. Con{" "}
-          <strong>Buscar actualización</strong> la app la descarga, la instala
-          encima y se vuelve a abrir; tus datos no se tocan. Al abrir la app
-          también avisa si hay una nueva.
-        </p>
-        <div className="actions">
-          <button onClick={checkUpdate} disabled={!!busy}>
-            {busy === "update-check" ? "Buscando…" : "Buscar actualización"}
-          </button>
-          {update?.available && (
-            <button
-              className="primary"
-              onClick={installUpdate}
-              disabled={!!busy}
-            >
-              {busy === "update-install"
-                ? "Descargando…"
-                : `Instalar la ${update.latest} y reiniciar`}
-            </button>
-          )}
-        </div>
-        {update?.available && update.notes && (
-          <p className="hint">Novedades: {update.notes}</p>
-        )}
-      </Section>
+      <h3 className="settings-group">Integraciones</h3>
 
       <Section id="steam" title="Steam" ok={!!settings?.steamApiKeySet && !!settings?.steamId} open={openSet.has("steam")} onToggle={toggle}>
         <p className="hint">
@@ -514,86 +562,161 @@ export default function SettingsView({ onChanged, onError }: Props) {
         )}
       </Section>
 
-      <Section id="excel" title="Importar desde Excel" open={openSet.has("excel")} onToggle={toggle}>
+      <Section id="psn" title="PlayStation" ok={!!settings?.psnConnected} open={openSet.has("psn")} onToggle={toggle}>
         <p className="hint">
-          Se leen las hojas cuyo nombre es un año. Juegos: columna A el nombre,
-          B las horas y C las notas. Pelis, series y animes se localizan por su
-          cabecera (PELIS, SERIES, ANIMES); los animes entran como series con la
-          etiqueta "anime" y la temporada del nombre ("S2-S4") pasa a las notas.
-          Las pelis sin color cuentan como vistas. El color del juego marca el
-          estado: verde completado, amarillo en curso, naranja abandonado, azul
-          juego como servicio y sin color pendiente. El año de la hoja en verde
-          es el año de completado. Los juegos que no estén en tus tiendas se
-          añaden como juegos del Excel. Volver a importar sobrescribe estado,
-          año y notas con lo que diga el Excel. Cada vez que sincronizas una
-          tienda, los juegos del Excel que aparezcan en ella se enlazan solos:
-          pasan su estado, año, notas y etiquetas al juego de la tienda y dejan
-          de salir duplicados.
+          Trae tus juegos de PS4 y PS5 con sus horas y trofeos. Sony no tiene
+          una API pública, así que usa la misma que la app de PlayStation y
+          podría dejar de funcionar algún día.
         </p>
-        <div className="actions">
-          <button onClick={pickExcel} disabled={!!busy}>
-            {busy === "excel-preview" ? "Leyendo…" : "Elegir fichero .xlsx"}
-          </button>
-          <button onClick={linkExcel} disabled={!!busy}>
-            {busy === "excel-link" ? "Enlazando…" : "Enlazar Excel con tiendas"}
-          </button>
-          {preview && (
-            <button className="primary" onClick={applyExcel} disabled={!!busy}>
-              {busy === "excel-apply"
-                ? "Importando…"
-                : `Importar ${preview.entries.length} elementos`}
+        {settings?.psnConnected ? (
+          <div className="actions">
+            <button className="primary" onClick={syncPsn} disabled={!!busy}>
+              {busy === "psn-sync" ? "Sincronizando…" : "Sincronizar biblioteca"}
             </button>
-          )}
-        </div>
-        {preview && (
-          <div className="preview">
-            <p>
-              Hojas leídas: {preview.sheets.join(", ")}. {gameEntries.length}{" "}
-              juegos ({matched} ya están en tus tiendas), {count("serie")}{" "}
-              series (los animes llevan la etiqueta "anime") y{" "}
-              {count("pelicula")} películas.
-            </p>
-            {warnings.length > 0 && (
-              <details open>
-                <summary>{warnings.length} avisos para revisar</summary>
-                <ul>
-                  {warnings.map((e) => (
-                    <li key={`${e.kind}:${e.key}`}>
-                      <strong>{e.title}</strong>: {e.warnings.join("; ")}
-                    </li>
-                  ))}
-                </ul>
-              </details>
-            )}
-            <table>
-              <thead>
-                <tr>
-                  <th>Tipo</th>
-                  <th>Título</th>
-                  <th>Años</th>
-                  <th>Horas</th>
-                  <th>Estado</th>
-                  <th>Completado</th>
-                  <th>En tienda</th>
-                </tr>
-              </thead>
-              <tbody>
-                {preview.entries.map((e) => (
-                  <tr key={`${e.kind}:${e.key}`}>
-                    <td>{KINDS.find((k) => k.id === e.kind)?.one}</td>
-                    <td title={e.notes ?? ""}>{e.title}</td>
-                    <td>{e.years.join(", ")}</td>
-                    <td>{e.hours?.toLocaleString("es-ES") ?? "—"}</td>
-                    <td>{e.status ? statusLabel(e.kind, e.status) : "—"}</td>
-                    <td>{e.completedYear ?? "—"}</td>
-                    <td>
-                      {e.matches.map((m) => m.platform).join(", ") || "—"}
-                    </td>
-                  </tr>
-                ))}
-              </tbody>
-            </table>
+            <button onClick={disconnectPsn} disabled={!!busy}>
+              Desconectar
+            </button>
           </div>
+        ) : (
+          <>
+            <ol className="hint steps">
+              <li>
+                <a href="#" onClick={(e) => (e.preventDefault(), openExternal("https://www.playstation.com/"))}>
+                  Inicia sesión en playstation.com
+                </a>
+                .
+              </li>
+              <li>
+                En ese mismo navegador,{" "}
+                <a href="#" onClick={(e) => (e.preventDefault(), openExternal(PSN_NPSSO_URL))}>
+                  abre esta página
+                </a>
+                . Verás un texto con <code>npsso</code>: cópialo entero y pégalo aquí.
+              </li>
+            </ol>
+            <label>
+              Código NPSSO
+              <input
+                type="password"
+                value={psnCode}
+                onChange={(e) => setPsnCode(e.target.value)}
+                autoComplete="off"
+                placeholder='{"npsso":"…"}'
+              />
+            </label>
+            <div className="actions">
+              <button className="primary" onClick={connectPsn} disabled={!!busy || !psnCode.trim()}>
+                {busy === "psn-connect" ? "Conectando…" : "Conectar"}
+              </button>
+            </div>
+            <p className="hint">
+              El código no se guarda; solo la sesión que da a cambio, y solo en
+              este ordenador.
+            </p>
+          </>
+        )}
+        {settings?.psnLastSync && (
+          <p className="hint">
+            Última sincronización: {new Date(settings.psnLastSync * 1000).toLocaleString("es-ES")}
+          </p>
+        )}
+      </Section>
+
+      <Section id="xbox" title="Xbox" ok={!!settings?.xboxAccount} open={openSet.has("xbox")} onToggle={toggle}>
+        <p className="hint">
+          Trae los juegos de Xbox y de PC con Game Pass, con sus horas y logros.
+          No es una API pública oficial para apps así que podría fallar algún día.
+        </p>
+        {settings?.xboxAccount ? (
+          <>
+            <p className="hint">
+              Conectado como <strong>{settings.xboxAccount}</strong>.
+            </p>
+            <div className="actions">
+              <button className="primary" onClick={syncXbox} disabled={!!busy}>
+                {busy === "xbox-sync" ? "Sincronizando…" : "Sincronizar biblioteca"}
+              </button>
+              <button onClick={disconnectXbox} disabled={!!busy}>
+                Desconectar
+              </button>
+            </div>
+          </>
+        ) : xboxCode ? (
+          <>
+            <p className="hint">
+              Abre{" "}
+              <a href="#" onClick={(e) => (e.preventDefault(), openExternal(xboxCode.verificationUri))}>
+                {xboxCode.verificationUri.replace(/^https?:\/\//, "")}
+              </a>
+              , escribe este código e inicia sesión con tu cuenta de Microsoft:
+            </p>
+            <p className="device-code">{xboxCode.userCode}</p>
+            <p className="hint">Esperando a que termines… (caduca en {Math.round(xboxCode.expiresIn / 60)} minutos)</p>
+          </>
+        ) : (
+          <div className="actions">
+            <button className="primary" onClick={connectXbox} disabled={!!busy}>
+              Conectar con Microsoft
+            </button>
+          </div>
+        )}
+        {settings?.xboxLastSync && (
+          <p className="hint">
+            Última sincronización: {new Date(settings.xboxLastSync * 1000).toLocaleString("es-ES")}
+          </p>
+        )}
+      </Section>
+
+      <Section id="nintendo" title="Nintendo Switch" ok={!!settings?.nintendoConnected} open={openSet.has("nintendo")} onToggle={toggle}>
+        <p className="hint">
+          Trae los juegos de Switch con sus horas, del historial de juego de tu
+          cuenta Nintendo. Nintendo no da logros. Usa la API de su app móvil, así
+          que podría dejar de funcionar algún día.
+        </p>
+        {settings?.nintendoConnected ? (
+          <div className="actions">
+            <button className="primary" onClick={syncNintendo} disabled={!!busy}>
+              {busy === "nintendo-sync" ? "Sincronizando…" : "Sincronizar biblioteca"}
+            </button>
+            <button onClick={disconnectNintendo} disabled={!!busy}>
+              Desconectar
+            </button>
+          </div>
+        ) : (
+          <>
+            <ol className="hint steps">
+              <li>
+                <a href="#" onClick={(e) => (e.preventDefault(), openNintendoLogin())}>
+                  Abre la página de Nintendo
+                </a>{" "}
+                e inicia sesión.
+              </li>
+              <li>
+                Haz clic derecho en el botón <strong>Elegir a esta persona</strong>,
+                copia la dirección del enlace y pégala aquí.
+              </li>
+            </ol>
+            <label>
+              Enlace de Nintendo
+              <input
+                type="password"
+                value={nintendoLink}
+                onChange={(e) => setNintendoLink(e.target.value)}
+                autoComplete="off"
+                placeholder="npf5c38e31cd085304b://auth#…"
+              />
+            </label>
+            <div className="actions">
+              <button className="primary" onClick={connectNintendo} disabled={!!busy || !nintendoLink.trim()}>
+                {busy === "nintendo-connect" ? "Conectando…" : "Conectar"}
+              </button>
+            </div>
+          </>
+        )}
+        {settings?.nintendoLastSync && (
+          <p className="hint">
+            Última sincronización: {new Date(settings.nintendoLastSync * 1000).toLocaleString("es-ES")}
+          </p>
         )}
       </Section>
 
@@ -744,7 +867,90 @@ export default function SettingsView({ onChanged, onError }: Props) {
         )}
       </Section>
 
-      <Section id="modelo" title="Modelo de IA" open={openSet.has("modelo")} onToggle={toggle}>
+      <Section id="excel" title="Importar desde Excel" open={openSet.has("excel")} onToggle={toggle}>
+        <p className="hint">
+          Se leen las hojas cuyo nombre es un año. Juegos: columna A el nombre,
+          B las horas y C las notas. Pelis, series y animes se localizan por su
+          cabecera (PELIS, SERIES, ANIMES); los animes entran como series con la
+          etiqueta "anime" y la temporada del nombre ("S2-S4") pasa a las notas.
+          Las pelis sin color cuentan como vistas. El color del juego marca el
+          estado: verde completado, amarillo en curso, naranja abandonado, azul
+          juego como servicio y sin color pendiente. El año de la hoja en verde
+          es el año de completado. Los juegos que no estén en tus tiendas se
+          añaden como juegos del Excel. Volver a importar sobrescribe estado,
+          año y notas con lo que diga el Excel. Cada vez que sincronizas una
+          tienda, los juegos del Excel que aparezcan en ella se enlazan solos:
+          pasan su estado, año, notas y etiquetas al juego de la tienda y dejan
+          de salir duplicados.
+        </p>
+        <div className="actions">
+          <button onClick={pickExcel} disabled={!!busy}>
+            {busy === "excel-preview" ? "Leyendo…" : "Elegir fichero .xlsx"}
+          </button>
+          <button onClick={linkExcel} disabled={!!busy}>
+            {busy === "excel-link" ? "Enlazando…" : "Enlazar Excel con tiendas"}
+          </button>
+          {preview && (
+            <button className="primary" onClick={applyExcel} disabled={!!busy}>
+              {busy === "excel-apply"
+                ? "Importando…"
+                : `Importar ${preview.entries.length} elementos`}
+            </button>
+          )}
+        </div>
+        {preview && (
+          <div className="preview">
+            <p>
+              Hojas leídas: {preview.sheets.join(", ")}. {gameEntries.length}{" "}
+              juegos ({matched} ya están en tus tiendas), {count("serie")}{" "}
+              series (los animes llevan la etiqueta "anime") y{" "}
+              {count("pelicula")} películas.
+            </p>
+            {warnings.length > 0 && (
+              <details open>
+                <summary>{warnings.length} avisos para revisar</summary>
+                <ul>
+                  {warnings.map((e) => (
+                    <li key={`${e.kind}:${e.key}`}>
+                      <strong>{e.title}</strong>: {e.warnings.join("; ")}
+                    </li>
+                  ))}
+                </ul>
+              </details>
+            )}
+            <table>
+              <thead>
+                <tr>
+                  <th>Tipo</th>
+                  <th>Título</th>
+                  <th>Años</th>
+                  <th>Horas</th>
+                  <th>Estado</th>
+                  <th>Completado</th>
+                  <th>En tienda</th>
+                </tr>
+              </thead>
+              <tbody>
+                {preview.entries.map((e) => (
+                  <tr key={`${e.kind}:${e.key}`}>
+                    <td>{KINDS.find((k) => k.id === e.kind)?.one}</td>
+                    <td title={e.notes ?? ""}>{e.title}</td>
+                    <td>{e.years.join(", ")}</td>
+                    <td>{e.hours?.toLocaleString("es-ES") ?? "—"}</td>
+                    <td>{e.status ? statusLabel(e.kind, e.status) : "—"}</td>
+                    <td>{e.completedYear ?? "—"}</td>
+                    <td>
+                      {e.matches.map((m) => m.platform).join(", ") || "—"}
+                    </td>
+                  </tr>
+                ))}
+              </tbody>
+            </table>
+          </div>
+        )}
+      </Section>
+
+      <Section id="ia" title="Inteligencia artificial" ok={aiOk} okText="Lista" badText={aiBad} open={openSet.has("ia")} onToggle={toggle}>
         <p className="hint">
           Lo usan el chat del backlog, el asistente de la biblioteca, dónde ver
           y los tráileres.
@@ -772,10 +978,9 @@ export default function SettingsView({ onChanged, onError }: Props) {
             </button>
           ))}
         </div>
-      </Section>
-
-      {settings?.aiProvider === "google" && (
-        <Section id="gemini" title="Google Gemini" ok={!!settings?.geminiKeySet} open={openSet.has("gemini")} onToggle={toggle}>
+        {settings?.aiProvider === "google" ? (
+          <>
+            <h3 className="subsection-title">Google Gemini</h3>
           <p className="hint">
             Gratis con tu cuenta de Google:{" "}
             <a
@@ -842,11 +1047,10 @@ export default function SettingsView({ onChanged, onError }: Props) {
             Los Flash-Lite tienen más peticiones gratis al día. Si un día se
             agota el cupo, prueba otro modelo o vuelve a Ollama.
           </p>
-        </Section>
-      )}
-
-      {settings?.aiProvider !== "google" && (
-        <Section id="ollama" title="Ollama (en tu PC)" ok={!!ollama?.reachable && !!ollama?.modelInstalled} okText="Funcionando" badText={ollama?.reachable ? "Falta el modelo" : "No responde"} open={openSet.has("ollama")} onToggle={toggle}>
+          </>
+        ) : (
+          <>
+            <h3 className="subsection-title">Ollama (en tu PC)</h3>
           <p className="hint">
             Un modelo abierto que corre en tu PC con{" "}
             <a
@@ -952,8 +1156,40 @@ export default function SettingsView({ onChanged, onError }: Props) {
                   : "Quitar clave"}
             </button>
           </div>
-        </Section>
-      )}
+          </>
+        )}
+      </Section>
+
+      <h3 className="settings-group">La app</h3>
+
+      <Section id="actualizaciones" title="Actualizaciones" open={openSet.has("actualizaciones")} onToggle={toggle}>
+        <p className="hint">
+          Versión instalada: <strong>{settings?.appVersion ?? "…"}</strong>.
+          Cada vez que hay cambios se publica una versión nueva en GitHub. Con{" "}
+          <strong>Buscar actualización</strong> la app la descarga, la instala
+          encima y se vuelve a abrir; tus datos no se tocan. Al abrir la app
+          también avisa si hay una nueva.
+        </p>
+        <div className="actions">
+          <button onClick={checkUpdate} disabled={!!busy}>
+            {busy === "update-check" ? "Buscando…" : "Buscar actualización"}
+          </button>
+          {update?.available && (
+            <button
+              className="primary"
+              onClick={installUpdate}
+              disabled={!!busy}
+            >
+              {busy === "update-install"
+                ? "Descargando…"
+                : `Instalar la ${update.latest} y reiniciar`}
+            </button>
+          )}
+        </div>
+        {update?.available && update.notes && (
+          <p className="hint">Novedades: {update.notes}</p>
+        )}
+      </Section>
 
       <Section id="quitados" title="Elementos quitados" open={openSet.has("quitados")} onToggle={toggle}>
         {hidden.length === 0 ? (

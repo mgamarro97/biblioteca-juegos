@@ -16,6 +16,7 @@ import {
   Kind,
   KINDS,
   PLATFORM_LABELS,
+  platformsOf,
   sourceLabel,
   statusesFor,
   statusLabel,
@@ -124,7 +125,7 @@ export default function Library({
   const [selected, setSelected] = useState<string | null>(null);
 
   const platforms = useMemo(
-    () => [...new Set(games.map((g) => g.platform))].sort(),
+    () => [...new Set(games.flatMap(platformsOf))].sort(),
     [games],
   );
   const consoles = useMemo(
@@ -140,7 +141,7 @@ export default function Library({
     const list = games.filter(
       (g) =>
         (!q || g.title.toLowerCase().includes(q)) &&
-        (!platform || g.platform === platform) &&
+        (!platform || platformsOf(g).includes(platform)) &&
         (!consoleF || g.console === consoleF) &&
         (!service || watchServices(g.watch).includes(service)) &&
         (!status ||
@@ -428,7 +429,7 @@ const GameCard = memo(function GameCard({
         </button>
       )}
       <button
-        className={`card ${selected ? "selected" : ""}`}
+        className={`card ${selected ? "selected" : ""} ${g.status === "completado_100" ? "gold" : ""}`}
         onClick={() => onSelect(id)}
       >
         <Cover url={g.coverUrl} title={g.title} />

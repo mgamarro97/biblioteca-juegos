@@ -8,6 +8,7 @@ de tu ordenador: se guardan en la base de datos local de la app.
 | [1. Instalar la app](#1-instalar-la-app) | Todo | Sí |
 | [2. Conectar Steam](#2-conectar-steam) | Biblioteca, horas y deseados de Steam | No |
 | [2b. Conectar Epic Games](#2b-conectar-epic-games) | Biblioteca y horas de Epic | No |
+| [2c. PlayStation, Xbox y Nintendo Switch](#2c-playstation-xbox-y-nintendo-switch) | Biblioteca y horas de consola | No |
 | [3. Conectar IGDB](#3-conectar-igdb) | Portadas y fichas de juegos de consola | Muy recomendable |
 | [3b. Conectar TMDB](#3b-conectar-tmdb) | Pósters y fichas de series y películas | Muy recomendable |
 | [4. Importar tu Excel](#4-importar-tu-excel) | Historial de juegos, series y películas | No |
@@ -77,6 +78,44 @@ Epic no da claves API, así que la app se conecta con un código de un solo uso,
 - Las horas son las que registra el launcher de Epic; algunos juegos antiguos no las tienen.
 - Los deseados de Epic no se pueden leer por esta vía: añádelos a mano en **Deseados**.
 - Si pasa mucho tiempo sin sincronizar, la sesión caduca y la app te pide conectar de nuevo.
+
+## 2c. PlayStation, Xbox y Nintendo Switch
+
+Están en **Ajustes (⚙) → Integraciones**. Ninguna tiene API pública para esto: la app usa las mismas que sus
+apps móviles, así que si un día cambian puede dejar de funcionar hasta que se actualice la app. Las sesiones se
+guardan solo en tu ordenador.
+
+**PlayStation**
+
+1. Inicia sesión en [playstation.com](https://www.playstation.com/) en tu navegador.
+2. En ese mismo navegador abre <https://ca.account.sony.com/api/v1/ssocookie>. Verás algo como `{"npsso":"…"}`.
+3. Cópialo entero, pégalo en **Código NPSSO** y pulsa **Conectar**. Después, **Sincronizar biblioteca**.
+
+Trae los juegos de PS4 y PS5 con horas y trofeos. Los de PS3/Vita no tienen horas. El código NPSSO no se guarda.
+
+**Xbox**
+
+1. Pulsa **Conectar con Microsoft**. Se abre microsoft.com/link y la app muestra un código.
+2. Escribe el código e inicia sesión con tu cuenta de Microsoft. La app se conecta sola al terminar.
+3. Pulsa **Sincronizar biblioteca**.
+
+Trae juegos de Xbox y de PC con Game Pass, con horas y logros. Las horas se piden juego a juego, solo de los
+que has jugado desde la última vez, así que la primera sincronización tarda más.
+
+**Nintendo Switch**
+
+1. Pulsa **Abre la página de Nintendo** e inicia sesión.
+2. Haz clic derecho en el botón **Elegir a esta persona** y copia la dirección del enlace
+   (empieza por `npf5c38e31cd085304b://`).
+3. Pégala en **Enlace de Nintendo** y pulsa **Conectar**. Después, **Sincronizar biblioteca**.
+
+Trae los juegos de Switch con horas del historial de juego. Nintendo no tiene logros.
+
+**Juegos en varias tiendas**
+
+Si un juego está en varias tiendas (por ejemplo, Steam y PlayStation), la biblioteca lo muestra una sola vez con
+las horas sumadas. En la ficha aparece el desglose por tienda. Los juegos del Excel no se suman: sus datos ya se
+pasan a la tienda al enlazarlos.
 
 ## 3. Conectar IGDB
 
@@ -175,7 +214,7 @@ backlog y los 40 juegos a los que más has jugado, con sus géneros, etiquetas y
 
 1. Descarga Ollama para Windows desde <https://ollama.com/download> e instálalo. Se queda abierto en la bandeja del
    sistema y escucha en `http://localhost:11434`.
-2. En la app, ve a **Ajustes (⚙) → Chat del backlog** y pulsa **Descargar modelo**. Son varios GB, así que
+2. En la app, ve a **Ajustes (⚙) → Inteligencia artificial** y pulsa **Descargar modelo**. Son varios GB, así que
    tarda unos minutos. También puedes hacerlo desde una terminal con `ollama pull qwen3.5:9b`.
 3. Abre **Backlog** y pregunta, por ejemplo, "Tengo un par de horas esta tarde, ¿a qué juego?".
 
@@ -231,7 +270,7 @@ Añadir y cambiar se aplican directamente y se ve el resultado de cada acción.
 Si no quieres instalar Ollama, la app puede usar Gemini, el modelo de Google en la nube, con su plan gratuito.
 
 1. Crea una clave gratis en <https://aistudio.google.com/apikey> con tu cuenta de Google.
-2. En **Ajustes (⚙) → Modelo de IA**, elige **Google Gemini (nube, gratis)**.
+2. En **Ajustes (⚙) → Inteligencia artificial**, elige **Google Gemini (nube, gratis)**.
 3. Pega la clave y pulsa **Guardar y comprobar**. Se carga la lista de modelos de tu clave.
 4. En **Versión del modelo** elige cuál usar. Los **Flash-Lite** son los recomendados: tienen más peticiones gratis al día.
 

@@ -67,7 +67,11 @@ pub fn parse_search(body: &str, genres: &HashMap<i64, String>) -> AppResult<Vec<
                 cover_url: i.poster_path.as_deref().map(poster_url),
                 release_year: date.get(..4).and_then(|y| y.parse().ok()),
                 release_date: (date.len() == 10).then(|| date.clone()),
-                genres: i.genre_ids.iter().filter_map(|g| genres.get(g).cloned()).collect(),
+                genres: i
+                    .genre_ids
+                    .iter()
+                    .filter_map(|g| genres.get(g).cloned())
+                    .collect(),
                 summary: i.overview.filter(|o| !o.trim().is_empty()),
                 platforms: Vec::new(),
                 aliases: original.into_iter().collect(),
@@ -170,20 +174,35 @@ fn path_for(kind: &str) -> AppResult<&'static str> {
     match kind {
         kinds::MOVIE => Ok("movie"),
         kinds::SERIES => Ok("tv"),
-        _ => Err(AppError::Invalid("TMDB solo tiene series y películas".into())),
+        _ => Err(AppError::Invalid(
+            "TMDB solo tiene series y películas".into(),
+        )),
     }
 }
 
 impl Tmdb {
     pub fn new() -> Self {
-        Self { genres: Mutex::new(HashMap::new()) }
+        Self {
+            genres: Mutex::new(HashMap::new()),
+        }
     }
 
-    async fn genres(&self, http: &reqwest::Client, key: &str, path: &'static str) -> HashMap<i64, String> {
-        if let Some(g) = self.genres.lock().unwrap_or_else(|e| e.into_inner()).get(path) {
+    async fn genres(
+        &self,
+        http: &reqwest::Client,
+        key: &str,
+        path: &'static str,
+    ) -> HashMap<i64, String> {
+        if let Some(g) = self
+            .genres
+            .lock()
+            .unwrap_or_else(|e| e.into_inner())
+            .get(path)
+        {
             return g.clone();
         }
-        let req = with_auth(http.get(format!("{API}/genre/{path}/list")), key).query(&[("language", "es-ES")]);
+        let req = with_auth(http.get(format!("{API}/genre/{path}/list")), key)
+            .query(&[("language", "es-ES")]);
         let map: HashMap<i64, String> = match req.send().await {
             Ok(res) if res.status().is_success() => res
                 .json::<GenreList>()
@@ -193,7 +212,10 @@ impl Tmdb {
             _ => HashMap::new(),
         };
         if !map.is_empty() {
-            self.genres.lock().unwrap_or_else(|e| e.into_inner()).insert(path, map.clone());
+            self.genres
+                .lock()
+                .unwrap_or_else(|e| e.into_inner())
+                .insert(path, map.clone());
         }
         map
     }
@@ -207,31 +229,66 @@ impl Tmdb {
         country: &str,
     ) -> AppResult<WatchInfo> {
         let path = path_for(kind)?;
-        let res = with_auth(http.get(format!("{API}/{path}/{tmdb_id}/watch/providers")), key).send().await?;
+        let res = with_auth(
+            http.get(format!("{API}/{path}/{tmdb_id}/watch/providers")),
+            key,
+        )
+        .send()
+        .await?;
         if res.status().as_u16() == 401 {
-            return Err(AppError::Invalid("TMDB rechazó la clave. Revísala en Ajustes.".into()));
+            return Err(AppError::Invalid(
+                "TMDB rechazó la clave. Revísala en Ajustes.".into(),
+            ));
         }
-        parse_providers(&res.error_for_status()?.text().await?, tmdb_id, country, crate::db::now())
+        parse_providers(
+            &res.error_for_status()?.text().await?,
+            tmdb_id,
+            country,
+            crate::db::now(),
+        )
     }
 
     /// Temporadas y capítulos de una serie.
-    pub async fn episodes(&self, http: &reqwest::Client, key: &str, tmdb_id: i64) -> AppResult<crate::episodes::EpisodeGuide> {
-        let res = with_auth(http.get(format!("{API}/tv/{tmdb_id}")), key).query(&[("language", "es-ES")]).send().await?;
+    pub async fn episodes(
+        &self,
+        http: &reqwest::Client,
+        key: &str,
+        tmdb_id: i64,
+    ) -> AppResult<crate::episodes::EpisodeGuide> {
+        let res = with_auth(http.get(format!("{API}/tv/{tmdb_id}")), key)
+            .query(&[("language", "es-ES")])
+            .send()
+            .await?;
         if res.status().as_u16() == 401 {
-            return Err(AppError::Invalid("TMDB rechazó la clave. Revísala en Ajustes.".into()));
+            return Err(AppError::Invalid(
+                "TMDB rechazó la clave. Revísala en Ajustes.".into(),
+            ));
         }
         let body: serde_json::Value = res.error_for_status()?.json().await?;
         Ok(crate::episodes::parse_tmdb(&body, crate::db::now()))
     }
 
-    pub async fn search(&self, http: &reqwest::Client, key: &str, kind: &str, title: &str) -> AppResult<Vec<GameMeta>> {
+    pub async fn search(
+        &self,
+        http: &reqwest::Client,
+        key: &str,
+        kind: &str,
+        title: &str,
+    ) -> AppResult<Vec<GameMeta>> {
         let path = path_for(kind)?;
-        let req = with_auth(http.get(format!("{API}/search/{path}")), key)
-            .query(&[("query", title.trim()), ("language", "es-ES"), ("include_adult", "false")]);
+        let req = with_auth(http.get(format!("{API}/search/{path}")), key).query(&[
+            ("query", title.trim()),
+            ("language", "es-ES"),
+            ("include_adult", "false"),
+        ]);
         let res = req.send().await?;
         match res.status().as_u16() {
-            401 => Err(AppError::Invalid("TMDB rechazó la clave. Revísala en Ajustes.".into())),
-            429 => Err(AppError::Invalid("TMDB está limitando las peticiones. Prueba en un minuto.".into())),
+            401 => Err(AppError::Invalid(
+                "TMDB rechazó la clave. Revísala en Ajustes.".into(),
+            )),
+            429 => Err(AppError::Invalid(
+                "TMDB está limitando las peticiones. Prueba en un minuto.".into(),
+            )),
             _ => {
                 let body = res.error_for_status()?.text().await?;
                 let genres = self.genres(http, key, path).await;
@@ -247,7 +304,10 @@ mod tests {
 
     #[test]
     fn parses_movies_and_series() {
-        let genres = HashMap::from([(16, "Animación".to_string()), (878, "Ciencia ficción".to_string())]);
+        let genres = HashMap::from([
+            (16, "Animación".to_string()),
+            (878, "Ciencia ficción".to_string()),
+        ]);
         let movies = parse_search(
             r#"{"page":1,"results":[{"id":149,"title":"Akira","original_title":"アキラ","release_date":"1988-07-16",
                "poster_path":"/abc.jpg","overview":"Neo-Tokio...","genre_ids":[16,878,99]},
@@ -258,7 +318,10 @@ mod tests {
         assert_eq!(movies[0].name, "Akira");
         assert_eq!(movies[0].release_year, Some(1988));
         assert_eq!(movies[0].release_date.as_deref(), Some("1988-07-16"));
-        assert_eq!(movies[0].cover_url.as_deref(), Some("https://image.tmdb.org/t/p/w342/abc.jpg"));
+        assert_eq!(
+            movies[0].cover_url.as_deref(),
+            Some("https://image.tmdb.org/t/p/w342/abc.jpg")
+        );
         assert_eq!(movies[0].genres, vec!["Animación", "Ciencia ficción"]);
         assert_eq!(movies[0].aliases, vec!["アキラ"]);
         assert_eq!(movies[1].release_year, None);

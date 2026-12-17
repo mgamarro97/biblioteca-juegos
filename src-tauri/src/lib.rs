@@ -1,19 +1,23 @@
+mod ai;
+mod assistant;
 mod covers;
 mod db;
-mod assistant;
 mod epic;
 mod episodes;
-mod ai;
+mod error;
 mod gemini;
 mod ggdeals;
-mod error;
 mod igdb;
 mod import_excel;
 mod kinds;
+mod nintendo;
 mod ollama;
+mod psn;
+mod sources;
+mod steam;
 mod tmdb;
 mod update;
-mod steam;
+mod xbox;
 mod xlsx;
 
 use std::fs::File;
@@ -44,6 +48,15 @@ const KEY_EPIC_ACCOUNT: &str = "epic.account_id";
 const KEY_EPIC_NAME: &str = "epic.display_name";
 const KEY_EPIC_SYNC: &str = "epic.last_sync";
 const KEY_EPIC_SKIP: &str = "epic.skip";
+const KEY_PSN_REFRESH: &str = "psn.refresh_token";
+const KEY_PSN_SYNC: &str = "psn.last_sync";
+const KEY_NINTENDO_SESSION: &str = "nintendo.session_token";
+const KEY_NINTENDO_PENDING: &str = "nintendo.pending_login";
+const KEY_NINTENDO_SYNC: &str = "nintendo.last_sync";
+const KEY_XBOX_REFRESH: &str = "xbox.refresh_token";
+const KEY_XBOX_NAME: &str = "xbox.gamertag";
+const KEY_XBOX_SYNC: &str = "xbox.last_sync";
+const KEY_XBOX_PLAYED: &str = "xbox.minutes_read_at";
 const KEY_IGDB_ID: &str = "igdb.client_id";
 const KEY_IGDB_SECRET: &str = "igdb.client_secret";
 const KEY_TMDB: &str = "tmdb.key";
@@ -64,6 +77,13 @@ struct Settings {
     /// Cuenta de Epic conectada (nombre visible, o el id si no hay nombre).
     epic_account: Option<String>,
     epic_last_sync: Option<i64>,
+    psn_connected: bool,
+    psn_last_sync: Option<i64>,
+    nintendo_connected: bool,
+    nintendo_last_sync: Option<i64>,
+    /// Gamertag de la cuenta de Xbox conectada.
+    xbox_account: Option<String>,
+    xbox_last_sync: Option<i64>,
     igdb_configured: bool,
     tmdb_configured: bool,
     /// El modelo puede buscar en la web: dónde ver y tráileres.
@@ -84,20 +104,58 @@ fn get_settings(app: tauri::AppHandle, state: State<'_, AppState>) -> AppResult<
     Ok(Settings {
         steam_api_key_set: state.db.get_setting(KEY_STEAM_API)?.is_some(),
         steam_id: state.db.get_setting(KEY_STEAM_ID)?,
-        steam_last_sync: state.db.get_setting(KEY_STEAM_SYNC)?.and_then(|v| v.parse().ok()),
+        steam_last_sync: state
+            .db
+            .get_setting(KEY_STEAM_SYNC)?
+            .and_then(|v| v.parse().ok()),
         epic_account: match state.db.get_setting(KEY_EPIC_REFRESH)? {
-            Some(_) => state.db.get_setting(KEY_EPIC_NAME)?.or(state.db.get_setting(KEY_EPIC_ACCOUNT)?),
+            Some(_) => state
+                .db
+                .get_setting(KEY_EPIC_NAME)?
+                .or(state.db.get_setting(KEY_EPIC_ACCOUNT)?),
             None => None,
         },
-        epic_last_sync: state.db.get_setting(KEY_EPIC_SYNC)?.and_then(|v| v.parse().ok()),
+        epic_last_sync: state
+            .db
+            .get_setting(KEY_EPIC_SYNC)?
+            .and_then(|v| v.parse().ok()),
+        psn_connected: state.db.get_setting(KEY_PSN_REFRESH)?.is_some(),
+        psn_last_sync: state
+            .db
+            .get_setting(KEY_PSN_SYNC)?
+            .and_then(|v| v.parse().ok()),
+        nintendo_connected: state.db.get_setting(KEY_NINTENDO_SESSION)?.is_some(),
+        nintendo_last_sync: state
+            .db
+            .get_setting(KEY_NINTENDO_SYNC)?
+            .and_then(|v| v.parse().ok()),
+        xbox_account: match state.db.get_setting(KEY_XBOX_REFRESH)? {
+            Some(_) => Some(
+                state
+                    .db
+                    .get_setting(KEY_XBOX_NAME)?
+                    .unwrap_or_else(|| "Xbox".into()),
+            ),
+            None => None,
+        },
+        xbox_last_sync: state
+            .db
+            .get_setting(KEY_XBOX_SYNC)?
+            .and_then(|v| v.parse().ok()),
         igdb_configured: igdb_credentials(&state.db)?.is_some(),
         tmdb_configured: state.db.get_setting(KEY_TMDB)?.is_some(),
         watch_search_configured: search_available(&state.db)?,
         ai_provider: ai_provider(&state.db)?,
         gemini_key_set: state.db.get_setting(KEY_GEMINI_KEY)?.is_some(),
-        gemini_model: state.db.get_setting(KEY_GEMINI_MODEL)?.unwrap_or_else(|| gemini::DEFAULT_MODEL.into()),
+        gemini_model: state
+            .db
+            .get_setting(KEY_GEMINI_MODEL)?
+            .unwrap_or_else(|| gemini::DEFAULT_MODEL.into()),
         ggdeals_key_set: state.db.get_setting(KEY_GGDEALS)?.is_some(),
-        ggdeals_last_sync: state.db.get_setting(KEY_GGDEALS_SYNC)?.and_then(|v| v.parse().ok()),
+        ggdeals_last_sync: state
+            .db
+            .get_setting(KEY_GGDEALS_SYNC)?
+            .and_then(|v| v.parse().ok()),
         app_version: app.package_info().version.to_string(),
         consoles: igdb::CONSOLES.iter().map(|c| c.0).collect(),
     })
@@ -105,8 +163,15 @@ fn get_settings(app: tauri::AppHandle, state: State<'_, AppState>) -> AppResult<
 
 /// Guarda la clave y la cuenta de Steam. Si la clave viene vacía se mantiene la anterior.
 #[tauri::command]
-async fn save_steam_settings(state: State<'_, AppState>, api_key: Option<String>, steam_user: String) -> AppResult<String> {
-    let key = match api_key.map(|k| k.trim().to_owned()).filter(|k| !k.is_empty()) {
+async fn save_steam_settings(
+    state: State<'_, AppState>,
+    api_key: Option<String>,
+    steam_user: String,
+) -> AppResult<String> {
+    let key = match api_key
+        .map(|k| k.trim().to_owned())
+        .filter(|k| !k.is_empty())
+    {
         Some(k) => k,
         None => state
             .db
@@ -150,10 +215,21 @@ async fn sync_steam(state: State<'_, AppState>) -> AppResult<SyncResult> {
         Ok(items) => (state.db.replace_wishlist(steam::PLATFORM, &items)?, None),
         Err(e) => (0, Some(e.to_string())),
     };
-    state.db.set_setting(KEY_STEAM_SYNC, &db::now().to_string())?;
+    state
+        .db
+        .set_setting(KEY_STEAM_SYNC, &db::now().to_string())?;
     let linked = import_excel::reconcile(&state.db)?;
-    let achievements_error = sync_achievements(&state, &key, &id).await.err().map(|e| e.to_string());
-    Ok(SyncResult { games, wishlist, wishlist_error, linked, achievements_error })
+    let achievements_error = sync_achievements(&state, &key, &id)
+        .await
+        .err()
+        .map(|e| e.to_string());
+    Ok(SyncResult {
+        games,
+        wishlist,
+        wishlist_error,
+        linked,
+        achievements_error,
+    })
 }
 
 /// Lee los logros de Steam de los juegos jugados desde la última vez (8 a la vez).
@@ -176,7 +252,11 @@ async fn sync_achievements(state: &AppState, key: &str, steam_id: &str) -> AppRe
     let mut done = 0;
     for (appid, r) in results {
         match r {
-            Ok(Some((unlocked, total))) => state.db.set_achievements(steam::PLATFORM, &appid, unlocked, total)?,
+            Ok(Some((unlocked, total))) => {
+                state
+                    .db
+                    .set_achievements(steam::PLATFORM, &appid, unlocked, total)?
+            }
             Ok(None) => state.db.set_achievements(steam::PLATFORM, &appid, 0, 0)?,
             // Perfil privado: es igual para todos los juegos.
             Err(e @ AppError::Steam(_)) => return Err(e),
@@ -206,7 +286,12 @@ fn save_epic_session(db: &Db, s: &epic::Session) -> AppResult<()> {
 #[tauri::command]
 async fn connect_epic(state: State<'_, AppState>, code: String) -> AppResult<String> {
     let code = epic::parse_code(&code)?;
-    let session = epic::login(&state.http, &epic::Endpoints::live(), epic::Grant::Code(&code)).await?;
+    let session = epic::login(
+        &state.http,
+        &epic::Endpoints::live(),
+        epic::Grant::Code(&code),
+    )
+    .await?;
     save_epic_session(&state.db, &session)?;
     Ok(session.display_name.clone().unwrap_or(session.account_id))
 }
@@ -256,15 +341,276 @@ async fn sync_epic(state: State<'_, AppState>) -> AppResult<SyncResult> {
     let lib = epic::fetch_games(&state.http, &ep, &session, &known, &skip).await?;
     let games = state.db.replace_games(epic::PLATFORM, &lib.games)?;
     skip.extend(lib.skipped);
-    state.db.set_setting(KEY_EPIC_SKIP, &serde_json::to_string(&skip)?)?;
-    state.db.set_setting(KEY_EPIC_SYNC, &db::now().to_string())?;
+    state
+        .db
+        .set_setting(KEY_EPIC_SKIP, &serde_json::to_string(&skip)?)?;
+    state
+        .db
+        .set_setting(KEY_EPIC_SYNC, &db::now().to_string())?;
     let linked = import_excel::reconcile(&state.db)?;
-    Ok(SyncResult { games, wishlist: 0, wishlist_error: None, linked, achievements_error: None })
+    Ok(SyncResult {
+        games,
+        wishlist: 0,
+        wishlist_error: None,
+        linked,
+        achievements_error: None,
+    })
 }
 
 #[tauri::command]
 fn list_games(state: State<'_, AppState>) -> AppResult<Vec<GameView>> {
-    state.db.list_games()
+    // El mismo juego en varias tiendas sale una vez, con las horas sumadas.
+    Ok(sources::group(state.db.list_games()?))
+}
+
+/// Una tienda ha cerrado la sesión: se olvida para que Ajustes pida conectar de nuevo.
+fn forget_on_auth_error<T>(db: &Db, key: &str, r: AppResult<T>) -> AppResult<T> {
+    if let Err(AppError::Invalid(_)) = &r {
+        db.delete_setting(key)?;
+    }
+    r
+}
+
+// ---------- PlayStation ----------
+
+#[tauri::command]
+async fn connect_psn(state: State<'_, AppState>, npsso: String) -> AppResult<()> {
+    let npsso = psn::parse_npsso(&npsso)?;
+    let session = psn::login(&npsso).await?;
+    state
+        .db
+        .set_setting(KEY_PSN_REFRESH, &session.refresh_token)
+}
+
+#[tauri::command]
+fn disconnect_psn(state: State<'_, AppState>) -> AppResult<()> {
+    state.db.delete_setting(KEY_PSN_REFRESH)
+}
+
+#[tauri::command]
+async fn sync_psn(state: State<'_, AppState>) -> AppResult<SyncResult> {
+    let refresh = state
+        .db
+        .get_setting(KEY_PSN_REFRESH)?
+        .ok_or_else(|| AppError::Invalid("Conecta tu cuenta de PlayStation en Ajustes".into()))?;
+    let session = forget_on_auth_error(
+        &state.db,
+        KEY_PSN_REFRESH,
+        psn::refresh(&state.http, &refresh).await,
+    )?;
+    state
+        .db
+        .set_setting(KEY_PSN_REFRESH, &session.refresh_token)?;
+    let list = psn::fetch_games(&state.http, &session).await?;
+    let games = state.db.replace_games(psn::PLATFORM, &list)?;
+    // Trofeos: se enlazan por nombre con los juegos.
+    let achievements_error = match psn::fetch_trophies(&state.http, &session).await {
+        Ok(trophies) => {
+            let by_name: std::collections::HashMap<String, (i64, i64)> = trophies
+                .into_iter()
+                .map(|(name, earned, total)| {
+                    (import_excel::normalize_title(&name), (earned, total))
+                })
+                .collect();
+            for g in &list {
+                if let Some((earned, total)) = by_name.get(&import_excel::normalize_title(&g.title))
+                {
+                    state
+                        .db
+                        .set_achievements(psn::PLATFORM, &g.external_id, *earned, *total)?;
+                }
+            }
+            None
+        }
+        Err(e) => Some(format!("No se pudieron leer los trofeos: {e}")),
+    };
+    state.db.set_setting(KEY_PSN_SYNC, &db::now().to_string())?;
+    let linked = import_excel::reconcile(&state.db)?;
+    Ok(SyncResult {
+        games,
+        wishlist: 0,
+        wishlist_error: None,
+        linked,
+        achievements_error,
+    })
+}
+
+// ---------- Nintendo ----------
+
+/// Página de inicio de sesión de Nintendo. Guarda el estado hasta que vuelva el enlace.
+#[tauri::command]
+fn nintendo_login_url(state: State<'_, AppState>) -> AppResult<String> {
+    let (url, st, verifier) = nintendo::login_url()?;
+    state.db.set_setting(
+        KEY_NINTENDO_PENDING,
+        &serde_json::json!({"state": st, "verifier": verifier}).to_string(),
+    )?;
+    Ok(url)
+}
+
+#[tauri::command]
+async fn connect_nintendo(state: State<'_, AppState>, link: String) -> AppResult<()> {
+    let (code, st) = nintendo::parse_link(&link)?;
+    let pending: serde_json::Value = state
+        .db
+        .get_setting(KEY_NINTENDO_PENDING)?
+        .and_then(|v| serde_json::from_str(&v).ok())
+        .ok_or_else(|| {
+            AppError::Invalid("Primero pulsa «Abrir la página de Nintendo» desde esta app".into())
+        })?;
+    if pending.get("state").and_then(|v| v.as_str()) != Some(st.as_str()) {
+        return Err(AppError::Invalid(
+            "Ese enlace es de otro intento. Vuelve a abrir la página de Nintendo desde la app y copia el enlace nuevo.".into(),
+        ));
+    }
+    let verifier = pending
+        .get("verifier")
+        .and_then(|v| v.as_str())
+        .unwrap_or_default();
+    let session = nintendo::session_token(&state.http, &code, verifier).await?;
+    state.db.set_setting(KEY_NINTENDO_SESSION, &session)?;
+    state.db.delete_setting(KEY_NINTENDO_PENDING)
+}
+
+#[tauri::command]
+fn disconnect_nintendo(state: State<'_, AppState>) -> AppResult<()> {
+    state.db.delete_setting(KEY_NINTENDO_SESSION)
+}
+
+#[tauri::command]
+async fn sync_nintendo(state: State<'_, AppState>) -> AppResult<SyncResult> {
+    let session = state
+        .db
+        .get_setting(KEY_NINTENDO_SESSION)?
+        .ok_or_else(|| AppError::Invalid("Conecta tu cuenta de Nintendo en Ajustes".into()))?;
+    let list = forget_on_auth_error(
+        &state.db,
+        KEY_NINTENDO_SESSION,
+        nintendo::fetch_games(&state.http, &session).await,
+    )?;
+    let games = state.db.replace_games(nintendo::PLATFORM, &list)?;
+    state
+        .db
+        .set_setting(KEY_NINTENDO_SYNC, &db::now().to_string())?;
+    let linked = import_excel::reconcile(&state.db)?;
+    Ok(SyncResult {
+        games,
+        wishlist: 0,
+        wishlist_error: None,
+        linked,
+        achievements_error: None,
+    })
+}
+
+// ---------- Xbox ----------
+
+/// Pide el código que el usuario escribe en microsoft.com/link.
+#[tauri::command]
+async fn xbox_start_login(state: State<'_, AppState>) -> AppResult<xbox::DeviceCode> {
+    xbox::start_login(&state.http).await
+}
+
+/// Espera a que el usuario escriba el código y guarda la sesión. Devuelve el gamertag.
+#[tauri::command]
+async fn connect_xbox(state: State<'_, AppState>, code: xbox::DeviceCode) -> AppResult<String> {
+    let refresh = xbox::finish_login(&state.http, &code).await?;
+    let session = xbox::login(&state.http, &refresh).await?;
+    state
+        .db
+        .set_setting(KEY_XBOX_REFRESH, &session.refresh_token)?;
+    let name = session.gamertag.clone().unwrap_or_else(|| "Xbox".into());
+    state.db.set_setting(KEY_XBOX_NAME, &name)?;
+    Ok(name)
+}
+
+#[tauri::command]
+fn disconnect_xbox(state: State<'_, AppState>) -> AppResult<()> {
+    for key in [KEY_XBOX_REFRESH, KEY_XBOX_NAME, KEY_XBOX_PLAYED] {
+        state.db.delete_setting(key)?;
+    }
+    Ok(())
+}
+
+#[tauri::command]
+async fn sync_xbox(state: State<'_, AppState>) -> AppResult<SyncResult> {
+    let refresh = state
+        .db
+        .get_setting(KEY_XBOX_REFRESH)?
+        .ok_or_else(|| AppError::Invalid("Conecta tu cuenta de Xbox en Ajustes".into()))?;
+    let session = forget_on_auth_error(
+        &state.db,
+        KEY_XBOX_REFRESH,
+        xbox::login(&state.http, &refresh).await,
+    )?;
+    state
+        .db
+        .set_setting(KEY_XBOX_REFRESH, &session.refresh_token)?;
+    if let Some(name) = &session.gamertag {
+        state.db.set_setting(KEY_XBOX_NAME, name)?;
+    }
+    let titles = xbox::fetch_titles(&state.http, &session).await?;
+    // Las horas se piden juego a juego: solo las de los jugados desde la última vez.
+    let mut read_at: std::collections::HashMap<String, i64> = state
+        .db
+        .get_setting(KEY_XBOX_PLAYED)?
+        .and_then(|v| serde_json::from_str(&v).ok())
+        .unwrap_or_default();
+    let known: std::collections::HashMap<String, i64> = state
+        .db
+        .list_games()?
+        .into_iter()
+        .filter(|g| g.platform == xbox::PLATFORM)
+        .map(|g| (g.external_id, g.playtime_minutes))
+        .collect();
+    let due: Vec<(String, String)> = titles
+        .iter()
+        .filter_map(|t| {
+            let scid = t.scid.clone()?;
+            let played = t.game.last_played.unwrap_or(0);
+            let stale = !known.contains_key(&t.game.external_id)
+                || read_at.get(&t.game.external_id).is_none_or(|r| played > *r);
+            stale.then(|| (t.game.external_id.clone(), scid))
+        })
+        .collect();
+    let minutes = xbox::fetch_minutes(&state.http, &session, due.clone()).await;
+    let now = db::now();
+    for (id, _) in &due {
+        if minutes.contains_key(id) {
+            read_at.insert(id.clone(), now);
+        }
+    }
+    let list: Vec<db::SyncedGame> = titles
+        .iter()
+        .map(|t| {
+            let mut g = t.game.clone();
+            g.playtime_minutes = minutes
+                .get(&g.external_id)
+                .copied()
+                .or_else(|| known.get(&g.external_id).copied())
+                .unwrap_or(0);
+            g
+        })
+        .collect();
+    let games = state.db.replace_games(xbox::PLATFORM, &list)?;
+    for t in &titles {
+        if let Some((unlocked, total)) = t.achievements {
+            state
+                .db
+                .set_achievements(xbox::PLATFORM, &t.game.external_id, unlocked, total)?;
+        }
+    }
+    state
+        .db
+        .set_setting(KEY_XBOX_PLAYED, &serde_json::to_string(&read_at)?)?;
+    state.db.set_setting(KEY_XBOX_SYNC, &now.to_string())?;
+    let linked = import_excel::reconcile(&state.db)?;
+    Ok(SyncResult {
+        games,
+        wishlist: 0,
+        wishlist_error: None,
+        linked,
+        achievements_error: None,
+    })
 }
 
 #[tauri::command]
@@ -278,42 +624,81 @@ fn list_tags(state: State<'_, AppState>) -> AppResult<Vec<TagView>> {
 }
 
 #[tauri::command]
-fn set_status(state: State<'_, AppState>, platform: String, external_id: String, status: Option<String>) -> AppResult<()> {
-    state.db.set_status(&platform, &external_id, status.as_deref())
+fn set_status(
+    state: State<'_, AppState>,
+    platform: String,
+    external_id: String,
+    status: Option<String>,
+) -> AppResult<()> {
+    state
+        .db
+        .set_status(&platform, &external_id, status.as_deref())
 }
 
 #[tauri::command]
-fn set_completed_year(state: State<'_, AppState>, platform: String, external_id: String, year: Option<i64>) -> AppResult<()> {
+fn set_completed_year(
+    state: State<'_, AppState>,
+    platform: String,
+    external_id: String,
+    year: Option<i64>,
+) -> AppResult<()> {
     state.db.set_completed_year(&platform, &external_id, year)
 }
 
 #[tauri::command]
-fn set_manual_hours(state: State<'_, AppState>, platform: String, external_id: String, hours: Option<f64>) -> AppResult<()> {
+fn set_manual_hours(
+    state: State<'_, AppState>,
+    platform: String,
+    external_id: String,
+    hours: Option<f64>,
+) -> AppResult<()> {
+    state.db.set_playtime_override(
+        &platform,
+        &external_id,
+        hours.map(import_excel::hours_to_minutes),
+    )
+}
+
+#[tauri::command]
+fn set_notes(
+    state: State<'_, AppState>,
+    platform: String,
+    external_id: String,
+    notes: Option<String>,
+) -> AppResult<()> {
     state
         .db
-        .set_playtime_override(&platform, &external_id, hours.map(import_excel::hours_to_minutes))
+        .set_notes(&platform, &external_id, notes.as_deref())
 }
 
 #[tauri::command]
-fn set_notes(state: State<'_, AppState>, platform: String, external_id: String, notes: Option<String>) -> AppResult<()> {
-    state.db.set_notes(&platform, &external_id, notes.as_deref())
-}
-
-#[tauri::command]
-fn add_tag(state: State<'_, AppState>, platform: String, external_id: String, tag: String) -> AppResult<()> {
+fn add_tag(
+    state: State<'_, AppState>,
+    platform: String,
+    external_id: String,
+    tag: String,
+) -> AppResult<()> {
     state.db.add_tag(&platform, &external_id, &tag)
 }
 
 #[tauri::command]
-fn remove_tag(state: State<'_, AppState>, platform: String, external_id: String, tag: String) -> AppResult<()> {
+fn remove_tag(
+    state: State<'_, AppState>,
+    platform: String,
+    external_id: String,
+    tag: String,
+) -> AppResult<()> {
     state.db.remove_tag(&platform, &external_id, &tag)
 }
 
 fn read_excel(path: &str) -> AppResult<Vec<xlsx::Sheet>> {
-    let file = File::open(path).map_err(|e| AppError::Invalid(format!("No puedo abrir el fichero: {e}")))?;
+    let file = File::open(path)
+        .map_err(|e| AppError::Invalid(format!("No puedo abrir el fichero: {e}")))?;
     let sheets = xlsx::read_workbook(BufReader::new(file), import_excel::wants_sheet)?;
     if sheets.is_empty() {
-        return Err(AppError::Invalid("El Excel no tiene hojas con un año como nombre".into()));
+        return Err(AppError::Invalid(
+            "El Excel no tiene hojas con un año como nombre".into(),
+        ));
     }
     Ok(sheets)
 }
@@ -321,11 +706,17 @@ fn read_excel(path: &str) -> AppResult<Vec<xlsx::Sheet>> {
 #[tauri::command]
 fn preview_excel_import(state: State<'_, AppState>, path: String) -> AppResult<ImportPreview> {
     let sheets = read_excel(&path)?;
-    Ok(import_excel::build_preview(&sheets, &state.db.list_games()?))
+    Ok(import_excel::build_preview(
+        &sheets,
+        &state.db.list_games()?,
+    ))
 }
 
 #[tauri::command]
-fn apply_excel_import(state: State<'_, AppState>, path: String) -> AppResult<import_excel::ImportSummary> {
+fn apply_excel_import(
+    state: State<'_, AppState>,
+    path: String,
+) -> AppResult<import_excel::ImportSummary> {
     let sheets = read_excel(&path)?;
     let preview = import_excel::build_preview(&sheets, &state.db.list_games()?);
     // Importar no cuenta como modificación: el Excel no dice cuándo cambió cada cosa.
@@ -338,8 +729,13 @@ fn apply_excel_import(state: State<'_, AppState>, path: String) -> AppResult<imp
 /// Sincroniza solo las listas de deseados de las tiendas conectadas.
 #[tauri::command]
 async fn sync_wishlists(state: State<'_, AppState>) -> AppResult<usize> {
-    let (Some(key), Some(id)) = (state.db.get_setting(KEY_STEAM_API)?, state.db.get_setting(KEY_STEAM_ID)?) else {
-        return Err(AppError::Invalid("Conecta Steam en Ajustes para sincronizar sus deseados".into()));
+    let (Some(key), Some(id)) = (
+        state.db.get_setting(KEY_STEAM_API)?,
+        state.db.get_setting(KEY_STEAM_ID)?,
+    ) else {
+        return Err(AppError::Invalid(
+            "Conecta Steam en Ajustes para sincronizar sus deseados".into(),
+        ));
     };
     let items = steam::fetch_wishlist(&state.http, &key, &id).await?;
     state.db.replace_wishlist(steam::PLATFORM, &items)
@@ -366,56 +762,102 @@ async fn add_wish(
     )?;
     // Portada: IGDB o TMDB según el tipo; para juegos, si no, la tienda de Steam. Si falla no pasa nada.
     let title = title.trim();
-    let meta = find_meta(&state, kind, title, console.as_deref()).await.ok().flatten();
+    let meta = find_meta(&state, kind, title, console.as_deref())
+        .await
+        .ok()
+        .flatten();
     if kind != kinds::GAME {
         let tmdb_id = meta.as_ref().map(|m| m.igdb_id);
         let year = meta.as_ref().and_then(|m| m.release_year);
-        let _ = update_watch(&state, kind, kinds::own_platform(kind), &id, tmdb_id, title, year).await;
+        let _ = update_watch(
+            &state,
+            kind,
+            kinds::own_platform(kind),
+            &id,
+            tmdb_id,
+            title,
+            year,
+        )
+        .await;
     }
     let mut cover = meta.and_then(|m| m.cover_url);
     if cover.is_none() && kind == kinds::GAME {
         cover = covers::find_cover(&state.http, title).await.ok().flatten();
     }
     if let Some(c) = cover {
-        state.db.set_wish_cover(kinds::own_platform(kind), &id, &c)?;
+        state
+            .db
+            .set_wish_cover(kinds::own_platform(kind), &id, &c)?;
     }
     Ok(())
 }
 
 fn igdb_credentials(db: &Db) -> AppResult<Option<(String, String)>> {
-    Ok(match (db.get_setting(KEY_IGDB_ID)?, db.get_setting(KEY_IGDB_SECRET)?) {
-        (Some(id), Some(secret)) => Some((id, secret)),
-        _ => None,
-    })
+    Ok(
+        match (
+            db.get_setting(KEY_IGDB_ID)?,
+            db.get_setting(KEY_IGDB_SECRET)?,
+        ) {
+            (Some(id), Some(secret)) => Some((id, secret)),
+            _ => None,
+        },
+    )
 }
 
 /// Guarda las credenciales de IGDB tras comprobar que funcionan.
 #[tauri::command]
-async fn save_igdb_settings(state: State<'_, AppState>, client_id: String, client_secret: String) -> AppResult<()> {
+async fn save_igdb_settings(
+    state: State<'_, AppState>,
+    client_id: String,
+    client_secret: String,
+) -> AppResult<()> {
     let (id, secret) = (client_id.trim().to_owned(), client_secret.trim().to_owned());
     if id.is_empty() || secret.is_empty() {
-        return Err(AppError::Invalid("Faltan el Client ID o el Client Secret".into()));
+        return Err(AppError::Invalid(
+            "Faltan el Client ID o el Client Secret".into(),
+        ));
     }
     state.igdb.forget_token();
-    state.igdb.search(&state.http, &id, &secret, "Tetris").await?;
+    state
+        .igdb
+        .search(&state.http, &id, &secret, "Tetris")
+        .await?;
     state.db.set_setting(KEY_IGDB_ID, &id)?;
     state.db.set_setting(KEY_IGDB_SECRET, &secret)?;
     Ok(())
 }
 
 #[tauri::command]
-async fn search_metadata(state: State<'_, AppState>, kind: String, title: String) -> AppResult<Vec<GameMeta>> {
+async fn search_metadata(
+    state: State<'_, AppState>,
+    kind: String,
+    title: String,
+) -> AppResult<Vec<GameMeta>> {
     let kind = kinds::validate(&kind)?;
     search_any(&state, kind, &title, true).await
 }
 
 /// Guarda una ficha elegida a mano. Si el juego no tenía consola y la ficha es de una sola, se pone esa.
 #[tauri::command]
-async fn apply_metadata(state: State<'_, AppState>, platform: String, external_id: String, meta: GameMeta) -> AppResult<()> {
+async fn apply_metadata(
+    state: State<'_, AppState>,
+    platform: String,
+    external_id: String,
+    meta: GameMeta,
+) -> AppResult<()> {
     save_meta(&state.db, &platform, &external_id, None, &meta)?;
     let kind = kinds::kind_of(&platform);
     if kind != kinds::GAME {
-        update_watch(&state, kind, &platform, &external_id, Some(meta.igdb_id), &meta.name, meta.release_year).await?;
+        update_watch(
+            &state,
+            kind,
+            &platform,
+            &external_id,
+            Some(meta.igdb_id),
+            &meta.name,
+            meta.release_year,
+        )
+        .await?;
     }
     Ok(())
 }
@@ -437,8 +879,14 @@ async fn update_watch(
     year: Option<i64>,
 ) -> AppResult<bool> {
     let country = country(&state.db)?;
-    if let (Some(key), Some(id)) = (state.db.get_setting(KEY_TMDB)?, tmdb_id.filter(|id| *id > 0)) {
-        let info = state.tmdb.watch_providers(&state.http, &key, kind, id, &country).await?;
+    if let (Some(key), Some(id)) = (
+        state.db.get_setting(KEY_TMDB)?,
+        tmdb_id.filter(|id| *id > 0),
+    ) {
+        let info = state
+            .tmdb
+            .watch_providers(&state.http, &key, kind, id, &country)
+            .await?;
         state.db.set_watch(platform, external_id, &info)?;
         return Ok(true);
     }
@@ -446,7 +894,9 @@ async fn update_watch(
     if !engine.can_search() {
         return Ok(false);
     }
-    let info = engine.find_watch(&state.http, kind, title, year, &country, db::now()).await?;
+    let info = engine
+        .find_watch(&state.http, kind, title, year, &country, db::now())
+        .await?;
     state.db.set_watch(platform, external_id, &info)?;
     Ok(true)
 }
@@ -461,7 +911,10 @@ async fn update_episodes(
     title: &str,
     year: Option<i64>,
 ) -> AppResult<bool> {
-    if let (Some(key), Some(id)) = (state.db.get_setting(KEY_TMDB)?, tmdb_id.filter(|id| *id > 0)) {
+    if let (Some(key), Some(id)) = (
+        state.db.get_setting(KEY_TMDB)?,
+        tmdb_id.filter(|id| *id > 0),
+    ) {
         let guide = state.tmdb.episodes(&state.http, &key, id).await?;
         state.db.set_episodes(platform, external_id, &guide)?;
         return Ok(true);
@@ -470,7 +923,9 @@ async fn update_episodes(
     if !engine.can_search() {
         return Ok(false);
     }
-    let guide = engine.find_episodes(&state.http, title, year, &igdb::date_from_unix(db::now())).await?;
+    let guide = engine
+        .find_episodes(&state.http, title, year, &igdb::date_from_unix(db::now()))
+        .await?;
     state.db.set_episodes(platform, external_id, &guide)?;
     Ok(true)
 }
@@ -497,7 +952,9 @@ struct WatchSummary {
 async fn sync_watch(state: State<'_, AppState>, kind: String) -> AppResult<WatchSummary> {
     let kind = kinds::validate(&kind)?;
     if kind == kinds::GAME {
-        return Err(AppError::Invalid("Dónde verlo solo aplica a series y películas".into()));
+        return Err(AppError::Invalid(
+            "Dónde verlo solo aplica a series y películas".into(),
+        ));
     }
     let tmdb = state.db.get_setting(KEY_TMDB)?.is_some();
     let search = search_available(&state.db)?;
@@ -514,23 +971,59 @@ async fn sync_watch(state: State<'_, AppState>, kind: String) -> AppResult<Watch
         year: Option<i64>,
     }
     let mut targets: Vec<Target> = Vec::new();
-    let mut summary = WatchSummary { updated: 0, without_meta: 0 };
-    for g in state.db.list_games()?.into_iter().filter(|g| g.kind == kind) {
-        let tmdb_id = g.meta.as_ref().map(|m| m.igdb_id).or(g.watch.as_ref().map(|w| w.tmdb_id)).filter(|id| *id > 0);
+    let mut summary = WatchSummary {
+        updated: 0,
+        without_meta: 0,
+    };
+    for g in state
+        .db
+        .list_games()?
+        .into_iter()
+        .filter(|g| g.kind == kind)
+    {
+        let tmdb_id = g
+            .meta
+            .as_ref()
+            .map(|m| m.igdb_id)
+            .or(g.watch.as_ref().map(|w| w.tmdb_id))
+            .filter(|id| *id > 0);
         let year = g.meta.as_ref().and_then(|m| m.release_year);
         if tmdb && tmdb_id.is_some() {
-            targets.push(Target { platform: g.platform, id: g.external_id, tmdb_id, title: g.title, year });
+            targets.push(Target {
+                platform: g.platform,
+                id: g.external_id,
+                tmdb_id,
+                title: g.title,
+                year,
+            });
         } else if search && wants_watch(kind, g.status.as_deref()) {
             // La búsqueda con el modelo es más lenta: solo lo pendiente o en curso.
-            targets.push(Target { platform: g.platform, id: g.external_id, tmdb_id: None, title: g.title, year });
+            targets.push(Target {
+                platform: g.platform,
+                id: g.external_id,
+                tmdb_id: None,
+                title: g.title,
+                year,
+            });
         } else if tmdb_id.is_none() && wants_watch(kind, g.status.as_deref()) {
             summary.without_meta += 1;
         }
     }
-    for w in state.db.list_wishlist()?.into_iter().filter(|w| w.kind == kind) {
+    for w in state
+        .db
+        .list_wishlist()?
+        .into_iter()
+        .filter(|w| w.kind == kind)
+    {
         let tmdb_id = w.watch.as_ref().map(|i| i.tmdb_id).filter(|id| *id > 0);
         if (tmdb && tmdb_id.is_some()) || search {
-            targets.push(Target { platform: w.platform, id: w.external_id, tmdb_id, title: w.title, year: None });
+            targets.push(Target {
+                platform: w.platform,
+                id: w.external_id,
+                tmdb_id,
+                title: w.title,
+                year: None,
+            });
         }
     }
     let series_tmdb: Vec<(String, String, i64)> = if kind == kinds::SERIES && tmdb {
@@ -540,7 +1033,12 @@ async fn sync_watch(state: State<'_, AppState>, kind: String) -> AppResult<Watch
             .into_iter()
             .filter(|g| g.kind == kind && wants_watch(kind, g.status.as_deref()))
             .filter_map(|g| {
-                let id = g.meta.as_ref().map(|m| m.igdb_id).or(g.watch.as_ref().map(|w| w.tmdb_id)).filter(|id| *id > 0)?;
+                let id = g
+                    .meta
+                    .as_ref()
+                    .map(|m| m.igdb_id)
+                    .or(g.watch.as_ref().map(|w| w.tmdb_id))
+                    .filter(|id| *id > 0)?;
                 Some((g.platform, g.external_id, id))
             })
             .collect()
@@ -553,7 +1051,17 @@ async fn sync_watch(state: State<'_, AppState>, kind: String) -> AppResult<Watch
         tokio::time::sleep(Duration::from_millis(60)).await;
     }
     for t in targets {
-        match update_watch(&state, kind, &t.platform, &t.id, t.tmdb_id, &t.title, t.year).await {
+        match update_watch(
+            &state,
+            kind,
+            &t.platform,
+            &t.id,
+            t.tmdb_id,
+            &t.title,
+            t.year,
+        )
+        .await
+        {
             Ok(true) => summary.updated += 1,
             Ok(false) => {}
             // Un fallo del modelo (Ollama cerrado, sin modelo, sin cupo de Gemini) se repetiría en todos: se corta aquí.
@@ -567,7 +1075,11 @@ async fn sync_watch(state: State<'_, AppState>, kind: String) -> AppResult<Watch
 
 /// Actualiza dónde ver un solo elemento (botón de la ficha).
 #[tauri::command]
-async fn refresh_watch(state: State<'_, AppState>, platform: String, external_id: String) -> AppResult<()> {
+async fn refresh_watch(
+    state: State<'_, AppState>,
+    platform: String,
+    external_id: String,
+) -> AppResult<()> {
     let kind = kinds::kind_of(&platform);
     let item = state
         .db
@@ -577,17 +1089,35 @@ async fn refresh_watch(state: State<'_, AppState>, platform: String, external_id
         .ok_or_else(|| AppError::Invalid("No encuentro ese elemento".into()))?;
     let tmdb_id = item.meta.as_ref().map(|m| m.igdb_id);
     let year = item.meta.as_ref().and_then(|m| m.release_year);
-    if !update_watch(&state, kind, &platform, &external_id, tmdb_id, &item.title, year).await? {
-        return Err(AppError::Invalid(if state.db.get_setting(KEY_TMDB)?.is_some() {
-            "Primero busca su ficha para saber dónde verlo, o conecta la búsqueda web (Ollama o Google Gemini) en Ajustes".into()
-        } else {
-            "Conecta TMDB o la búsqueda web (Ollama o Google Gemini) en Ajustes".into()
-        }));
+    if !update_watch(
+        &state,
+        kind,
+        &platform,
+        &external_id,
+        tmdb_id,
+        &item.title,
+        year,
+    )
+    .await?
+    {
+        return Err(AppError::Invalid(
+            if state.db.get_setting(KEY_TMDB)?.is_some() {
+                "Primero busca su ficha para saber dónde verlo, o conecta la búsqueda web (Ollama o Google Gemini) en Ajustes".into()
+            } else {
+                "Conecta TMDB o la búsqueda web (Ollama o Google Gemini) en Ajustes".into()
+            },
+        ));
     }
     Ok(())
 }
 
-fn save_meta(db: &Db, platform: &str, external_id: &str, console: Option<&str>, meta: &GameMeta) -> AppResult<()> {
+fn save_meta(
+    db: &Db,
+    platform: &str,
+    external_id: &str,
+    console: Option<&str>,
+    meta: &GameMeta,
+) -> AppResult<()> {
     db.set_meta(platform, external_id, meta)?;
     let local_game = kinds::kind_of(platform) == kinds::GAME && kinds::is_local_platform(platform);
     if console.is_none() && local_game && meta.platforms.len() == 1 {
@@ -597,7 +1127,11 @@ fn save_meta(db: &Db, platform: &str, external_id: &str, console: Option<&str>, 
 }
 
 #[tauri::command]
-fn clear_metadata(state: State<'_, AppState>, platform: String, external_id: String) -> AppResult<()> {
+fn clear_metadata(
+    state: State<'_, AppState>,
+    platform: String,
+    external_id: String,
+) -> AppResult<()> {
     state.db.clear_meta(&platform, &external_id)
 }
 
@@ -609,12 +1143,21 @@ fn set_progress(
     season: Option<i64>,
     episode: Option<i64>,
 ) -> AppResult<()> {
-    state.db.set_progress(&platform, &external_id, season, episode)
+    state
+        .db
+        .set_progress(&platform, &external_id, season, episode)
 }
 
 #[tauri::command]
-fn set_console(state: State<'_, AppState>, platform: String, external_id: String, console: Option<String>) -> AppResult<()> {
-    state.db.set_console(&platform, &external_id, console.as_deref())
+fn set_console(
+    state: State<'_, AppState>,
+    platform: String,
+    external_id: String,
+    console: Option<String>,
+) -> AppResult<()> {
+    state
+        .db
+        .set_console(&platform, &external_id, console.as_deref())
 }
 
 #[derive(Serialize)]
@@ -627,7 +1170,10 @@ struct MetaSummary {
 /// Busca la ficha de todos los elementos de un tipo que no tienen (IGDB para juegos,
 /// TMDB para series y películas). Solo guarda coincidencias exactas de nombre.
 #[tauri::command]
-async fn fetch_missing_metadata(state: State<'_, AppState>, kind: String) -> AppResult<MetaSummary> {
+async fn fetch_missing_metadata(
+    state: State<'_, AppState>,
+    kind: String,
+) -> AppResult<MetaSummary> {
     let kind = kinds::validate(&kind)?;
     // Comprueba la configuración antes de empezar.
     search_any(&state, kind, "Tetris", true).await?;
@@ -637,22 +1183,48 @@ async fn fetch_missing_metadata(state: State<'_, AppState>, kind: String) -> App
         .into_iter()
         .filter(|g| g.kind == kind && g.meta.is_none())
         .collect();
-    let mut summary = MetaSummary { found: 0, not_found: 0 };
+    let mut summary = MetaSummary {
+        found: 0,
+        not_found: 0,
+    };
     for g in missing {
         let found = search_any(&state, kind, &g.title, true).await?;
-        let console = g.console.as_deref().or((!kinds::is_local_platform(&g.platform)).then_some("PC"));
+        let console = g
+            .console
+            .as_deref()
+            .or((!kinds::is_local_platform(&g.platform)).then_some("PC"));
         match igdb::pick_best(&found, &g.title, console) {
             Some(meta) => {
-                save_meta(&state.db, &g.platform, &g.external_id, g.console.as_deref(), meta)?;
+                save_meta(
+                    &state.db,
+                    &g.platform,
+                    &g.external_id,
+                    g.console.as_deref(),
+                    meta,
+                )?;
                 if kind != kinds::GAME {
-                    let _ = update_watch(&state, kind, &g.platform, &g.external_id, Some(meta.igdb_id), &g.title, meta.release_year).await;
+                    let _ = update_watch(
+                        &state,
+                        kind,
+                        &g.platform,
+                        &g.external_id,
+                        Some(meta.igdb_id),
+                        &g.title,
+                        meta.release_year,
+                    )
+                    .await;
                 }
                 summary.found += 1;
             }
             None => summary.not_found += 1,
         }
         // IGDB admite 4 peticiones por segundo; TMDB, unas 40.
-        tokio::time::sleep(Duration::from_millis(if kind == kinds::GAME { 300 } else { 60 })).await;
+        tokio::time::sleep(Duration::from_millis(if kind == kinds::GAME {
+            300
+        } else {
+            60
+        }))
+        .await;
     }
     Ok(summary)
 }
@@ -676,7 +1248,12 @@ fn remove_wish(state: State<'_, AppState>, platform: String, external_id: String
 
 /// Cambia el nombre de un título de la biblioteca (por ejemplo, al nombre oficial de su ficha).
 #[tauri::command]
-fn rename_item(state: State<'_, AppState>, platform: String, external_id: String, title: String) -> AppResult<()> {
+fn rename_item(
+    state: State<'_, AppState>,
+    platform: String,
+    external_id: String,
+    title: String,
+) -> AppResult<()> {
     state.db.rename(&platform, &external_id, &title)
 }
 
@@ -688,7 +1265,12 @@ fn list_hidden(state: State<'_, AppState>) -> AppResult<Vec<db::HiddenItem>> {
 
 /// Vuelve a mostrar un elemento quitado.
 #[tauri::command]
-fn restore_item(state: State<'_, AppState>, platform: String, external_id: String, wish: bool) -> AppResult<()> {
+fn restore_item(
+    state: State<'_, AppState>,
+    platform: String,
+    external_id: String,
+    wish: bool,
+) -> AppResult<()> {
     state.db.unhide(&platform, &external_id, wish)
 }
 
@@ -697,7 +1279,10 @@ fn restore_item(state: State<'_, AppState>, platform: String, external_id: Strin
 async fn add_item(state: State<'_, AppState>, kind: String, title: String) -> AppResult<()> {
     let kind = kinds::validate(&kind)?;
     let (platform, id) = state.db.add_own_item(kind, &title)?;
-    let meta = find_meta(&state, kind, title.trim(), None).await.ok().flatten();
+    let meta = find_meta(&state, kind, title.trim(), None)
+        .await
+        .ok()
+        .flatten();
     if let Some(meta) = &meta {
         save_meta(&state.db, &platform, &id, None, meta)?;
     }
@@ -722,22 +1307,36 @@ fn delete_item(state: State<'_, AppState>, platform: String, external_id: String
 
 /// Busca la mejor ficha para un título: IGDB para juegos, TMDB para series y películas.
 /// Devuelve Ok(None) si el servicio no está configurado o no hay coincidencia exacta.
-async fn find_meta(state: &AppState, kind: &str, title: &str, console: Option<&str>) -> AppResult<Option<GameMeta>> {
+async fn find_meta(
+    state: &AppState,
+    kind: &str,
+    title: &str,
+    console: Option<&str>,
+) -> AppResult<Option<GameMeta>> {
     let found = search_any(state, kind, title, false).await?;
     Ok(igdb::pick_best(&found, title, console).cloned())
 }
 
-async fn search_any(state: &AppState, kind: &str, title: &str, required: bool) -> AppResult<Vec<GameMeta>> {
+async fn search_any(
+    state: &AppState,
+    kind: &str,
+    title: &str,
+    required: bool,
+) -> AppResult<Vec<GameMeta>> {
     if kind == kinds::GAME {
         match igdb_credentials(&state.db)? {
             Some((id, secret)) => state.igdb.search(&state.http, &id, &secret, title).await,
-            None if required => Err(AppError::Invalid("Conecta IGDB en Ajustes para buscar fichas de juegos".into())),
+            None if required => Err(AppError::Invalid(
+                "Conecta IGDB en Ajustes para buscar fichas de juegos".into(),
+            )),
             None => Ok(Vec::new()),
         }
     } else {
         match state.db.get_setting(KEY_TMDB)? {
             Some(key) => state.tmdb.search(&state.http, &key, kind, title).await,
-            None if required => Err(AppError::Invalid("Conecta TMDB en Ajustes para buscar fichas de series y películas".into())),
+            None if required => Err(AppError::Invalid(
+                "Conecta TMDB en Ajustes para buscar fichas de series y películas".into(),
+            )),
             None => Ok(Vec::new()),
         }
     }
@@ -750,7 +1349,10 @@ async fn save_tmdb_settings(state: State<'_, AppState>, key: String) -> AppResul
     if key.is_empty() {
         return Err(AppError::Invalid("Falta la clave de TMDB".into()));
     }
-    state.tmdb.search(&state.http, &key, kinds::MOVIE, "Akira").await?;
+    state
+        .tmdb
+        .search(&state.http, &key, kinds::MOVIE, "Akira")
+        .await?;
     state.db.set_setting(KEY_TMDB, &key)
 }
 
@@ -782,8 +1384,12 @@ async fn fetch_missing_covers(state: State<'_, AppState>) -> AppResult<usize> {
 }
 
 fn ollama_config(db: &Db) -> AppResult<(String, String)> {
-    let url = db.get_setting(KEY_OLLAMA_URL)?.unwrap_or_else(|| ollama::DEFAULT_URL.into());
-    let model = db.get_setting(KEY_OLLAMA_MODEL)?.unwrap_or_else(|| ollama::DEFAULT_MODEL.into());
+    let url = db
+        .get_setting(KEY_OLLAMA_URL)?
+        .unwrap_or_else(|| ollama::DEFAULT_URL.into());
+    let model = db
+        .get_setting(KEY_OLLAMA_MODEL)?
+        .unwrap_or_else(|| ollama::DEFAULT_MODEL.into());
     Ok((url, model))
 }
 
@@ -796,8 +1402,15 @@ async fn ollama_status(state: State<'_, AppState>) -> AppResult<ollama::Status> 
 
 /// Guarda la dirección de Ollama y el modelo. Vacíos vuelven a los valores por defecto.
 #[tauri::command]
-async fn save_ollama_settings(state: State<'_, AppState>, url: String, model: String) -> AppResult<ollama::Status> {
-    for (key, value) in [(KEY_OLLAMA_URL, url.trim()), (KEY_OLLAMA_MODEL, model.trim())] {
+async fn save_ollama_settings(
+    state: State<'_, AppState>,
+    url: String,
+    model: String,
+) -> AppResult<ollama::Status> {
+    for (key, value) in [
+        (KEY_OLLAMA_URL, url.trim()),
+        (KEY_OLLAMA_MODEL, model.trim()),
+    ] {
         if value.is_empty() {
             state.db.delete_setting(key)?;
         } else {
@@ -839,11 +1452,17 @@ fn engine(db: &Db) -> AppResult<ai::Engine> {
         let key = db.get_setting(KEY_GEMINI_KEY)?.ok_or_else(|| {
             AppError::Invalid("Pega tu clave de Google Gemini en Ajustes → Modelo de IA".into())
         })?;
-        let model = db.get_setting(KEY_GEMINI_MODEL)?.unwrap_or_else(|| gemini::DEFAULT_MODEL.into());
+        let model = db
+            .get_setting(KEY_GEMINI_MODEL)?
+            .unwrap_or_else(|| gemini::DEFAULT_MODEL.into());
         return Ok(ai::Engine::Gemini { key, model });
     }
     let (url, model) = ollama_config(db)?;
-    Ok(ai::Engine::Ollama { url, model, search_key: db.get_setting(KEY_OLLAMA_SEARCH)? })
+    Ok(ai::Engine::Ollama {
+        url,
+        model,
+        search_key: db.get_setting(KEY_OLLAMA_SEARCH)?,
+    })
 }
 
 /// Si el modelo elegido puede buscar en la web.
@@ -866,13 +1485,19 @@ fn set_ai_provider(state: State<'_, AppState>, provider: String) -> AppResult<()
 /// Guarda la clave de Gemini (vacía = mantener la anterior) y el modelo. La clave se prueba
 /// pidiendo la lista de modelos, que se devuelve para el selector.
 #[tauri::command]
-async fn save_gemini_settings(state: State<'_, AppState>, key: Option<String>, model: Option<String>) -> AppResult<Vec<gemini::Model>> {
+async fn save_gemini_settings(
+    state: State<'_, AppState>,
+    key: Option<String>,
+    model: Option<String>,
+) -> AppResult<Vec<gemini::Model>> {
     let key = match key.map(|k| k.trim().to_owned()).filter(|k| !k.is_empty()) {
         Some(k) => k,
-        None => state
-            .db
-            .get_setting(KEY_GEMINI_KEY)?
-            .ok_or_else(|| AppError::Invalid(format!("Falta la clave de Gemini. Créala gratis en {}", gemini::KEY_URL)))?,
+        None => state.db.get_setting(KEY_GEMINI_KEY)?.ok_or_else(|| {
+            AppError::Invalid(format!(
+                "Falta la clave de Gemini. Créala gratis en {}",
+                gemini::KEY_URL
+            ))
+        })?,
     };
     let models = gemini::list_models(&state.http, &key).await?;
     state.db.set_setting(KEY_GEMINI_KEY, &key)?;
@@ -913,7 +1538,9 @@ struct PriceSync {
 
 /// Un deseado es de PC si no tiene consola o la consola es PC.
 fn is_pc(console: Option<&str>) -> bool {
-    console.map(str::trim).is_none_or(|c| c.is_empty() || c.eq_ignore_ascii_case("pc"))
+    console
+        .map(str::trim)
+        .is_none_or(|c| c.is_empty() || c.eq_ignore_ascii_case("pc"))
 }
 
 /// Actualiza los precios de gg.deals de los deseados de PC y comprueba cuáles no están en Steam.
@@ -926,21 +1553,32 @@ async fn sync_prices(state: State<'_, AppState>) -> AppResult<PriceSync> {
         .into_iter()
         .filter(|w| w.kind == "juego" && is_pc(w.console.as_deref()))
         .collect();
-    let mut report = PriceSync { key_set: key.is_some(), ..Default::default() };
+    let mut report = PriceSync {
+        key_set: key.is_some(),
+        ..Default::default()
+    };
     // id de Steam o slug → deseados que lo usan.
     let mut by_steam: std::collections::HashMap<String, Vec<(String, String)>> = Default::default();
     let mut by_slug: std::collections::HashMap<String, Vec<(String, String)>> = Default::default();
     for w in &wishes {
         let target = (w.platform.clone(), w.external_id.clone());
         if w.platform == steam::PLATFORM {
-            by_steam.entry(w.external_id.clone()).or_default().push(target);
+            by_steam
+                .entry(w.external_id.clone())
+                .or_default()
+                .push(target);
             continue;
         }
-        let (mut app, mut on) = state.db.deal_lookup(&w.platform, &w.external_id)?.unwrap_or((None, None));
+        let (mut app, mut on) = state
+            .db
+            .deal_lookup(&w.platform, &w.external_id)?
+            .unwrap_or((None, None));
         if on.is_none() {
             // Si Steam no responde se deja sin comprobar y se reintenta la próxima vez.
             if let Ok(found) = ggdeals::steam_app_for(&state.http, &w.title).await {
-                state.db.set_on_steam(&w.platform, &w.external_id, found.as_deref())?;
+                state
+                    .db
+                    .set_on_steam(&w.platform, &w.external_id, found.as_deref())?;
                 on = Some(found.is_some());
                 app = found;
             }
@@ -962,7 +1600,10 @@ async fn sync_prices(state: State<'_, AppState>) -> AppResult<PriceSync> {
         return Ok(report);
     };
     let mut batches: Vec<(ggdeals::By, Vec<String>)> = Vec::new();
-    for (by, map) in [(ggdeals::By::SteamApp, &by_steam), (ggdeals::By::Slug, &by_slug)] {
+    for (by, map) in [
+        (ggdeals::By::SteamApp, &by_steam),
+        (ggdeals::By::Slug, &by_slug),
+    ] {
         let ids: Vec<String> = map.keys().cloned().collect();
         batches.extend(ids.chunks(ggdeals::BATCH).map(|c| (by, c.to_vec())));
     }
@@ -972,7 +1613,11 @@ async fn sync_prices(state: State<'_, AppState>) -> AppResult<PriceSync> {
             tokio::time::sleep(std::time::Duration::from_secs(61)).await;
         }
         let prices = ggdeals::fetch(&state.http, &key, by, &ids).await?;
-        let map = if by == ggdeals::By::SteamApp { &by_steam } else { &by_slug };
+        let map = if by == ggdeals::By::SteamApp {
+            &by_steam
+        } else {
+            &by_slug
+        };
         for id in &ids {
             let p = prices.get(id).cloned().flatten();
             for (platform, external_id) in &map[id] {
@@ -985,7 +1630,9 @@ async fn sync_prices(state: State<'_, AppState>) -> AppResult<PriceSync> {
             }
         }
     }
-    state.db.set_setting(KEY_GGDEALS_SYNC, &db::now().to_string())?;
+    state
+        .db
+        .set_setting(KEY_GGDEALS_SYNC, &db::now().to_string())?;
     Ok(report)
 }
 
@@ -1009,12 +1656,20 @@ struct TrailerView {
 
 /// Decide y guarda si un juego sigue en early access. Para los de Steam manda la tienda;
 /// para el resto, lo que haya encontrado el modelo en la búsqueda (`from_search`).
-async fn update_early_access(state: &AppState, platform: &str, external_id: &str, from_search: Option<bool>) -> AppResult<Option<bool>> {
+async fn update_early_access(
+    state: &AppState,
+    platform: &str,
+    external_id: &str,
+    from_search: Option<bool>,
+) -> AppResult<Option<bool>> {
     if kinds::kind_of(platform) != kinds::GAME {
         return Ok(None);
     }
     let from_store = if platform == steam::PLATFORM {
-        steam::early_access(&state.http, external_id).await.ok().flatten()
+        steam::early_access(&state.http, external_id)
+            .await
+            .ok()
+            .flatten()
     } else {
         None
     };
@@ -1038,7 +1693,11 @@ struct Item {
 }
 
 fn lookup_item(db: &Db, platform: &str, external_id: &str) -> AppResult<Item> {
-    if let Some(g) = db.list_games()?.into_iter().find(|g| g.platform == platform && g.external_id == external_id) {
+    if let Some(g) = db
+        .list_games()?
+        .into_iter()
+        .find(|g| g.platform == platform && g.external_id == external_id)
+    {
         return Ok(Item {
             title: g.title,
             console: g.console,
@@ -1050,7 +1709,11 @@ fn lookup_item(db: &Db, platform: &str, external_id: &str) -> AppResult<Item> {
             early_access: g.early_access,
         });
     }
-    if let Some(w) = db.list_wishlist()?.into_iter().find(|w| w.platform == platform && w.external_id == external_id) {
+    if let Some(w) = db
+        .list_wishlist()?
+        .into_iter()
+        .find(|w| w.platform == platform && w.external_id == external_id)
+    {
         return Ok(Item {
             title: w.title,
             console: w.console,
@@ -1068,7 +1731,11 @@ fn lookup_item(db: &Db, platform: &str, external_id: &str) -> AppResult<Item> {
 /// Busca con el modelo local el tráiler de YouTube y la fecha de salida, y los guarda.
 /// La fecha exacta de la ficha (IGDB o TMDB) manda sobre la de la búsqueda. Si no encuentra
 /// algo, se mantiene lo que hubiera (por ejemplo un enlace puesto a mano).
-async fn search_trailer(state: &AppState, platform: &str, external_id: &str) -> AppResult<TrailerView> {
+async fn search_trailer(
+    state: &AppState,
+    platform: &str,
+    external_id: &str,
+) -> AppResult<TrailerView> {
     let engine = engine(&state.db)?;
     if !engine.can_search() {
         return Err(AppError::Invalid(
@@ -1078,8 +1745,11 @@ async fn search_trailer(state: &AppState, platform: &str, external_id: &str) -> 
     let item = lookup_item(&state.db, platform, external_id)?;
     let kind = kinds::kind_of(platform);
     let year = item.meta.as_ref().and_then(|m| m.release_year);
-    let found = engine.find_trailer(&state.http, kind, &item.title, year).await?;
-    let early_access = update_early_access(state, platform, external_id, found.early_access).await?;
+    let found = engine
+        .find_trailer(&state.http, kind, &item.title, year)
+        .await?;
+    let early_access =
+        update_early_access(state, platform, external_id, found.early_access).await?;
     let exact = item.meta.as_ref().and_then(|m| m.release_date.clone());
     let release_date = if early_access == Some(true) {
         // En early access, la fecha que importa es la de la versión 1.0 (la de la ficha es la del acceso anticipado).
@@ -1087,8 +1757,17 @@ async fn search_trailer(state: &AppState, platform: &str, external_id: &str) -> 
     } else {
         exact.or(found.release_date).or(item.release_date)
     };
-    let view = TrailerView { url: found.url.or(item.trailer_url), release_date, early_access };
-    state.db.set_trailer(platform, external_id, view.url.as_deref(), view.release_date.as_deref())?;
+    let view = TrailerView {
+        url: found.url.or(item.trailer_url),
+        release_date,
+        early_access,
+    };
+    state.db.set_trailer(
+        platform,
+        external_id,
+        view.url.as_deref(),
+        view.release_date.as_deref(),
+    )?;
     Ok(view)
 }
 
@@ -1106,14 +1785,22 @@ struct RefreshReport {
 /// Actualiza de una vez todo lo de un título: ficha y portada, dónde verlo, tráiler y fecha de salida.
 /// Cada paso es independiente: si uno falla, los demás siguen.
 #[tauri::command]
-async fn refresh_item(state: State<'_, AppState>, platform: String, external_id: String) -> AppResult<RefreshReport> {
+async fn refresh_item(
+    state: State<'_, AppState>,
+    platform: String,
+    external_id: String,
+) -> AppResult<RefreshReport> {
     refresh(&state, &platform, &external_id).await
 }
 
 async fn refresh(state: &AppState, platform: &str, external_id: &str) -> AppResult<RefreshReport> {
     let (platform, external_id) = (platform.to_owned(), external_id.to_owned());
     let kind = kinds::kind_of(&platform);
-    let mut report = RefreshReport { updated: Vec::new(), missing: Vec::new(), suggested_title: None };
+    let mut report = RefreshReport {
+        updated: Vec::new(),
+        missing: Vec::new(),
+        suggested_title: None,
+    };
     let item = lookup_item(&state.db, &platform, &external_id)?;
 
     // 1. Ficha (IGDB o TMDB). La que ya hubiera elegida se respeta.
@@ -1122,18 +1809,26 @@ async fn refresh(state: &AppState, platform: &str, external_id: &str) -> AppResu
         match find_meta(state, kind, &item.title, item.console.as_deref()).await {
             Ok(Some(m)) => {
                 if !item.is_wish {
-                    save_meta(&state.db, &platform, &external_id, item.console.as_deref(), &m)?;
+                    save_meta(
+                        &state.db,
+                        &platform,
+                        &external_id,
+                        item.console.as_deref(),
+                        &m,
+                    )?;
                 }
                 report.updated.push("ficha".into());
                 meta = Some(m);
             }
-            Ok(None) => report.missing.push(if (kind == kinds::GAME && igdb_credentials(&state.db)?.is_none())
-                || (kind != kinds::GAME && state.db.get_setting(KEY_TMDB)?.is_none())
-            {
-                "ficha (conecta IGDB o TMDB en Ajustes)".into()
-            } else {
-                "ficha (sin coincidencia exacta: búscala a mano)".into()
-            }),
+            Ok(None) => report.missing.push(
+                if (kind == kinds::GAME && igdb_credentials(&state.db)?.is_none())
+                    || (kind != kinds::GAME && state.db.get_setting(KEY_TMDB)?.is_none())
+                {
+                    "ficha (conecta IGDB o TMDB en Ajustes)".into()
+                } else {
+                    "ficha (sin coincidencia exacta: búscala a mano)".into()
+                },
+            ),
             Err(e) => report.missing.push(format!("ficha ({e})")),
         }
     }
@@ -1142,7 +1837,10 @@ async fn refresh(state: &AppState, platform: &str, external_id: &str) -> AppResu
     if item.cover_url.is_none() {
         let mut cover = meta.as_ref().and_then(|m| m.cover_url.clone());
         if cover.is_none() && kind == kinds::GAME {
-            cover = covers::find_cover(&state.http, &item.title).await.ok().flatten();
+            cover = covers::find_cover(&state.http, &item.title)
+                .await
+                .ok()
+                .flatten();
         }
         match cover {
             Some(c) => {
@@ -1162,9 +1860,21 @@ async fn refresh(state: &AppState, platform: &str, external_id: &str) -> AppResu
     if kind != kinds::GAME {
         let tmdb_id = meta.as_ref().map(|m| m.igdb_id);
         let year = meta.as_ref().and_then(|m| m.release_year);
-        match update_watch(state, kind, &platform, &external_id, tmdb_id, &item.title, year).await {
+        match update_watch(
+            state,
+            kind,
+            &platform,
+            &external_id,
+            tmdb_id,
+            &item.title,
+            year,
+        )
+        .await
+        {
             Ok(true) => report.updated.push("dónde verlo".into()),
-            Ok(false) => report.missing.push("dónde verlo (conecta TMDB o la búsqueda web en Ajustes)".into()),
+            Ok(false) => report
+                .missing
+                .push("dónde verlo (conecta TMDB o la búsqueda web en Ajustes)".into()),
             Err(e) => report.missing.push(format!("dónde verlo ({e})")),
         }
     }
@@ -1173,7 +1883,9 @@ async fn refresh(state: &AppState, platform: &str, external_id: &str) -> AppResu
         let year = meta.as_ref().and_then(|m| m.release_year);
         match update_episodes(state, &platform, &external_id, tmdb_id, &item.title, year).await {
             Ok(true) => report.updated.push("temporadas y capítulos".into()),
-            Ok(false) => report.missing.push("temporadas y capítulos (conecta TMDB o la búsqueda web en Ajustes)".into()),
+            Ok(false) => report
+                .missing
+                .push("temporadas y capítulos (conecta TMDB o la búsqueda web en Ajustes)".into()),
             Err(e) => report.missing.push(format!("temporadas y capítulos ({e})")),
         }
     }
@@ -1186,22 +1898,36 @@ async fn refresh(state: &AppState, platform: &str, external_id: &str) -> AppResu
                 if t.url.is_some() {
                     report.updated.push("tráiler".into());
                 } else {
-                    report.missing.push("tráiler (no hay uno claro: pega el enlace con Editar)".into());
+                    report
+                        .missing
+                        .push("tráiler (no hay uno claro: pega el enlace con Editar)".into());
                 }
                 // Para los deseados, la fecha de la ficha no se guarda en otro sitio.
                 if item.is_wish && exact.is_some() && t.release_date != exact {
-                    state.db.set_trailer(&platform, &external_id, t.url.as_deref(), exact.as_deref())?;
+                    state.db.set_trailer(
+                        &platform,
+                        &external_id,
+                        t.url.as_deref(),
+                        exact.as_deref(),
+                    )?;
                 }
             }
             Err(e) => report.missing.push(format!("tráiler ({e})")),
         }
     } else {
-        report.missing.push("tráiler (conecta la búsqueda web (Ollama o Google Gemini) en Ajustes)".into());
+        report
+            .missing
+            .push("tráiler (conecta la búsqueda web (Ollama o Google Gemini) en Ajustes)".into());
         if let Err(e) = update_early_access(state, &platform, &external_id, None).await {
             report.missing.push(format!("early access ({e})"));
         }
         if item.is_wish && exact.is_some() {
-            state.db.set_trailer(&platform, &external_id, item.trailer_url.as_deref(), exact.as_deref())?;
+            state.db.set_trailer(
+                &platform,
+                &external_id,
+                item.trailer_url.as_deref(),
+                exact.as_deref(),
+            )?;
         }
     }
     if kind == kinds::GAME {
@@ -1228,7 +1954,11 @@ async fn refresh(state: &AppState, platform: &str, external_id: &str) -> AppResu
 }
 
 #[tauri::command]
-async fn find_trailer(state: State<'_, AppState>, platform: String, external_id: String) -> AppResult<TrailerView> {
+async fn find_trailer(
+    state: State<'_, AppState>,
+    platform: String,
+    external_id: String,
+) -> AppResult<TrailerView> {
     search_trailer(&state, &platform, &external_id).await
 }
 
@@ -1242,12 +1972,17 @@ fn set_trailer(
     release_date: Option<String>,
 ) -> AppResult<()> {
     let url = match url.as_deref().map(str::trim).filter(|u| !u.is_empty()) {
-        Some(u) => Some(ollama::youtube_url(
-            &ollama::youtube_id(u).ok_or_else(|| AppError::Invalid("Ese enlace no es un vídeo de YouTube".into()))?,
-        )),
+        Some(u) => Some(ollama::youtube_url(&ollama::youtube_id(u).ok_or_else(
+            || AppError::Invalid("Ese enlace no es un vídeo de YouTube".into()),
+        )?)),
         None => None,
     };
-    state.db.set_trailer(&platform, &external_id, url.as_deref(), release_date.as_deref())
+    state.db.set_trailer(
+        &platform,
+        &external_id,
+        url.as_deref(),
+        release_date.as_deref(),
+    )
 }
 
 #[derive(Serialize)]
@@ -1260,7 +1995,10 @@ struct TrailerSummary {
 /// Busca tráiler y fecha de lo pendiente que aún no se ha buscado: el backlog en juegos,
 /// lo pendiente en series y películas, y todos los deseados de ese tipo.
 #[tauri::command]
-async fn fetch_missing_trailers(state: State<'_, AppState>, kind: String) -> AppResult<TrailerSummary> {
+async fn fetch_missing_trailers(
+    state: State<'_, AppState>,
+    kind: String,
+) -> AppResult<TrailerSummary> {
     let kind = kinds::validate(&kind)?;
     if !search_available(&state.db)? {
         return Err(AppError::Invalid(
@@ -1268,16 +2006,33 @@ async fn fetch_missing_trailers(state: State<'_, AppState>, kind: String) -> App
         ));
     }
     let mut targets: Vec<(String, String)> = Vec::new();
-    for g in state.db.list_games()?.into_iter().filter(|g| g.kind == kind && g.trailer_checked_at.is_none()) {
-        let pending = if kind == kinds::GAME { ollama::in_backlog(&g) } else { matches!(g.status.as_deref(), None | Some("sin_empezar")) };
+    for g in state
+        .db
+        .list_games()?
+        .into_iter()
+        .filter(|g| g.kind == kind && g.trailer_checked_at.is_none())
+    {
+        let pending = if kind == kinds::GAME {
+            ollama::in_backlog(&g)
+        } else {
+            matches!(g.status.as_deref(), None | Some("sin_empezar"))
+        };
         if pending {
             targets.push((g.platform, g.external_id));
         }
     }
-    for w in state.db.list_wishlist()?.into_iter().filter(|w| w.kind == kind && w.trailer_checked_at.is_none()) {
+    for w in state
+        .db
+        .list_wishlist()?
+        .into_iter()
+        .filter(|w| w.kind == kind && w.trailer_checked_at.is_none())
+    {
         targets.push((w.platform, w.external_id));
     }
-    let mut summary = TrailerSummary { found: 0, not_found: 0 };
+    let mut summary = TrailerSummary {
+        found: 0,
+        not_found: 0,
+    };
     for (platform, id) in targets {
         let t = search_trailer(&state, &platform, &id).await?;
         if t.url.is_some() {
@@ -1292,14 +2047,26 @@ async fn fetch_missing_trailers(state: State<'_, AppState>, kind: String) -> App
 /// Entiende un mensaje para la biblioteca (añadir, cambiar, borrar o fusionar) y devuelve las acciones
 /// para que el usuario las vea antes de aplicarlas.
 #[tauri::command]
-async fn assistant_plan(state: State<'_, AppState>, kind: String, message: String) -> AppResult<Vec<assistant::Action>> {
+async fn assistant_plan(
+    state: State<'_, AppState>,
+    kind: String,
+    message: String,
+) -> AppResult<Vec<assistant::Action>> {
     let kind = kinds::validate(&kind)?;
     if message.trim().is_empty() {
         return Err(AppError::Invalid("Escribe qué quieres hacer".into()));
     }
     let engine = engine(&state.db)?;
     let year = import_excel::current_year();
-    assistant::interpret(&state.http, &engine, kind, message.trim(), &state.db.list_games()?, year).await
+    assistant::interpret(
+        &state.http,
+        &engine,
+        kind,
+        message.trim(),
+        &state.db.list_games()?,
+        year,
+    )
+    .await
 }
 
 #[derive(Serialize)]
@@ -1311,7 +2078,12 @@ struct ActionResult {
     detail: Option<String>,
 }
 
-fn apply_fields(db: &Db, platform: &str, external_id: &str, f: &assistant::Fields) -> AppResult<()> {
+fn apply_fields(
+    db: &Db,
+    platform: &str,
+    external_id: &str,
+    f: &assistant::Fields,
+) -> AppResult<()> {
     if let Some(s) = &f.status {
         db.set_status(platform, external_id, Some(s))?;
     }
@@ -1319,16 +2091,27 @@ fn apply_fields(db: &Db, platform: &str, external_id: &str, f: &assistant::Field
         db.set_completed_year(platform, external_id, Some(y))?;
     }
     if let Some(h) = f.hours {
-        db.set_playtime_override(platform, external_id, Some(import_excel::hours_to_minutes(h)))?;
+        db.set_playtime_override(
+            platform,
+            external_id,
+            Some(import_excel::hours_to_minutes(h)),
+        )?;
     }
     if let Some(c) = &f.console {
         db.set_console(platform, external_id, Some(c))?;
     }
     if f.season.is_some() || f.episode.is_some() {
-        let current = db.list_games()?.into_iter().find(|g| g.platform == platform && g.external_id == external_id);
+        let current = db
+            .list_games()?
+            .into_iter()
+            .find(|g| g.platform == platform && g.external_id == external_id);
         let season = f.season.or(current.as_ref().and_then(|g| g.season));
         // Al cambiar de temporada sin decir capítulo, el capítulo anterior ya no vale.
-        let episode = f.episode.or(if f.season.is_some() { None } else { current.and_then(|g| g.episode) });
+        let episode = f.episode.or(if f.season.is_some() {
+            None
+        } else {
+            current.and_then(|g| g.episode)
+        });
         db.set_progress(platform, external_id, season, episode)?;
     }
     for t in &f.tags_add {
@@ -1355,11 +2138,19 @@ fn apply_fields(db: &Db, platform: &str, external_id: &str, f: &assistant::Field
     Ok(())
 }
 
-async fn apply_action(state: &AppState, kind: &str, a: &assistant::Action) -> AppResult<Option<String>> {
+async fn apply_action(
+    state: &AppState,
+    kind: &str,
+    a: &assistant::Action,
+) -> AppResult<Option<String>> {
     if let Some(e) = &a.error {
         return Err(AppError::Invalid(e.clone()));
     }
-    let target = || a.target.as_ref().ok_or_else(|| AppError::Invalid("No sé a qué título se refiere".into()));
+    let target = || {
+        a.target
+            .as_ref()
+            .ok_or_else(|| AppError::Invalid("No sé a qué título se refiere".into()))
+    };
     match a.action.as_str() {
         "add" => {
             let (platform, id) = state.db.add_own_item(kind, &a.title)?;
@@ -1385,16 +2176,28 @@ async fn apply_action(state: &AppState, kind: &str, a: &assistant::Action) -> Ap
                 state.db.delete_game(&t.platform, &t.external_id)?;
             } else {
                 // Los de tiendas o del Excel se ocultan para que no vuelvan al sincronizar.
-                state.db.hide(&t.platform, &t.external_id, &t.title, false)?;
+                state
+                    .db
+                    .hide(&t.platform, &t.external_id, &t.title, false)?;
             }
             Ok(None)
         }
         "merge" => {
-            let (from, into) = (target()?, a.into.as_ref().ok_or_else(|| AppError::Invalid("Falta con qué fusionarlo".into()))?);
+            let (from, into) = (
+                target()?,
+                a.into
+                    .as_ref()
+                    .ok_or_else(|| AppError::Invalid("Falta con qué fusionarlo".into()))?,
+            );
             if !kinds::is_local_platform(&from.platform) {
-                return Err(AppError::Invalid("Los dos vienen de tiendas: no se pueden fusionar".into()));
+                return Err(AppError::Invalid(
+                    "Los dos vienen de tiendas: no se pueden fusionar".into(),
+                ));
             }
-            state.db.copy_user_data((&from.platform, &from.external_id), (&into.platform, &into.external_id))?;
+            state.db.copy_user_data(
+                (&from.platform, &from.external_id),
+                (&into.platform, &into.external_id),
+            )?;
             state.db.delete_game(&from.platform, &from.external_id)?;
             Ok(None)
         }
@@ -1425,8 +2228,16 @@ async fn assistant_apply(
     for a in &actions {
         let r = apply_action(&state, kind, a).await;
         out.push(match r {
-            Ok(detail) => ActionResult { summary: a.summary.clone(), ok: true, detail },
-            Err(e) => ActionResult { summary: a.summary.clone(), ok: false, detail: Some(e.to_string()) },
+            Ok(detail) => ActionResult {
+                summary: a.summary.clone(),
+                ok: true,
+                detail,
+            },
+            Err(e) => ActionResult {
+                summary: a.summary.clone(),
+                ok: false,
+                detail: Some(e.to_string()),
+            },
         });
     }
     Ok(out)
@@ -1434,7 +2245,10 @@ async fn assistant_apply(
 
 /// Busca una versión nueva de la app en GitHub.
 #[tauri::command]
-async fn check_update(app: tauri::AppHandle, state: State<'_, AppState>) -> AppResult<update::UpdateInfo> {
+async fn check_update(
+    app: tauri::AppHandle,
+    state: State<'_, AppState>,
+) -> AppResult<update::UpdateInfo> {
     update::check(&state.http, &app.package_info().version.to_string()).await
 }
 
@@ -1454,7 +2268,11 @@ async fn install_update(app: tauri::AppHandle, state: State<'_, AppState>) -> Ap
 
 /// Una vuelta del chat del backlog: recibe la conversación y devuelve la respuesta.
 #[tauri::command]
-async fn backlog_chat(state: State<'_, AppState>, messages: Vec<ollama::ChatMessage>, mode: Option<String>) -> AppResult<String> {
+async fn backlog_chat(
+    state: State<'_, AppState>,
+    messages: Vec<ollama::ChatMessage>,
+    mode: Option<String>,
+) -> AppResult<String> {
     let engine = engine(&state.db)?;
     let games = state.db.list_games()?;
     // "deseados": ayuda a elegir qué comprar; si no, qué jugar del backlog.
@@ -1480,7 +2298,12 @@ pub fn run() {
                 .user_agent("media-tracker/0.1")
                 .timeout(Duration::from_secs(30))
                 .build()?;
-            app.manage(AppState { db, http, igdb: igdb::Igdb::new(), tmdb: tmdb::Tmdb::new() });
+            app.manage(AppState {
+                db,
+                http,
+                igdb: igdb::Igdb::new(),
+                tmdb: tmdb::Tmdb::new(),
+            });
             Ok(())
         })
         .invoke_handler(tauri::generate_handler![
@@ -1491,6 +2314,17 @@ pub fn run() {
             connect_epic,
             disconnect_epic,
             sync_epic,
+            connect_psn,
+            disconnect_psn,
+            sync_psn,
+            nintendo_login_url,
+            connect_nintendo,
+            disconnect_nintendo,
+            sync_nintendo,
+            xbox_start_login,
+            connect_xbox,
+            disconnect_xbox,
+            sync_xbox,
             set_ai_provider,
             save_gemini_settings,
             list_gemini_models,

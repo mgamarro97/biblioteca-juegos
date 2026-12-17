@@ -50,8 +50,14 @@ mod tests {
     #[test]
     fn exact_title_only() {
         let body = r#"{"total":2,"items":[{"type":"app","name":"Hades II","id":1145350},{"type":"app","name":"Hades","id":1145360}]}"#;
-        assert_eq!(pick_cover("Hades 2", body).unwrap(), steam::cover_url(1145350));
-        assert_eq!(pick_cover("Hades", body).unwrap(), steam::cover_url(1145360));
+        assert_eq!(
+            pick_cover("Hades 2", body).unwrap(),
+            steam::cover_url(1145350)
+        );
+        assert_eq!(
+            pick_cover("Hades", body).unwrap(),
+            steam::cover_url(1145360)
+        );
         assert_eq!(pick_cover("Hades 3", body), None);
         assert_eq!(pick_cover("x", "no json"), None);
     }
