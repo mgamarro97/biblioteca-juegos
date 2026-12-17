@@ -124,11 +124,33 @@ pub fn parse_hit(body: &str) -> Option<QuotaHit> {
     Some(hit)
 }
 
+/// Id con el que se apunta un 429 en el que Google no dice qué límite es.
+pub const UNEXPLAINED: &str = "SinDetalle";
+
+/// Un 429 sin detalles: no dice qué cupo, así que no cuenta como límite conocido.
+pub fn unexplained(search: bool) -> QuotaHit {
+    QuotaHit {
+        quota_id: UNEXPLAINED.into(),
+        per: String::new(),
+        what: if search { "search" } else { "requests" }.into(),
+        value: None,
+        retry_secs: None,
+    }
+}
+
 /// Mensaje claro para un 429.
-pub fn hit_text(hit: Option<&QuotaHit>) -> String {
+pub fn hit_text(hit: Option<&QuotaHit>, search: bool) -> String {
     let Some(h) = hit else {
-        return "Se ha agotado el cupo gratuito de Gemini por ahora. Prueba más tarde o elige un modelo Flash-Lite en Ajustes."
-            .into();
+        // Sin detalles no es el cupo diario: el panel de Google seguirá mostrando cupo libre.
+        return if search {
+            "Google no ha dejado hacer la búsqueda en Google ahora mismo (sus búsquedas tienen su propio cupo, aparte \
+             de las peticiones, y a veces se saturan en el plan gratuito). No es tu cupo diario: prueba en un rato."
+                .into()
+        } else {
+            "Los servidores gratuitos de Gemini están saturados ahora mismo y han rechazado la petición. No es tu \
+             cupo diario: prueba en unos minutos o elige otro modelo en Ajustes."
+                .into()
+        };
     };
     let what = match h.what.as_str() {
         "tokens" => "de texto enviado",
@@ -239,7 +261,7 @@ mod tests {
         assert_eq!(hit.what, "requests");
         assert_eq!(hit.value, Some(1000));
         assert_eq!(hit.retry_secs, Some(37));
-        assert!(hit_text(Some(&hit)).contains("1000 al día"));
+        assert!(hit_text(Some(&hit), false).contains("1000 al día"));
 
         let minute = r#"{"error":{"code":429,"status":"RESOURCE_EXHAUSTED","details":[
             {"@type":"type.googleapis.com/google.rpc.QuotaFailure","violations":[
@@ -248,13 +270,14 @@ mod tests {
             {"@type":"type.googleapis.com/google.rpc.RetryInfo","retryDelay":"12s"}]}}"#;
         let hit = parse_hit(minute).unwrap();
         assert_eq!((hit.per.as_str(), hit.what.as_str()), ("minute", "tokens"));
-        assert!(hit_text(Some(&hit)).contains("12 s"));
+        assert!(hit_text(Some(&hit), false).contains("12 s"));
 
         assert_eq!(
             parse_hit(r#"{"error":{"code":429,"message":"quota"}}"#),
             None
         );
-        assert!(hit_text(None).contains("cupo"));
+        assert!(hit_text(None, false).contains("saturados"));
+        assert!(hit_text(None, true).contains("búsqueda"));
     }
 
     #[test]

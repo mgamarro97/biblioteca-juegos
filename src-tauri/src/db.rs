@@ -1465,6 +1465,8 @@ pub struct GeminiModelUsage {
     pub searches: i64,
     pub tokens: i64,
     pub last_minute: i64,
+    /// Rechazadas hoy por Google (límite o saturación); no gastan cupo.
+    pub rejected: i64,
     /// Límites que Google ha indicado al rechazar peticiones de este modelo.
     pub day_limit: Option<i64>,
     pub minute_limit: Option<i64>,
@@ -1526,9 +1528,11 @@ impl Db {
         let conn = self.conn();
         // Las rechazadas por cuota no gastan cupo: no cuentan como petición.
         let mut stmt = conn.prepare(
-            "SELECT model, COUNT(*), SUM(search), SUM(total_tokens), SUM(at > ?2)
-             FROM gemini_usage WHERE at >= ?1 AND quota_id IS NULL
-             GROUP BY model ORDER BY COUNT(*) DESC",
+            "SELECT model, SUM(quota_id IS NULL), SUM(search AND quota_id IS NULL),
+                    SUM(CASE WHEN quota_id IS NULL THEN total_tokens ELSE 0 END),
+                    SUM(at > ?2 AND quota_id IS NULL), SUM(quota_id IS NOT NULL)
+             FROM gemini_usage WHERE at >= ?1
+             GROUP BY model ORDER BY SUM(quota_id IS NULL) DESC",
         )?;
         let mut models: Vec<GeminiModelUsage> = stmt
             .query_map(params![day_start, now - 60], |r| {
@@ -1538,6 +1542,7 @@ impl Db {
                     searches: r.get(2)?,
                     tokens: r.get(3)?,
                     last_minute: r.get(4)?,
+                    rejected: r.get(5)?,
                     ..Default::default()
                 })
             })?
@@ -1931,6 +1936,7 @@ mod tests {
             (2, 1, 500, 1)
         );
         assert_eq!(u.last_hit.unwrap().hit, hit);
+        assert_eq!(u.models[0].rejected, 1);
 
         // El modelo elegido aparece aunque no se haya usado hoy.
         let other = db.gemini_usage("nuevo", now).unwrap();
