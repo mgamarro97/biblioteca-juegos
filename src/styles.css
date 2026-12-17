@@ -131,7 +131,8 @@ main { flex: 1; overflow: hidden; }
 .chip { display: inline-flex; align-items: center; gap: 4px; background: var(--panel-2); border: 1px solid var(--line); border-radius: 999px; padding: 2px 4px 2px 10px; }
 .chip button { border: none; background: none; padding: 0 4px; }
 
-.settings { padding: 20px; overflow-y: auto; height: 100%; max-width: 1100px; }
+.settings-layout { height: 100%; overflow-y: auto; }
+.settings { padding: 20px 20px 20px 0; max-width: 1100px; }
 .panel { background: var(--panel); border: 1px solid var(--line); border-radius: 8px; padding: 16px; margin-bottom: 16px; display: flex; flex-direction: column; gap: 10px; }
 .panel h2 { margin: 0; font-size: 16px; }
 .panel h3 { margin: 8px 0 0; font-size: 14px; }
@@ -323,3 +324,22 @@ button.danger { border-color: #7a3a3a; color: #f0a0a0; align-self: flex-start; }
 /* Juegos con todos los logros */
 .trophy { margin-right: 4px; font-size: 13px; }
 .all-achievements { color: #facc15; }
+
+/* Ajustes: índice lateral y secciones desplegables */
+.settings-layout { display: grid; grid-template-columns: 190px minmax(0, 1fr); gap: 20px; align-items: start; }
+.settings-index { position: sticky; top: 16px; display: flex; flex-direction: column; gap: 2px; padding: 16px 0 16px 16px; }
+.settings-index button { text-align: left; background: none; border: none; color: var(--muted); padding: 6px 10px; border-radius: 8px; display: flex; align-items: center; gap: 8px; font-size: 13px; }
+.settings-index button:hover { color: var(--text); background: var(--panel-2); }
+.settings-index button.active { color: var(--text); }
+.settings-index .link { color: var(--accent); font-size: 12px; margin-top: 6px; padding: 2px 10px; }
+.settings-index .dot { width: 7px; height: 7px; border-radius: 50%; flex: none; }
+.settings-index .dot.ok { background: #4ade80; }
+.settings-index .dot.bad { background: #f87171; }
+details.section > summary { list-style: none; cursor: pointer; display: flex; align-items: center; gap: 10px; }
+details.section > summary::-webkit-details-marker { display: none; }
+details.section > summary::before { content: "▸"; color: var(--muted); transition: transform .15s; }
+details.section[open] > summary::before { transform: rotate(90deg); }
+details.section > summary .panel-title { flex: 1; }
+details.section .section-body { display: flex; flex-direction: column; gap: 10px; margin-top: 12px; }
+details.section { scroll-margin-top: 12px; }
+details.section { padding: 12px 16px; margin-bottom: 10px; }

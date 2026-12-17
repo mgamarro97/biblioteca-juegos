@@ -308,10 +308,52 @@ export default function SettingsView({ onChanged, onError }: Props) {
     preview?.entries.filter((e) => e.kind === k).length ?? 0;
   const warnings = preview?.entries.filter((e) => e.warnings.length > 0) ?? [];
 
+  const [openSet, setOpenSet] = useState<Set<string>>(new Set());
+  const toggle = (id: string, open: boolean) =>
+    setOpenSet((prev) => {
+      const next = new Set(prev);
+      if (open) next.add(id);
+      else next.delete(id);
+      return next;
+    });
+  const goTo = (id: string) => {
+    toggle(id, true);
+    requestAnimationFrame(() => document.getElementById(`ajustes-${id}`)?.scrollIntoView({ behavior: "smooth", block: "start" }));
+  };
+  const index: [string, string, boolean | null][] = [
+    ["actualizaciones", "Actualizaciones", null],
+    ["steam", "Steam", !!settings?.steamApiKeySet && !!settings?.steamId],
+    ["epic", "Epic Games", !!settings?.epicAccount],
+    ["excel", "Importar Excel", null],
+    ["igdb", "IGDB", !!settings?.igdbConfigured],
+    ["tmdb", "TMDB", !!settings?.tmdbConfigured],
+    ["ggdeals", "gg.deals", !!settings?.ggdealsKeySet],
+    ["modelo", "Modelo de IA", null],
+    settings?.aiProvider === "google"
+      ? ["gemini", "Google Gemini", !!settings?.geminiKeySet]
+      : ["ollama", "Ollama", !!ollama?.reachable && !!ollama?.modelInstalled],
+    ["quitados", "Elementos quitados", null],
+    ["portadas", "Portadas sin IGDB", null],
+  ];
+
   return (
+    <div className="settings-layout">
+      <nav className="settings-index" aria-label="Secciones de Ajustes">
+        {index.map(([id, label, ok]) => (
+          <button key={id} className={openSet.has(id) ? "active" : ""} onClick={() => goTo(id)}>
+            {ok != null && <span className={`dot ${ok ? "ok" : "bad"}`} />}
+            {label}
+          </button>
+        ))}
+        <button className="link" onClick={() => setOpenSet(new Set(index.map(([id]) => id)))}>
+          Abrir todas
+        </button>
+        <button className="link" onClick={() => setOpenSet(new Set())}>
+          Cerrar todas
+        </button>
+      </nav>
     <div className="settings">
-      <section className="panel">
-        <h2>Actualizaciones</h2>
+      <Section id="actualizaciones" title="Actualizaciones" open={openSet.has("actualizaciones")} onToggle={toggle}>
         <p className="hint">
           Versión instalada: <strong>{settings?.appVersion ?? "…"}</strong>.
           Cada vez que hay cambios se publica una versión nueva en GitHub. Con{" "}
@@ -338,10 +380,9 @@ export default function SettingsView({ onChanged, onError }: Props) {
         {update?.available && update.notes && (
           <p className="hint">Novedades: {update.notes}</p>
         )}
-      </section>
+      </Section>
 
-      <section className="panel">
-        <PanelTitle title="Steam" ok={!!settings?.steamApiKeySet && !!settings?.steamId} />
+      <Section id="steam" title="Steam" ok={!!settings?.steamApiKeySet && !!settings?.steamId} open={openSet.has("steam")} onToggle={toggle}>
         <p className="hint">
           Necesitas una clave API gratuita de Steam.{" "}
           <a
@@ -398,10 +439,9 @@ export default function SettingsView({ onChanged, onError }: Props) {
             {new Date(settings.steamLastSync * 1000).toLocaleString("es-ES")}
           </p>
         )}
-      </section>
+      </Section>
 
-      <section className="panel">
-        <PanelTitle title="Epic Games" ok={!!settings?.epicAccount} />
+      <Section id="epic" title="Epic Games" ok={!!settings?.epicAccount} open={openSet.has("epic")} onToggle={toggle}>
         {settings?.epicAccount ? (
           <>
             <p className="hint">
@@ -472,10 +512,9 @@ export default function SettingsView({ onChanged, onError }: Props) {
             {new Date(settings.epicLastSync * 1000).toLocaleString("es-ES")}
           </p>
         )}
-      </section>
+      </Section>
 
-      <section className="panel">
-        <h2>Importar desde Excel</h2>
+      <Section id="excel" title="Importar desde Excel" open={openSet.has("excel")} onToggle={toggle}>
         <p className="hint">
           Se leen las hojas cuyo nombre es un año. Juegos: columna A el nombre,
           B las horas y C las notas. Pelis, series y animes se localizan por su
@@ -556,10 +595,9 @@ export default function SettingsView({ onChanged, onError }: Props) {
             </table>
           </div>
         )}
-      </section>
+      </Section>
 
-      <section className="panel">
-        <PanelTitle title="Fichas y portadas de todas las consolas (IGDB)" ok={!!settings?.igdbConfigured} />
+      <Section id="igdb" title="Fichas y portadas de todas las consolas (IGDB)" ok={!!settings?.igdbConfigured} open={openSet.has("igdb")} onToggle={toggle}>
         <p className="hint">
           IGDB tiene portada, año, géneros y consolas de juegos de PC, PS2, PS3,
           GBA, NDS, 3DS, Switch y muchas más. Es gratis pero pide una aplicación
@@ -617,10 +655,9 @@ export default function SettingsView({ onChanged, onError }: Props) {
           (también en otros idiomas). Para el resto, abre el juego y pulsa
           "Buscar ficha y portada".
         </p>
-      </section>
+      </Section>
 
-      <section className="panel">
-        <PanelTitle title="Fichas y pósters de series y películas (TMDB)" ok={!!settings?.tmdbConfigured} />
+      <Section id="tmdb" title="Fichas y pósters de series y películas (TMDB)" ok={!!settings?.tmdbConfigured} open={openSet.has("tmdb")} onToggle={toggle}>
         <p className="hint">
           TMDB da póster, año, géneros, sinopsis en español y dónde ver cada
           título en España (datos de JustWatch). Se consulta al añadir una serie
@@ -669,10 +706,9 @@ export default function SettingsView({ onChanged, onError }: Props) {
               : "Buscar fichas de películas"}
           </button>
         </div>
-      </section>
+      </Section>
 
-      <section className="panel">
-        <PanelTitle title="Precios (gg.deals)" ok={!!settings?.ggdealsKeySet} />
+      <Section id="ggdeals" title="Precios (gg.deals)" ok={!!settings?.ggdealsKeySet} open={openSet.has("ggdeals")} onToggle={toggle}>
         <p className="hint">
           Muestra en Deseados lo más barato ahora en tiendas oficiales y en keyshops (tiendas de claves), en euros.
           Gratis:{" "}
@@ -706,10 +742,9 @@ export default function SettingsView({ onChanged, onError }: Props) {
             Última actualización: {new Date(settings.ggdealsLastSync * 1000).toLocaleString("es-ES")}
           </p>
         )}
-      </section>
+      </Section>
 
-      <section className="panel">
-        <h2>Modelo de IA</h2>
+      <Section id="modelo" title="Modelo de IA" open={openSet.has("modelo")} onToggle={toggle}>
         <p className="hint">
           Lo usan el chat del backlog, el asistente de la biblioteca, dónde ver
           y los tráileres.
@@ -737,11 +772,10 @@ export default function SettingsView({ onChanged, onError }: Props) {
             </button>
           ))}
         </div>
-      </section>
+      </Section>
 
       {settings?.aiProvider === "google" && (
-        <section className="panel">
-          <PanelTitle title="Google Gemini" ok={!!settings?.geminiKeySet} />
+        <Section id="gemini" title="Google Gemini" ok={!!settings?.geminiKeySet} open={openSet.has("gemini")} onToggle={toggle}>
           <p className="hint">
             Gratis con tu cuenta de Google:{" "}
             <a
@@ -808,12 +842,11 @@ export default function SettingsView({ onChanged, onError }: Props) {
             Los Flash-Lite tienen más peticiones gratis al día. Si un día se
             agota el cupo, prueba otro modelo o vuelve a Ollama.
           </p>
-        </section>
+        </Section>
       )}
 
       {settings?.aiProvider !== "google" && (
-        <section className="panel">
-          <PanelTitle title="Ollama (en tu PC)" ok={!!ollama?.reachable && !!ollama?.modelInstalled} okText="Funcionando" badText={ollama?.reachable ? "Falta el modelo" : "No responde"} />
+        <Section id="ollama" title="Ollama (en tu PC)" ok={!!ollama?.reachable && !!ollama?.modelInstalled} okText="Funcionando" badText={ollama?.reachable ? "Falta el modelo" : "No responde"} open={openSet.has("ollama")} onToggle={toggle}>
           <p className="hint">
             Un modelo abierto que corre en tu PC con{" "}
             <a
@@ -919,11 +952,10 @@ export default function SettingsView({ onChanged, onError }: Props) {
                   : "Quitar clave"}
             </button>
           </div>
-        </section>
+        </Section>
       )}
 
-      <section className="panel">
-        <h2>Elementos quitados</h2>
+      <Section id="quitados" title="Elementos quitados" open={openSet.has("quitados")} onToggle={toggle}>
         {hidden.length === 0 ? (
           <p className="hint">
             No has quitado nada. Lo que quites de la biblioteca o de los deseados se queda aquí y no vuelve al sincronizar.
@@ -949,10 +981,9 @@ export default function SettingsView({ onChanged, onError }: Props) {
             </ul>
           </>
         )}
-      </section>
+      </Section>
 
-      <section className="panel">
-        <h2>Portadas sin IGDB</h2>
+      <Section id="portadas" title="Portadas sin IGDB" open={openSet.has("portadas")} onToggle={toggle}>
         <p className="hint">
           Sin IGDB, se pueden buscar portadas en la tienda de Steam por nombre.
           Solo sirve para juegos que existen en PC.
@@ -964,8 +995,39 @@ export default function SettingsView({ onChanged, onError }: Props) {
               : "Buscar portadas en Steam"}
           </button>
         </div>
-      </section>
+      </Section>
     </div>
+    </div>
+  );
+}
+
+/** Sección desplegable de Ajustes, cerrada por defecto. */
+function Section({
+  id,
+  title,
+  ok,
+  okText,
+  badText,
+  open,
+  onToggle,
+  children,
+}: {
+  id: string;
+  title: string;
+  ok?: boolean;
+  okText?: string;
+  badText?: string;
+  open: boolean;
+  onToggle: (id: string, open: boolean) => void;
+  children: React.ReactNode;
+}) {
+  return (
+    <details id={`ajustes-${id}`} className="panel section" open={open} onToggle={(e) => onToggle(id, (e.target as HTMLDetailsElement).open)}>
+      <summary>
+        {ok === undefined ? <h2 className="panel-title"><span>{title}</span></h2> : <PanelTitle title={title} ok={ok} okText={okText} badText={badText} />}
+      </summary>
+      <div className="section-body">{children}</div>
+    </details>
   );
 }
 
