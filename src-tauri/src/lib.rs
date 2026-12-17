@@ -28,7 +28,7 @@ use std::fs::File;
 use std::io::BufReader;
 use std::time::Duration;
 
-use serde::Serialize;
+use serde::{Deserialize, Serialize};
 use tauri::{Manager, State};
 
 use db::{Db, GameMeta, GameView, TagView, WishView};
@@ -1501,6 +1501,39 @@ fn delete_item(state: State<'_, AppState>, platform: String, external_id: String
     }
     let title = lookup_item(&state.db, &platform, &external_id)?.title;
     state.db.hide(&platform, &external_id, &title, false)
+}
+
+#[derive(Debug, Deserialize)]
+#[serde(rename_all = "camelCase")]
+struct ItemKey {
+    platform: String,
+    external_id: String,
+}
+
+/// Quita varios elementos de golpe, con las mismas reglas que `delete_item`. Devuelve cuántos se quitaron.
+#[tauri::command]
+fn delete_items(state: State<'_, AppState>, items: Vec<ItemKey>) -> AppResult<usize> {
+    remove_items(&state.db, &items)
+}
+
+/// Lee la biblioteca una sola vez (no una por elemento) para sacar los títulos de los que se ocultan.
+fn remove_items(db: &Db, items: &[ItemKey]) -> AppResult<usize> {
+    let titles: std::collections::HashMap<(String, String), String> = db
+        .list_games()?
+        .into_iter()
+        .map(|g| ((g.platform, g.external_id), g.title))
+        .collect();
+    let mut removed = 0;
+    for k in items {
+        if k.platform.starts_with("propio_") {
+            db.delete_game(&k.platform, &k.external_id)?;
+            removed += 1;
+        } else if let Some(title) = titles.get(&(k.platform.clone(), k.external_id.clone())) {
+            db.hide(&k.platform, &k.external_id, title, false)?;
+            removed += 1;
+        }
+    }
+    Ok(removed)
 }
 
 /// Busca la mejor ficha para un título: IGDB para juegos, TMDB para series y películas.
@@ -3072,6 +3105,7 @@ pub fn run() {
             save_tmdb_settings,
             add_item,
             delete_item,
+            delete_items,
             search_metadata,
             apply_metadata,
             clear_metadata,
@@ -3120,6 +3154,57 @@ mod tests {
     }
 
     use super::*;
+
+    #[test]
+    fn quitar_varios_borra_los_propios_y_oculta_los_demas() {
+        let db = Db::open_in_memory().unwrap();
+        db.replace_games(
+            "steam",
+            &[
+                db::SyncedGame {
+                    external_id: "1".into(),
+                    title: "Alfa".into(),
+                    playtime_minutes: 10,
+                    last_played: None,
+                    cover_url: None,
+                },
+                db::SyncedGame {
+                    external_id: "2".into(),
+                    title: "Beta".into(),
+                    playtime_minutes: 0,
+                    last_played: None,
+                    cover_url: None,
+                },
+            ],
+        )
+        .unwrap();
+        let (own_p, own_id) = db.add_own_item(kinds::MOVIE, "Akira").unwrap();
+        let key = |p: &str, id: &str| ItemKey {
+            platform: p.into(),
+            external_id: id.into(),
+        };
+        let removed = remove_items(
+            &db,
+            &[
+                key("steam", "1"),
+                key(&own_p, &own_id),
+                key("steam", "no-existe"),
+            ],
+        )
+        .unwrap();
+        assert_eq!(removed, 2);
+        let left: Vec<String> = db
+            .list_games()
+            .unwrap()
+            .into_iter()
+            .map(|g| g.title)
+            .collect();
+        assert_eq!(left, vec!["Beta"]);
+        // El de Steam queda oculto (recuperable); el añadido a mano se borra del todo.
+        let hidden = db.list_hidden().unwrap();
+        assert_eq!(hidden.len(), 1);
+        assert_eq!(hidden[0].title, "Alfa");
+    }
 
     #[test]
     fn pending_dates() {

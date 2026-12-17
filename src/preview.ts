@@ -596,6 +596,13 @@ export async function previewInvoke<T>(cmd: string, args: Args = {}): Promise<T>
       s.games = s.games.filter((g) => !(g.platform === args.platform && g.externalId === args.externalId));
       save();
       return r(undefined);
+    case "delete_items": {
+      const gone = new Set((args.items as { platform: string; externalId: string }[]).map((k) => `${k.platform}:${k.externalId}`));
+      const before = s.games.length;
+      s.games = s.games.filter((g) => !gone.has(`${g.platform}:${g.externalId}`));
+      save();
+      return r(before - s.games.length);
+    }
     case "save_tmdb_settings":
       return onlyInApp("Conectar TMDB");
     case "sync_watch":

@@ -604,7 +604,7 @@ export const platformsOf = (g: Game): string[] =>
 const LAUNCHERS = ["steam", "epic"];
 
 /** Claves de tienda de un juego (todas si está en varias), para cruzarlas con los instalados. */
-const storeKeys = (g: Game): Key[] =>
+export const storeKeys = (g: Game): Key[] =>
   g.sources && g.sources.length > 1
     ? g.sources.map((s) => ({ platform: s.platform, externalId: s.externalId }))
     : [{ platform: g.platform, externalId: g.externalId }];
@@ -697,6 +697,8 @@ export const api = {
     invoke<void>("restore_item", { platform, externalId, wish }),
   addItem: (kind: Kind, title: string) => invoke<void>("add_item", { kind, title }),
   deleteItem: (k: Key) => invoke<void>("delete_item", { ...k }),
+  /** Quita varios de golpe (mismas reglas que deleteItem). Devuelve cuántos se quitaron. */
+  deleteItems: (items: Key[]) => invoke<number>("delete_items", { items }),
   saveTmdbSettings: (key: string) => invoke<void>("save_tmdb_settings", { key }),
   saveIgdbSettings: (clientId: string, clientSecret: string) =>
     invoke<void>("save_igdb_settings", { clientId, clientSecret }),
