@@ -315,6 +315,28 @@ las bibliotecas de Steam (`steamapps`, en todos los discos que tengas añadidos)
 - Si un juego de Steam no está instalado, la ficha muestra **Instalar con Steam**, que abre el diálogo de instalación.
 - Hace falta tener el juego sincronizado desde esa tienda (un juego solo del Excel no sabe qué id tiene en Steam).
 
+### Avisos (campana 🔔)
+
+La campana de arriba a la derecha junta lo que conviene saber. Se comprueba al abrir la app (a los pocos segundos) y
+cada 6 horas, también con la app minimizada o en segundo plano, o al pulsar **Comprobar ahora** en la campana. Si la
+app no está delante, sale además una notificación de Windows (si son varios, una sola con el resumen).
+
+Al cerrar con la X la app **sigue en segundo plano** con su icono junto al reloj: clic para abrirla, clic derecho →
+**Salir** para cerrarla del todo. Consume muy poco: no hace nada entre comprobación y comprobación.
+
+- **Estrenos**: el día que sale un deseado (juego, serie o película) o algo que tienes sin empezar. Hace falta la fecha
+  completa (día, mes y año); las fechas de los deseados de juegos se rellenan solas una vez al día.
+- **Capítulos nuevos** de las series que estás viendo, en pausa o al día. Necesita **TMDB** y que la serie tenga su
+  ficha; la guía de capítulos se lee como mucho una vez al día por serie (antes si ya tocaba un capítulo anunciado).
+- **Ofertas** de los juegos deseados de PC: cuando el mejor precio de gg.deals está al menos un **75 %** por debajo del
+  precio normal (el porcentaje se cambia en Ajustes → Avisos). El precio normal es el de Steam sin rebaja en los
+  deseados de Steam y, en el resto, el más alto que se ha visto en tiendas oficiales. Cada precio avisa una sola vez y
+  no avisa si ha subido. Necesita la clave de **gg.deals**; los precios se leen como mucho cada 12 horas.
+
+Con los capítulos, la primera vez solo se apunta por dónde va cada serie, para no llenar la campana: avisa de lo que
+salga a partir de ahí. Cada aviso sale una vez; **Borrar todos** los quita sin que vuelvan. En **Ajustes → Avisos**
+se apaga cada tipo, la notificación de Windows y el segundo plano (entonces la X cierra la app).
+
 ### Corregir datos con el asistente
 
 En la barra ✨ (también en Backlog) puedes decir qué está mal y lo corrige: «El nombre bueno es Hades II», «Silksong

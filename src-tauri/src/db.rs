@@ -191,6 +191,28 @@ CREATE TRIGGER IF NOT EXISTS modified_wish_upd AFTER UPDATE OF title, notes, con
     INSERT INTO modified VALUES (new.platform, new.external_id, CAST(strftime('%s','now') AS INTEGER))
         ON CONFLICT(platform, external_id) DO UPDATE SET at = excluded.at;
 END;
+-- Avisos de la campana 🔔 (estrenos, capítulos nuevos, bajadas de precio). `key` evita repetir un
+-- aviso; los que se borran desde la campana solo se ocultan, para que no vuelvan.
+CREATE TABLE IF NOT EXISTS alerts (
+    id          INTEGER PRIMARY KEY,
+    key         TEXT    NOT NULL UNIQUE,
+    kind        TEXT    NOT NULL,
+    platform    TEXT    NOT NULL,
+    external_id TEXT    NOT NULL,
+    title       TEXT    NOT NULL,
+    text        TEXT    NOT NULL,
+    created_at  INTEGER NOT NULL,
+    read        INTEGER NOT NULL DEFAULT 0,
+    hidden      INTEGER NOT NULL DEFAULT 0
+);
+-- Último valor visto de cada elemento para los avisos (capítulos emitidos, mejor precio).
+CREATE TABLE IF NOT EXISTS alert_seen (
+    platform    TEXT NOT NULL,
+    external_id TEXT NOT NULL,
+    what        TEXT NOT NULL,
+    value       TEXT NOT NULL,
+    PRIMARY KEY (platform, external_id, what)
+);
 CREATE TABLE IF NOT EXISTS settings (
     key   TEXT PRIMARY KEY,
     value TEXT NOT NULL
@@ -332,6 +354,23 @@ pub struct WishView {
     pub on_steam: Option<bool>,
     /// Última modificación (segundos Unix), de solo lectura.
     pub modified_at: Option<i64>,
+}
+
+/// Aviso de la campana tal como lo ve la interfaz.
+#[derive(Debug, Serialize, PartialEq)]
+#[serde(rename_all = "camelCase")]
+pub struct AlertView {
+    pub id: i64,
+    /// estreno, capitulo o precio.
+    pub kind: String,
+    /// juego, serie o pelicula.
+    pub item_kind: String,
+    pub platform: String,
+    pub external_id: String,
+    pub title: String,
+    pub text: String,
+    pub created_at: i64,
+    pub read: bool,
 }
 
 #[derive(Debug, Serialize, PartialEq)]
@@ -932,6 +971,98 @@ impl Db {
         Ok(())
     }
 
+    /// Guarda los avisos que no existían ya (por `key`). Devuelve los nuevos.
+    pub fn add_alerts(
+        &self,
+        alerts: Vec<crate::alerts::NewAlert>,
+    ) -> AppResult<Vec<crate::alerts::NewAlert>> {
+        let mut conn = self.conn();
+        let tx = conn.transaction()?;
+        let mut added = Vec::new();
+        for a in alerts {
+            let n = tx.execute(
+                "INSERT OR IGNORE INTO alerts (key, kind, platform, external_id, title, text, created_at)
+                 VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7)",
+                params![a.key, a.kind, a.platform, a.external_id, a.title, a.text, now()],
+            )?;
+            if n > 0 {
+                added.push(a);
+            }
+        }
+        tx.commit()?;
+        Ok(added)
+    }
+
+    /// Los 100 avisos más recientes que no se han borrado.
+    pub fn list_alerts(&self) -> AppResult<Vec<AlertView>> {
+        let conn = self.conn();
+        let mut stmt = conn.prepare(
+            "SELECT id, kind, platform, external_id, title, text, created_at, read FROM alerts
+             WHERE hidden = 0 ORDER BY created_at DESC, id DESC LIMIT 100",
+        )?;
+        let rows = stmt.query_map([], |r| {
+            let platform: String = r.get(2)?;
+            Ok(AlertView {
+                id: r.get(0)?,
+                kind: r.get(1)?,
+                item_kind: crate::kinds::kind_of(&platform).to_string(),
+                platform,
+                external_id: r.get(3)?,
+                title: r.get(4)?,
+                text: r.get(5)?,
+                created_at: r.get(6)?,
+                read: r.get(7)?,
+            })
+        })?;
+        Ok(rows.collect::<Result<_, _>>()?)
+    }
+
+    pub fn mark_alerts_read(&self) -> AppResult<()> {
+        self.conn()
+            .execute("UPDATE alerts SET read = 1 WHERE read = 0", [])?;
+        Ok(())
+    }
+
+    /// Quita los avisos de la campana sin borrarlos, para que no se repitan.
+    pub fn hide_alerts(&self) -> AppResult<()> {
+        self.conn().execute(
+            "UPDATE alerts SET hidden = 1, read = 1 WHERE hidden = 0",
+            [],
+        )?;
+        Ok(())
+    }
+
+    pub fn alert_seen(
+        &self,
+        platform: &str,
+        external_id: &str,
+        what: &str,
+    ) -> AppResult<Option<String>> {
+        Ok(self
+            .conn()
+            .query_row(
+                "SELECT value FROM alert_seen WHERE platform = ?1 AND external_id = ?2 AND what = ?3",
+                params![platform, external_id, what],
+                |r| r.get(0),
+            )
+            .optional()?)
+    }
+
+    pub fn set_alert_seen(
+        &self,
+        platform: &str,
+        external_id: &str,
+        what: &str,
+        value: &str,
+    ) -> AppResult<()> {
+        self.conn().execute(
+            "INSERT INTO alert_seen (platform, external_id, what, value) VALUES (?1, ?2, ?3, ?4)
+             ON CONFLICT(platform, external_id, what) DO UPDATE SET value = excluded.value",
+            params![platform, external_id, what, value],
+        )?;
+        Ok(())
+    }
+
     /// Borra un juego junto con sus datos propios y etiquetas.
     pub fn delete_game(&self, platform: &str, external_id: &str) -> AppResult<()> {
         let mut conn = self.conn();
@@ -946,6 +1077,8 @@ impl Db {
             "episodes",
             "hltb",
             "modified",
+            "alerts",
+            "alert_seen",
         ] {
             tx.execute(
                 &format!("DELETE FROM {table} WHERE platform = ?1 AND external_id = ?2"),
@@ -1430,6 +1563,42 @@ mod tests {
         db.remove_tag("steam", "1", "RPG").unwrap();
         db.remove_tag("steam", "2", "rpg").unwrap();
         assert!(db.list_tags().unwrap().is_empty());
+    }
+
+    #[test]
+    fn alerts_are_not_repeated_after_clearing() {
+        let db = Db::open_in_memory().unwrap();
+        let a = crate::alerts::release(
+            "propio_serie",
+            "x",
+            "Serie",
+            "serie",
+            "2026-12-17",
+            "2026-12-16",
+            "2026-12-17",
+        )
+        .unwrap();
+        assert_eq!(db.add_alerts(vec![a.clone()]).unwrap().len(), 1);
+        assert!(db.add_alerts(vec![a.clone()]).unwrap().is_empty());
+        let list = db.list_alerts().unwrap();
+        assert_eq!(list.len(), 1);
+        assert_eq!(list[0].item_kind, "serie");
+        assert!(!list[0].read);
+        db.mark_alerts_read().unwrap();
+        assert!(db.list_alerts().unwrap()[0].read);
+        db.hide_alerts().unwrap();
+        assert!(db.list_alerts().unwrap().is_empty());
+        assert!(
+            db.add_alerts(vec![a]).unwrap().is_empty(),
+            "borrado de la campana no vuelve"
+        );
+        db.set_alert_seen("steam", "1", "precio", "9.99").unwrap();
+        assert_eq!(
+            db.alert_seen("steam", "1", "precio").unwrap().as_deref(),
+            Some("9.99")
+        );
+        db.delete_game("steam", "1").unwrap();
+        assert_eq!(db.alert_seen("steam", "1", "precio").unwrap(), None);
     }
 
     #[test]

@@ -3,6 +3,7 @@ import { open } from "@tauri-apps/plugin-dialog";
 import {
   priceText,
   AiProvider,
+  AlertsConfig,
   PSN_NPSSO_URL,
   XboxCode,
   api,
@@ -43,6 +44,7 @@ export default function SettingsView({ onChanged, onError }: Props) {
   const [igdbSecret, setIgdbSecret] = useState("");
   const [tmdbKey, setTmdbKey] = useState("");
   const [ollama, setOllama] = useState<OllamaStatus | null>(null);
+  const [alertsConfig, setAlertsConfig] = useState<AlertsConfig | null>(null);
   const [ollamaUrl, setOllamaUrl] = useState("");
   const [ollamaModel, setOllamaModel] = useState("");
   const [searchKey, setSearchKey] = useState("");
@@ -60,6 +62,21 @@ export default function SettingsView({ onChanged, onError }: Props) {
     setGeminiModel((m) => m || s.geminiModel);
     api.listHidden().then(setHidden).catch(() => undefined);
     return s;
+  };
+
+  useEffect(() => {
+    api.getAlertsConfig().then(setAlertsConfig).catch(() => undefined);
+  }, []);
+
+  const saveAlerts = (next: AlertsConfig) => {
+    setAlertsConfig(next);
+    api.saveAlertsConfig(next).catch((e) => onError(errorText(e)));
+  };
+  const toggleAlert = (key: "releases" | "episodes" | "prices" | "notify" | "background") => {
+    if (alertsConfig) saveAlerts({ ...alertsConfig, [key]: !alertsConfig[key] });
+  };
+  const setPct = (pct: number) => {
+    if (alertsConfig && Number.isFinite(pct)) saveAlerts({ ...alertsConfig, pricePct: Math.min(95, Math.max(5, Math.round(pct))) });
   };
 
   useEffect(() => {
@@ -398,6 +415,7 @@ export default function SettingsView({ onChanged, onError }: Props) {
     [
       "La app",
       [
+        ["avisos", "Avisos", null],
         ["actualizaciones", "Actualizaciones", null],
         ["quitados", "Elementos quitados", null],
         ["portadas", "Portadas sin IGDB", null],
@@ -1161,6 +1179,48 @@ export default function SettingsView({ onChanged, onError }: Props) {
       </Section>
 
       <h3 className="settings-group">La app</h3>
+
+      <Section id="avisos" title="Avisos" open={openSet.has("avisos")} onToggle={toggle}>
+        <p className="hint">
+          La campana 🔔 de arriba a la derecha junta los avisos. Se mira al abrir la app y cada 6 horas, también con
+          la app minimizada o en segundo plano; también puedes pulsar <strong>Comprobar ahora</strong> en la campana.
+        </p>
+        {alertsConfig && (
+          <>
+            <label className="check">
+              <input type="checkbox" checked={alertsConfig.releases} onChange={() => toggleAlert("releases")} />
+              Estrenos: el día que sale algo de tus deseados o de lo que tienes sin empezar
+            </label>
+            <label className="check">
+              <input type="checkbox" checked={alertsConfig.episodes} onChange={() => toggleAlert("episodes")} />
+              Capítulos nuevos de las series que sigues (necesita TMDB)
+            </label>
+            <label className="check">
+              <input type="checkbox" checked={alertsConfig.prices} onChange={() => toggleAlert("prices")} />
+              Ofertas de tus juegos deseados de al menos un
+              <input
+                type="number"
+                className="pct-input"
+                min={5}
+                max={95}
+                step={5}
+                value={alertsConfig.pricePct}
+                disabled={!alertsConfig.prices}
+                onChange={(e) => setPct(Number(e.target.value))}
+              />
+              % sobre el precio normal (necesita gg.deals)
+            </label>
+            <label className="check">
+              <input type="checkbox" checked={alertsConfig.notify} onChange={() => toggleAlert("notify")} />
+              Notificación de Windows cuando la app no está delante
+            </label>
+            <label className="check">
+              <input type="checkbox" checked={alertsConfig.background} onChange={() => toggleAlert("background")} />
+              Al cerrar con la X, seguir en segundo plano con un icono junto al reloj (clic derecho → Salir para cerrarla del todo)
+            </label>
+          </>
+        )}
+      </Section>
 
       <Section id="actualizaciones" title="Actualizaciones" open={openSet.has("actualizaciones")} onToggle={toggle}>
         <p className="hint">
