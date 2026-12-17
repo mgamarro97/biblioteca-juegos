@@ -8,7 +8,7 @@
 use serde::{Deserialize, Serialize};
 use std::path::{Path, PathBuf};
 
-#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+#[derive(Debug, Clone, PartialEq, Eq, Hash, Serialize)]
 #[serde(rename_all = "camelCase")]
 pub struct Installed {
     pub platform: String,
@@ -29,6 +29,46 @@ pub fn list() -> Vec<Installed> {
         external_id: e.item_id,
     }));
     out
+}
+
+/// Carpeta de cada juego instalado, para reconocer sus procesos cuando está abierto.
+pub fn folders() -> Vec<(Installed, PathBuf)> {
+    let mut out: Vec<(Installed, PathBuf)> = steam_installed_dirs()
+        .into_iter()
+        .filter_map(|(id, dir)| {
+            let dir = dir?;
+            Some((
+                Installed {
+                    platform: "steam".into(),
+                    external_id: id,
+                },
+                dir,
+            ))
+        })
+        .collect();
+    out.extend(
+        epic_installed()
+            .into_iter()
+            .filter(|e| !e.install_location.is_empty())
+            .map(|e| {
+                (
+                    Installed {
+                        platform: "epic".into(),
+                        external_id: e.item_id,
+                    },
+                    PathBuf::from(e.install_location),
+                )
+            }),
+    );
+    out
+}
+
+/// Nombre interno de Epic (`AppName`) de un juego instalado: es la clave de sus horas.
+pub fn epic_app_name(item_id: &str) -> Option<String> {
+    epic_installed()
+        .into_iter()
+        .find(|e| e.item_id == item_id)
+        .map(|e| e.app_name)
 }
 
 /// Enlace para arrancar el juego, solo si está instalado.
@@ -57,6 +97,14 @@ fn is_appid(s: &str) -> bool {
 // ---------- Steam ----------
 
 fn steam_installed() -> Vec<String> {
+    steam_installed_dirs()
+        .into_iter()
+        .map(|(id, _)| id)
+        .collect()
+}
+
+/// Juegos de Steam instalados con su carpeta (`steamapps/common/<installdir>`), si el manifiesto la dice.
+fn steam_installed_dirs() -> Vec<(String, Option<PathBuf>)> {
     let Some(root) = steam_root() else {
         return vec![];
     };
@@ -66,7 +114,7 @@ fn steam_installed() -> Vec<String> {
     if !libraries.iter().any(|p| same_path(p, &root)) {
         libraries.push(root);
     }
-    let mut ids = vec![];
+    let mut ids: Vec<(String, Option<PathBuf>)> = vec![];
     for lib in libraries {
         let Ok(entries) = std::fs::read_dir(lib.join("steamapps")) else {
             continue;
@@ -80,8 +128,10 @@ fn steam_installed() -> Vec<String> {
                 continue;
             };
             let acf = std::fs::read_to_string(entry.path()).unwrap_or_default();
-            if is_appid(id) && manifest_installed(&acf) && !ids.iter().any(|x| x == id) {
-                ids.push(id.to_string());
+            if is_appid(id) && manifest_installed(&acf) && !ids.iter().any(|(x, _)| x == id) {
+                let dir =
+                    manifest_installdir(&acf).map(|d| lib.join("steamapps").join("common").join(d));
+                ids.push((id.to_string(), dir));
             }
         }
     }
@@ -107,6 +157,14 @@ pub fn manifest_installed(acf: &str) -> bool {
     re.captures(acf)
         .and_then(|c| c[1].parse::<u32>().ok())
         .is_some_and(|f| f & 4 != 0)
+}
+
+/// Carpeta del juego dentro de `steamapps/common` (`"installdir"  "Hades"`).
+pub fn manifest_installdir(acf: &str) -> Option<String> {
+    let re = regex_lite::Regex::new(r#"(?i)"installdir"\s+"((?:[^"\\]|\\.)*)""#).unwrap();
+    re.captures(acf)
+        .map(|c| c[1].replace("\\\\", "\\"))
+        .filter(|d| !d.trim().is_empty())
 }
 
 fn steam_root() -> Option<PathBuf> {
@@ -244,6 +302,14 @@ mod tests {
         assert!(manifest_installed(updating));
         assert!(!manifest_installed(downloading));
         assert!(!manifest_installed(""));
+    }
+
+    #[test]
+    fn steam_manifest_folder() {
+        let acf = "\"AppState\"\n{\n\t\"appid\"\t\t\"1145360\"\n\t\"installdir\"\t\t\"Hades\"\n}";
+        assert_eq!(manifest_installdir(acf).as_deref(), Some("Hades"));
+        assert_eq!(manifest_installdir("\"installdir\"\t\"\""), None);
+        assert_eq!(manifest_installdir(""), None);
     }
 
     #[test]
