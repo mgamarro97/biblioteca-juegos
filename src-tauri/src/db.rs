@@ -115,6 +115,15 @@ CREATE TABLE IF NOT EXISTS watch (
     data        TEXT NOT NULL,
     PRIMARY KEY (platform, external_id)
 );
+-- Logros de los juegos (Steam): conseguidos y totales.
+CREATE TABLE IF NOT EXISTS achievements (
+    platform    TEXT NOT NULL,
+    external_id TEXT NOT NULL,
+    unlocked    INTEGER NOT NULL,
+    total       INTEGER NOT NULL,
+    updated_at  INTEGER NOT NULL,
+    PRIMARY KEY (platform, external_id)
+);
 -- Guía de capítulos de las series (TMDB o búsqueda web).
 CREATE TABLE IF NOT EXISTS episodes (
     platform    TEXT NOT NULL,
@@ -240,6 +249,15 @@ pub struct GameView {
     pub modified_at: Option<i64>,
     /// Temporadas y capítulos (solo series).
     pub episodes: Option<crate::episodes::EpisodeGuide>,
+    /// Logros conseguidos y totales (juegos de Steam con logros).
+    pub achievements: Option<Achievements>,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize, PartialEq)]
+#[serde(rename_all = "camelCase")]
+pub struct Achievements {
+    pub unlocked: i64,
+    pub total: i64,
 }
 
 /// Ficha de un juego en IGDB.
@@ -472,9 +490,11 @@ impl Db {
                     tr.early_access, u.excel_year,
                     -- Sin fecha guardada: 1 de enero del año del Excel y, si no hay, la última partida.
                     COALESCE(md.at, CAST(strftime('%s', printf('%04d-01-01', u.excel_year), 'utc') AS INTEGER), g.last_played),
-                    (SELECT data FROM episodes e WHERE e.platform = g.platform AND e.external_id = g.external_id)
+                    (SELECT data FROM episodes e WHERE e.platform = g.platform AND e.external_id = g.external_id),
+                    ach.unlocked, ach.total
              FROM games g
              LEFT JOIN modified md ON md.platform = g.platform AND md.external_id = g.external_id
+             LEFT JOIN achievements ach ON ach.platform = g.platform AND ach.external_id = g.external_id
              LEFT JOIN trailer tr ON tr.platform = g.platform AND tr.external_id = g.external_id
              LEFT JOIN watch w ON w.platform = g.platform AND w.external_id = g.external_id
              LEFT JOIN user_data u ON u.platform = g.platform AND u.external_id = g.external_id
@@ -513,6 +533,10 @@ impl Db {
                 excel_year: r.get(27)?,
                 modified_at: r.get(28)?,
                 episodes: r.get::<_, Option<String>>(29)?.and_then(|j| serde_json::from_str(&j).ok()),
+                achievements: match (r.get::<_, Option<i64>>(30)?, r.get::<_, Option<i64>>(31)?) {
+                    (Some(unlocked), Some(total)) if total > 0 => Some(Achievements { unlocked, total }),
+                    _ => None,
+                },
                 meta: match r.get::<_, Option<i64>>(12)? {
                     Some(igdb_id) => Some(GameMeta {
                         igdb_id,
@@ -661,6 +685,29 @@ impl Db {
             })
         })?;
         Ok(rows.collect::<Result<_, _>>()?)
+    }
+
+    /// Juegos a los que hay que (re)leer los logros: con horas y sin logros leídos desde su última partida.
+    pub fn achievements_due(&self, platform: &str) -> AppResult<Vec<String>> {
+        let conn = self.conn();
+        let mut stmt = conn.prepare(
+            "SELECT g.external_id FROM games g
+             LEFT JOIN achievements a ON a.platform = g.platform AND a.external_id = g.external_id
+             WHERE g.platform = ?1 AND g.playtime_minutes > 0
+               AND (a.updated_at IS NULL OR COALESCE(g.last_played, 0) >= a.updated_at)",
+        )?;
+        let rows = stmt.query_map(params![platform], |r| r.get(0))?;
+        Ok(rows.collect::<Result<_, _>>()?)
+    }
+
+    /// Guarda los logros (0 de 0 si el juego no tiene, para no volver a preguntar).
+    pub fn set_achievements(&self, platform: &str, external_id: &str, unlocked: i64, total: i64) -> AppResult<()> {
+        self.conn().execute(
+            "INSERT INTO achievements (platform, external_id, unlocked, total, updated_at) VALUES (?1, ?2, ?3, ?4, ?5)
+             ON CONFLICT(platform, external_id) DO UPDATE SET unlocked = ?3, total = ?4, updated_at = ?5",
+            params![platform, external_id, unlocked, total, now()],
+        )?;
+        Ok(())
     }
 
     pub fn set_episodes(&self, platform: &str, external_id: &str, guide: &crate::episodes::EpisodeGuide) -> AppResult<()> {

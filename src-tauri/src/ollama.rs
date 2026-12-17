@@ -690,6 +690,7 @@ mod tests {
             excel_year: None,
             modified_at: None,
             episodes: None,
+            achievements: None,
         }
     }
 

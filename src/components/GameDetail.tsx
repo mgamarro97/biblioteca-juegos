@@ -196,6 +196,11 @@ export default function GameDetail({ kind, game, allTags, onClose, onChanged, on
           <span>{formatHours(game.playtimeMinutes)} según la tienda</span>
         )}
         {game.lastPlayed && <span>Última vez: {new Date(game.lastPlayed * 1000).toLocaleDateString("es-ES")}</span>}
+        {game.achievements && (
+          <span className={game.achievements.unlocked >= game.achievements.total ? "all-achievements" : ""}>
+            {game.achievements.unlocked >= game.achievements.total ? "🏆 " : ""}Logros: {game.achievements.unlocked} de {game.achievements.total}
+          </span>
+        )}
       </p>
       <p className="modified hint small" title="Se actualiza sola cuando cambias algo o la tienda trae horas o nombre nuevos">
         Última modificación: {modifiedText(game.modifiedAt) ?? "sin datos todavía"}

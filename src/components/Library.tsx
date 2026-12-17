@@ -7,6 +7,7 @@ import {
   effectiveMinutes,
   errorText,
   formatHours,
+  allAchievements,
   nextStep,
   shortDate,
   watchedYear,
@@ -433,6 +434,11 @@ const GameCard = memo(function GameCard({
         <Cover url={g.coverUrl} title={g.title} />
         <div className="card-body">
           <span className="title" title={g.title}>
+            {isGame && allAchievements(g) && (
+              <span className="trophy" title={g.achievements ? `Todos los logros (${g.achievements.total})` : "Completado al 100 %"}>
+                🏆
+              </span>
+            )}
             {g.title}
           </span>
           <span className="meta">

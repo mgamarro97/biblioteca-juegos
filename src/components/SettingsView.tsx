@@ -203,6 +203,7 @@ export default function SettingsView({ onChanged, onError }: Props) {
       if (r.linked) msg += ` ${r.linked} juegos del Excel enlazados con Steam.`;
       if (r.wishlistError)
         msg += ` No se pudo leer la lista de deseados: ${r.wishlistError}`;
+      if (r.achievementsError) msg += ` ${r.achievementsError}`;
       return msg;
     });
 

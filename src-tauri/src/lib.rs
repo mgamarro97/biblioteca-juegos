@@ -127,6 +127,8 @@ struct SyncResult {
     wishlist_error: Option<String>,
     /// Juegos del Excel enlazados con la tienda tras sincronizar.
     linked: usize,
+    /// No se pudieron leer los logros (por ejemplo, perfil privado).
+    achievements_error: Option<String>,
 }
 
 #[tauri::command]
@@ -150,7 +152,39 @@ async fn sync_steam(state: State<'_, AppState>) -> AppResult<SyncResult> {
     };
     state.db.set_setting(KEY_STEAM_SYNC, &db::now().to_string())?;
     let linked = import_excel::reconcile(&state.db)?;
-    Ok(SyncResult { games, wishlist, wishlist_error, linked })
+    let achievements_error = sync_achievements(&state, &key, &id).await.err().map(|e| e.to_string());
+    Ok(SyncResult { games, wishlist, wishlist_error, linked, achievements_error })
+}
+
+/// Lee los logros de Steam de los juegos jugados desde la última vez (8 a la vez).
+async fn sync_achievements(state: &AppState, key: &str, steam_id: &str) -> AppResult<usize> {
+    use futures_util::stream::{self, StreamExt};
+    let due = state.db.achievements_due(steam::PLATFORM)?;
+    type Fetched = (String, AppResult<Option<(i64, i64)>>);
+    let results: Vec<Fetched> = stream::iter(due)
+        .map(|appid| {
+            let http = state.http.clone();
+            let (key, steam_id) = (key.to_owned(), steam_id.to_owned());
+            async move {
+                let r = steam::fetch_achievements(&http, &key, &steam_id, &appid).await;
+                (appid, r)
+            }
+        })
+        .buffer_unordered(8)
+        .collect()
+        .await;
+    let mut done = 0;
+    for (appid, r) in results {
+        match r {
+            Ok(Some((unlocked, total))) => state.db.set_achievements(steam::PLATFORM, &appid, unlocked, total)?,
+            Ok(None) => state.db.set_achievements(steam::PLATFORM, &appid, 0, 0)?,
+            // Perfil privado: es igual para todos los juegos.
+            Err(e @ AppError::Steam(_)) => return Err(e),
+            Err(_) => continue,
+        }
+        done += 1;
+    }
+    Ok(done)
 }
 
 /// Página de Epic donde se inicia sesión y se copia el código.
@@ -225,7 +259,7 @@ async fn sync_epic(state: State<'_, AppState>) -> AppResult<SyncResult> {
     state.db.set_setting(KEY_EPIC_SKIP, &serde_json::to_string(&skip)?)?;
     state.db.set_setting(KEY_EPIC_SYNC, &db::now().to_string())?;
     let linked = import_excel::reconcile(&state.db)?;
-    Ok(SyncResult { games, wishlist: 0, wishlist_error: None, linked })
+    Ok(SyncResult { games, wishlist: 0, wishlist_error: None, linked, achievements_error: None })
 }
 
 #[tauri::command]

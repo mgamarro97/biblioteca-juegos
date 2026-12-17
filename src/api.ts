@@ -97,6 +97,8 @@ export interface Game {
   modifiedAt?: number | null;
   /** Temporadas y capítulos (series). */
   episodes?: EpisodeGuide | null;
+  /** Logros conseguidos y totales (Steam). */
+  achievements?: { unlocked: number; total: number } | null;
 }
 
 export interface SeasonInfo {
@@ -114,6 +116,10 @@ export interface EpisodeGuide {
   source?: string | null;
   updatedAt: number;
 }
+
+/** Tiene todos los logros: según Steam o, sin datos de Steam, marcado como completado al 100 % (platino). */
+export const allAchievements = (g: Game): boolean =>
+  g.achievements ? g.achievements.total > 0 && g.achievements.unlocked >= g.achievements.total : g.status === "completado_100";
 
 /** Qué hace el +1 de una serie según su guía de capítulos. */
 export type NextStep =
@@ -392,6 +398,7 @@ export interface SyncResult {
   games: number;
   wishlist: number;
   wishlistError: string | null;
+  achievementsError?: string | null;
   linked: number;
 }
 

@@ -184,6 +184,42 @@ pub async fn fetch_owned_games(client: &reqwest::Client, key: &str, steam_id: &s
     parse_owned_games(&body)
 }
 
+// ---------- Logros ----------
+
+/// Logros conseguidos y totales de un juego. `None` si el juego no tiene logros (o Steam no los da).
+pub fn parse_achievements(body: &serde_json::Value) -> Option<(i64, i64)> {
+    let stats = body.get("playerstats")?;
+    if stats.get("success").and_then(|s| s.as_bool()) == Some(false) {
+        return None;
+    }
+    let list = stats.get("achievements")?.as_array()?;
+    if list.is_empty() {
+        return None;
+    }
+    let unlocked = list.iter().filter(|a| a.get("achieved").and_then(|v| v.as_i64()) == Some(1)).count() as i64;
+    Some((unlocked, list.len() as i64))
+}
+
+pub async fn fetch_achievements(client: &reqwest::Client, key: &str, steam_id: &str, appid: &str) -> AppResult<Option<(i64, i64)>> {
+    let res = client
+        .get(format!("{API}/ISteamUserStats/GetPlayerAchievements/v1/"))
+        .query(&[("key", key), ("steamid", steam_id), ("appid", appid)])
+        .send()
+        .await?;
+    // Steam responde 400 a los juegos sin logros; 403 si los detalles de juego del perfil son privados.
+    match res.status().as_u16() {
+        400 => return Ok(None),
+        403 => {
+            return Err(AppError::Steam(
+                "Steam no deja ver tus logros: pon «Detalles de juego» como público en la privacidad de tu perfil".into(),
+            ))
+        }
+        _ => {}
+    }
+    let body: serde_json::Value = res.error_for_status().map_err(map_status)?.json().await?;
+    Ok(parse_achievements(&body))
+}
+
 // ---------- Deseados ----------
 
 #[derive(Deserialize)]
@@ -305,6 +341,16 @@ pub async fn fetch_wishlist(client: &reqwest::Client, key: &str, steam_id: &str)
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn counts_achievements() {
+        let body = serde_json::json!({"playerstats": {"success": true, "achievements": [
+            {"apiname": "a", "achieved": 1}, {"apiname": "b", "achieved": 1}, {"apiname": "c", "achieved": 0}
+        ]}});
+        assert_eq!(parse_achievements(&body), Some((2, 3)));
+        let none = serde_json::json!({"playerstats": {"success": true}});
+        assert_eq!(parse_achievements(&none), None);
+    }
 
     #[test]
     fn steam_id_inputs() {
