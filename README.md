@@ -16,7 +16,9 @@ No lanza ni instala juegos. Todo se guarda en local, en una base SQLite dentro d
 - Estado, año de completado, notas, etiquetas, consola y horas manuales en cada ficha.
 - Series con temporada y capítulo (selectores con solo los valores válidos) y un botón **+1** en la tarjeta que salta de temporada, avisa cuando vas al día y da la serie por terminada en el último capítulo. Los capítulos de cada temporada salen de TMDB o de una búsqueda web. Si hay una **temporada nueva anunciada**, la tarjeta lo dice («✦ T4 anunciada · mar 2027»), también en series terminadas o pendientes (no en las abandonadas); con TMDB se revisa una vez por semana.
 - Nombre editable a mano desde la ficha (✎).
-- Series y películas agrupadas en secciones por año (plegables). Arriba del todo, en «Próximamente», las que aún no se han estrenado (fecha de estreno futura o, en series, temporada nueva anunciada) y no tienen año; en películas, después van las pendientes en «Por ver».
+- Series y películas agrupadas en secciones por año (plegables). Arriba del todo, en «Próximamente» y ordenadas por
+  fecha de estreno, las series con temporada nueva anunciada (sea cual sea su estado, salvo abandonadas) y lo que aún no
+  se ha estrenado y no tiene año; en películas, después van las pendientes en «Por ver».
 - Portadas y fichas de IGDB (juegos) y TMDB (series y películas), con dónde verlas en streaming. Las series y
   películas cuyo nombre no coincide exactamente (por ejemplo, escrito en inglés) se proponen con las 3 fichas más
   parecidas para elegir con un clic.
@@ -28,6 +30,9 @@ No lanza ni instala juegos. Todo se guarda en local, en una base SQLite dentro d
   Además, "Más filtros" (ya a la venta, early access, aún no disponible, **instalados**).
 - **▶ Jugar** en los juegos de Steam y Epic instalados en el equipo (al pasar el ratón por la tarjeta y en la ficha):
   los abre su launcher. Los de Steam sin instalar tienen **Instalar con Steam** en la ficha.
+- **Horas al día solas**: las tiendas conectadas se sincronizan al abrir la app y cada 6 horas (también en segundo
+  plano), y al cerrar un juego de Steam o Epic en el PC se actualizan las horas de ese juego en unos minutos.
+  Se puede apagar en Ajustes → Horas al día.
 - Orden por título, horas, año, **última vez jugado** (por defecto en juegos) o **última modificación**, que la app guarda sola.
 - **Actualizar todo** en cada ficha: busca de nuevo portada, tráiler, fecha y early access, y propone el nombre oficial si el tuyo no coincide.
 - Quitar elementos de las vistas sin que vuelvan al sincronizar (se recuperan en Ajustes).
@@ -45,12 +50,14 @@ No lanza ni instala juegos. Todo se guarda en local, en una base SQLite dentro d
 
 **App**
 - Campana 🔔 arriba a la derecha con los **estrenos** de tus deseados (y de lo que tienes sin empezar), los
-  **capítulos nuevos** de las series que sigues y las **ofertas** de tus deseados (por defecto, al menos un 75 % por debajo
+  **capítulos nuevos** de las series que sigues, las **temporadas nuevas** (anunciadas o que empiezan) y las **ofertas** de tus deseados (por defecto, al menos un 75 % por debajo
   del precio normal; se cambia en Ajustes). Se mira al abrir la app y cada 6 horas, y si no la tienes delante sale una notificación de Windows.
 - Al cerrar con la X sigue en segundo plano con un icono junto al reloj (clic derecho → Salir para cerrarla).
   Todo se puede apagar en Ajustes → Avisos.
 - Mensajes que se cierran solos a los 5 segundos o con la X, también al terminar una sincronización.
 - Se actualiza sola desde las versiones de GitHub, y en Ajustes muestra cuántas consultas a GitHub quedan esta hora.
+- Icono de **Novedades** junto a Ajustes con la lista de cambios de cada versión (un punto avisa de que hay
+  cambios que no has visto). Es el mismo texto que [`CHANGELOG.md`](CHANGELOG.md).
 
 ## Estado de las fuentes
 

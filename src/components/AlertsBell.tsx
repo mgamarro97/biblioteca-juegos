@@ -4,7 +4,7 @@ import { Alert, AlertKind, api, errorText, openExternal, Wish } from "../api";
 import { ggDealsUrl } from "./Dashboard";
 import { isPreview } from "../preview";
 
-const ICONS: Record<AlertKind, string> = { estreno: "📅", capitulo: "📺", precio: "💸" };
+const ICONS: Record<AlertKind, string> = { estreno: "📅", capitulo: "📺", temporada: "🆕", precio: "💸" };
 
 function when(ts: number): string {
   const d = new Date(ts * 1000);
@@ -13,7 +13,7 @@ function when(ts: number): string {
   return d.toLocaleDateString("es-ES", { day: "numeric", month: "short" });
 }
 
-/** Campana 🔔 de la barra superior: estrenos, capítulos nuevos y bajadas de precio. */
+/** Campana 🔔 de la barra superior: estrenos, capítulos y temporadas nuevas y bajadas de precio. */
 export default function AlertsBell({
   wishes,
   onNew,
@@ -117,7 +117,7 @@ export default function AlertsBell({
           </div>
           {alerts.length === 0 ? (
             <p className="hint">
-              Sin avisos todavía. Aquí verás cuándo sale algo de tus deseados, los capítulos nuevos de tus series y las
+              Sin avisos todavía. Aquí verás cuándo sale algo de tus deseados, los capítulos y temporadas nuevas de tus series y las
               bajadas de precio. Se mira al abrir la app y cada 6 horas, también con la app minimizada o junto al reloj.
             </p>
           ) : (

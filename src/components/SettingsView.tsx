@@ -77,7 +77,7 @@ export default function SettingsView({ onChanged, onError }: Props) {
     setAlertsConfig(next);
     api.saveAlertsConfig(next).catch((e) => onError(errorText(e)));
   };
-  const toggleAlert = (key: "releases" | "episodes" | "prices" | "notify" | "background") => {
+  const toggleAlert = (key: "releases" | "episodes" | "prices" | "notify" | "background" | "autoSync" | "syncOnClose") => {
     if (alertsConfig) saveAlerts({ ...alertsConfig, [key]: !alertsConfig[key] });
   };
   const setPct = (pct: number) => {
@@ -428,6 +428,7 @@ export default function SettingsView({ onChanged, onError }: Props) {
     [
       "La app",
       [
+        ["horas", "Horas al día", null],
         ["avisos", "Avisos", null],
         ["actualizaciones", "Actualizaciones", null],
         ["quitados", "Elementos quitados", null],
@@ -1204,6 +1205,29 @@ export default function SettingsView({ onChanged, onError }: Props) {
 
       <h3 className="settings-group">La app</h3>
 
+      <Section id="horas" title="Horas al día" open={openSet.has("horas")} onToggle={toggle}>
+        <p className="hint">
+          Para no tener que pulsar <strong>Sincronizar</strong> en cada tienda. Funciona también con la app minimizada o
+          en segundo plano junto al reloj.
+        </p>
+        {alertsConfig && (
+          <>
+            <label className="check">
+              <input type="checkbox" checked={alertsConfig.autoSync} onChange={() => toggleAlert("autoSync")} />
+              Sincronizar solas las tiendas conectadas al abrir la app y cada 6 horas
+            </label>
+            <label className="check">
+              <input type="checkbox" checked={alertsConfig.syncOnClose} onChange={() => toggleAlert("syncOnClose")} />
+              Al cerrar un juego de Steam o Epic en este PC, actualizar sus horas (solo las de ese juego)
+            </label>
+            <p className="hint">
+              La tienda tarda un poco en apuntar la partida: las horas nuevas llegan entre 1 y 15 minutos después de
+              cerrar el juego. Las de PlayStation, Xbox y Nintendo llegan con la sincronización de cada 6 horas.
+            </p>
+          </>
+        )}
+      </Section>
+
       <Section id="avisos" title="Avisos" open={openSet.has("avisos")} onToggle={toggle}>
         <p className="hint">
           La campana 🔔 de arriba a la derecha junta los avisos. Se mira al abrir la app y cada 6 horas, también con
@@ -1217,7 +1241,7 @@ export default function SettingsView({ onChanged, onError }: Props) {
             </label>
             <label className="check">
               <input type="checkbox" checked={alertsConfig.episodes} onChange={() => toggleAlert("episodes")} />
-              Capítulos nuevos de las series que sigues (necesita TMDB)
+              Capítulos nuevos de las series que sigues y temporadas nuevas (anunciadas o que empiezan) de todas salvo las abandonadas (necesita TMDB)
             </label>
             <label className="check">
               <input type="checkbox" checked={alertsConfig.prices} onChange={() => toggleAlert("prices")} />
