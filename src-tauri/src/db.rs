@@ -315,11 +315,10 @@ impl Db {
         }
         let clean = |v: Option<&str>| v.map(str::trim).filter(|v| !v.is_empty()).map(str::to_owned);
         let url = clean(url);
-        if let Some(u) = &url {
-            if !(u.starts_with("https://") || u.starts_with("http://")) {
+        if let Some(u) = &url
+            && !(u.starts_with("https://") || u.starts_with("http://")) {
                 return Err(AppError::Invalid("El enlace tiene que empezar por https://".into()));
             }
-        }
         let conn = self.conn();
         let ts = now();
         let id = format!("{ts}-{}", conn.query_row("SELECT COUNT(*) FROM wishlist", [], |r| r.get::<_, i64>(0))?);
