@@ -32,10 +32,13 @@ import { ReleaseLabel } from "./Trailer";
 import LibraryAssistant from "./LibraryAssistant";
 import GameDetail from "./GameDetail";
 import { InTopbar, PlusButton } from "./Topbar";
-import MultiFilter from "./MultiFilter";
+import MultiFilter, { CheckFilter, passes } from "./MultiFilter";
 import { useIncremental } from "../hooks/useIncremental";
 import { playGame, useInstalled } from "../hooks/useInstalled";
 import { notify } from "./Notice";
+
+/** Opción «Sin…» de los filtros de casillas (no choca con ningún valor real). */
+const NONE = "_none";
 
 type Sort = "titulo" | "horas" | "anio" | "reciente" | "modificado";
 
@@ -99,12 +102,13 @@ export default function Library({
   );
   const mem = (name: string) => `${kind}:${backlog ? "backlog" : "lista"}:${name}`;
   const [query, setQuery] = useRemembered(mem("query"), "");
-  const [platform, setPlatform] = useRemembered(mem("platform"), "");
-  const [status, setStatus] = useRemembered(mem("status"), "");
-  const [tag, setTag] = useRemembered(mem("tag"), "");
+  // Filtros de casillas: se guarda lo desmarcado; vacío = todo marcado.
+  const [platform, setPlatform] = useRemembered<string[]>(mem("platformOff"), []);
+  const [status, setStatus] = useRemembered<string[]>(mem("statusOff"), []);
+  const [tag, setTag] = useRemembered<string[]>(mem("tagOff"), []);
   const [avail, setAvail] = useRemembered<string[]>(mem("avail"), []);
-  const [consoleF, setConsoleF] = useRemembered(mem("consoleF"), "");
-  const [service, setService] = useRemembered(mem("service"), "");
+  const [consoleF, setConsoleF] = useRemembered<string[]>(mem("consoleOff"), []);
+  const [service, setService] = useRemembered<string[]>(mem("serviceOff"), []);
   const [syncing, setSyncing] = useState(false);
   const installed = useInstalled();
   const play = useCallback((g: Game) => playGame(g, installed), [installed]);
@@ -157,12 +161,11 @@ export default function Library({
     const list = games.filter(
       (g) =>
         (!q || g.title.toLowerCase().includes(q)) &&
-        (!platform || platformsOf(g).includes(platform)) &&
-        (!consoleF || g.console === consoleF) &&
-        (!service || watchServices(g.watch).includes(service)) &&
-        (!status ||
-          (status === "_none" ? g.status == null : g.status === status)) &&
-        (!tag || g.tags.includes(tag)) &&
+        passes(platform, platformsOf(g)) &&
+        passes(consoleF, g.console ? [g.console] : [], NONE) &&
+        passes(service, watchServices(g.watch), NONE) &&
+        passes(status, g.status ? [g.status] : [], NONE) &&
+        passes(tag, g.tags, NONE) &&
         (availOnly.length === 0 || availOnly.includes(availability(g))) &&
         (!onlyInstalled || launchTarget(g, installed) != null),
     );
@@ -308,60 +311,44 @@ export default function Library({
               value={query}
               onChange={(e) => setQuery(e.target.value)}
             />
-            <select
-              value={platform}
-              onChange={(e) => setPlatform(e.target.value)}
-            >
-              <option value="">Todas las plataformas</option>
-              {platforms.map((p) => (
-                <option key={p} value={p}>
-                  {PLATFORM_LABELS[p] ?? p}
-                </option>
-              ))}
-            </select>
+            {platforms.length > 1 && (
+              <CheckFilter
+                label="Plataformas"
+                options={platforms.map((p) => [p, PLATFORM_LABELS[p] ?? p])}
+                hidden={platform}
+                onChange={setPlatform}
+              />
+            )}
             {consoles.length > 0 && (
-              <select
-                value={consoleF}
-                onChange={(e) => setConsoleF(e.target.value)}
-              >
-                <option value="">Todas las consolas</option>
-                {consoles.map((c) => (
-                  <option key={c} value={c}>
-                    {c}
-                  </option>
-                ))}
-              </select>
+              <CheckFilter
+                label="Consolas"
+                options={[...consoles.map((c): [string, string] => [c, c]), [NONE, "Sin consola"]]}
+                hidden={consoleF}
+                onChange={setConsoleF}
+              />
             )}
             {!isGame && services.length > 0 && (
-              <select
-                value={service}
-                onChange={(e) => setService(e.target.value)}
-              >
-                <option value="">Cualquier servicio</option>
-                {services.map((sv) => (
-                  <option key={sv} value={sv}>
-                    En {sv}
-                  </option>
-                ))}
-              </select>
+              <CheckFilter
+                label="Servicios"
+                options={[...services.map((sv): [string, string] => [sv, `En ${sv}`]), [NONE, "Sin servicio"]]}
+                hidden={service}
+                onChange={setService}
+              />
             )}
-            <select value={status} onChange={(e) => setStatus(e.target.value)}>
-              <option value="">Todos los estados</option>
-              <option value="_none">Sin estado</option>
-              {statusesFor(kind).map((s) => (
-                <option key={s} value={s}>
-                  {statusLabel(kind, s)}
-                </option>
-              ))}
-            </select>
-            <select value={tag} onChange={(e) => setTag(e.target.value)}>
-              <option value="">Todas las etiquetas</option>
-              {kindTags.map((t) => (
-                <option key={t.name} value={t.name}>
-                  {t.name} ({t.count})
-                </option>
-              ))}
-            </select>
+            <CheckFilter
+              label="Estados"
+              options={[[NONE, "Sin estado"], ...statusesFor(kind).map((s): [string, string] => [s, statusLabel(kind, s)])]}
+              hidden={status}
+              onChange={setStatus}
+            />
+            {kindTags.length > 0 && (
+              <CheckFilter
+                label="Etiquetas"
+                options={[...kindTags.map((t): [string, string] => [t.name, `${t.name} (${t.count})`]), [NONE, "Sin etiquetas"]]}
+                hidden={tag}
+                onChange={setTag}
+              />
+            )}
             {isGame && (
               <MultiFilter label="Más filtros" options={moreFilters} selected={avail} onChange={setAvail} />
             )}
