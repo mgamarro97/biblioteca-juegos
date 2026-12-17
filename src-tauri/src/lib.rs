@@ -64,6 +64,8 @@ struct SyncResult {
     games: usize,
     wishlist: usize,
     wishlist_error: Option<String>,
+    /// Juegos del Excel enlazados con la tienda tras sincronizar.
+    linked: usize,
 }
 
 #[tauri::command]
@@ -86,7 +88,8 @@ async fn sync_steam(state: State<'_, AppState>) -> AppResult<SyncResult> {
         Err(e) => (0, Some(e.to_string())),
     };
     state.db.set_setting(KEY_STEAM_SYNC, &db::now().to_string())?;
-    Ok(SyncResult { games, wishlist, wishlist_error })
+    let linked = import_excel::reconcile(&state.db)?;
+    Ok(SyncResult { games, wishlist, wishlist_error, linked })
 }
 
 #[tauri::command]
@@ -158,6 +161,12 @@ fn apply_excel_import(state: State<'_, AppState>, path: String) -> AppResult<imp
     import_excel::apply(&state.db, &preview)
 }
 
+/// Enlaza a mano los juegos del Excel con los de las tiendas ya sincronizadas.
+#[tauri::command]
+fn link_excel_games(state: State<'_, AppState>) -> AppResult<usize> {
+    import_excel::reconcile(&state.db)
+}
+
 /// Busca portada para los juegos sin ella (los importados del Excel).
 #[tauri::command]
 async fn fetch_missing_covers(state: State<'_, AppState>) -> AppResult<usize> {
@@ -210,6 +219,7 @@ pub fn run() {
             remove_tag,
             preview_excel_import,
             apply_excel_import,
+            link_excel_games,
             fetch_missing_covers,
         ])
         .run(tauri::generate_context!())

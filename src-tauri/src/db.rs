@@ -296,6 +296,53 @@ impl Db {
         Ok(rows.collect::<Result<_, _>>()?)
     }
 
+    /// Copia estado, año, notas, horas y etiquetas de un juego a otro, sin pisar
+    /// lo que el destino ya tenga. Si el destino no tiene horas, recibe como
+    /// horas manuales las del origen.
+    pub fn copy_user_data(&self, from: (&str, &str), to: (&str, &str)) -> AppResult<()> {
+        let mut conn = self.conn();
+        let tx = conn.transaction()?;
+        tx.execute(
+            "INSERT INTO user_data (platform, external_id, status, completed_year, notes, playtime_override_minutes)
+             SELECT ?3, ?4, u.status, u.completed_year, u.notes,
+                    CASE WHEN COALESCE(t.playtime_minutes, 0) = 0
+                         THEN COALESCE(u.playtime_override_minutes, NULLIF(f.playtime_minutes, 0)) END
+             FROM (SELECT ?1 AS platform, ?2 AS external_id) k
+             LEFT JOIN user_data u ON u.platform = k.platform AND u.external_id = k.external_id
+             LEFT JOIN games f ON f.platform = k.platform AND f.external_id = k.external_id
+             LEFT JOIN games t ON t.platform = ?3 AND t.external_id = ?4
+             WHERE true
+             ON CONFLICT(platform, external_id) DO UPDATE SET
+               status = COALESCE(user_data.status, excluded.status),
+               completed_year = COALESCE(user_data.completed_year, excluded.completed_year),
+               notes = COALESCE(user_data.notes, excluded.notes),
+               playtime_override_minutes = COALESCE(user_data.playtime_override_minutes, excluded.playtime_override_minutes)",
+            params![from.0, from.1, to.0, to.1],
+        )?;
+        tx.execute(
+            "INSERT OR IGNORE INTO game_tags (platform, external_id, tag_id)
+             SELECT ?3, ?4, tag_id FROM game_tags WHERE platform = ?1 AND external_id = ?2",
+            params![from.0, from.1, to.0, to.1],
+        )?;
+        tx.commit()?;
+        Ok(())
+    }
+
+    /// Borra un juego junto con sus datos propios y etiquetas.
+    pub fn delete_game(&self, platform: &str, external_id: &str) -> AppResult<()> {
+        let mut conn = self.conn();
+        let tx = conn.transaction()?;
+        for table in ["games", "user_data", "game_tags"] {
+            tx.execute(
+                &format!("DELETE FROM {table} WHERE platform = ?1 AND external_id = ?2"),
+                params![platform, external_id],
+            )?;
+        }
+        tx.execute("DELETE FROM tags WHERE id NOT IN (SELECT DISTINCT tag_id FROM game_tags)", [])?;
+        tx.commit()?;
+        Ok(())
+    }
+
     pub fn set_cover(&self, platform: &str, external_id: &str, url: &str) -> AppResult<()> {
         self.conn().execute(
             "UPDATE games SET cover_url = ?3 WHERE platform = ?1 AND external_id = ?2",

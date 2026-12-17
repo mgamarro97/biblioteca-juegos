@@ -167,6 +167,8 @@ export async function previewInvoke<T>(cmd: string, args: Args = {}): Promise<T>
       return onlyInApp("Importar el Excel") as Promise<T & ImportPreview>;
     case "apply_excel_import":
       return onlyInApp("Importar el Excel") as Promise<T & ImportSummary>;
+    case "link_excel_games":
+      return onlyInApp("Enlazar con las tiendas");
     case "fetch_missing_covers":
       return onlyInApp("Buscar portadas");
     default:

@@ -361,6 +361,33 @@ pub fn apply(db: &Db, preview: &ImportPreview) -> AppResult<ImportSummary> {
     Ok(summary)
 }
 
+/// Enlaza los juegos del Excel con los de las tiendas sincronizadas.
+///
+/// Cada juego "manual" cuyo título coincide con uno de tienda pasa sus datos
+/// (estado, año, notas, etiquetas y, si la tienda no tiene horas, sus horas)
+/// al juego de la tienda y desaparece, para no verlo duplicado. Se llama tras
+/// cada sincronización y desde el botón "Enlazar Excel con tiendas".
+pub fn reconcile(db: &Db) -> AppResult<usize> {
+    let games = db.list_games()?;
+    let mut linked = 0;
+    for m in games.iter().filter(|g| g.platform == MANUAL_PLATFORM) {
+        let key = normalize_title(&m.title);
+        let targets: Vec<&GameView> = games
+            .iter()
+            .filter(|g| g.platform != MANUAL_PLATFORM && normalize_title(&g.title) == key)
+            .collect();
+        if targets.is_empty() {
+            continue;
+        }
+        for t in &targets {
+            db.copy_user_data((&m.platform, &m.external_id), (&t.platform, &t.external_id))?;
+        }
+        db.delete_game(&m.platform, &m.external_id)?;
+        linked += 1;
+    }
+    Ok(linked)
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -520,6 +547,48 @@ mod tests {
         // Reimportar no duplica nada.
         apply(&db, &build_preview(&sheets, &db.list_games().unwrap())).unwrap();
         assert_eq!(db.list_games().unwrap().len(), 3);
+    }
+
+    #[test]
+    fn excel_first_then_store_sync_links_games() {
+        let db = Db::open_in_memory().unwrap();
+        let sheets = vec![sheet(
+            "2024",
+            vec![
+                row(1, "Hades 2", GREEN, Value::Number(30.0), Some("PLATINO")),
+                row(2, "Celeste", GREEN, Value::Number(12.0), None),
+                row(3, "Zelda", YELLOW, Value::Number(3.5), None),
+            ],
+        )];
+        apply(&db, &build_preview(&sheets, &[])).unwrap();
+        db.add_tag(MANUAL_PLATFORM, "hades 2", "roguelike").unwrap();
+        // Dato propio ya puesto en la tienda: no se pisa.
+        db.set_status("steam", "2", Some("abandonado")).unwrap();
+
+        db.replace_games(
+            "steam",
+            &[
+                SyncedGame { external_id: "1".into(), title: "Hades II".into(), playtime_minutes: 9000, last_played: None, cover_url: None },
+                SyncedGame { external_id: "2".into(), title: "Celeste".into(), playtime_minutes: 0, last_played: None, cover_url: None },
+            ],
+        )
+        .unwrap();
+        assert_eq!(reconcile(&db).unwrap(), 2);
+        assert_eq!(reconcile(&db).unwrap(), 0);
+
+        let games = db.list_games().unwrap();
+        assert_eq!(games.len(), 3);
+        let get = |p: &str, t: &str| games.iter().find(|g| g.platform == p && g.title == t).unwrap();
+        let hades = get("steam", "Hades II");
+        assert_eq!(hades.status.as_deref(), Some("completado_100"));
+        assert_eq!(hades.completed_year, Some(2024));
+        assert_eq!(hades.tags, vec!["roguelike"]);
+        assert_eq!(hades.playtime_override_minutes, None, "Steam ya tiene horas");
+        let celeste = get("steam", "Celeste");
+        assert_eq!(celeste.status.as_deref(), Some("abandonado"));
+        assert_eq!(celeste.playtime_override_minutes, Some(720));
+        assert_eq!(get(MANUAL_PLATFORM, "Zelda").status.as_deref(), Some("jugando"));
+        assert_eq!(db.list_tags().unwrap().len(), 1);
     }
 
     #[test]

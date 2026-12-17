@@ -52,6 +52,7 @@ export default function SettingsView({ onChanged, onError }: Props) {
     task("steam-sync", async () => {
       const r = await api.syncSteam();
       let msg = `Steam sincronizado: ${r.games} juegos y ${r.wishlist} deseados.`;
+      if (r.linked) msg += ` ${r.linked} juegos del Excel enlazados con Steam.`;
       if (r.wishlistError) msg += ` No se pudo leer la lista de deseados: ${r.wishlistError}`;
       return msg;
     });
@@ -82,6 +83,12 @@ export default function SettingsView({ onChanged, onError }: Props) {
       let msg = `Importado: ${r.matched} juegos enlazados con tus tiendas y ${r.manual} añadidos como juegos del Excel.`;
       if (r.keptPlatformHours) msg += ` En ${r.keptPlatformHours} se mantienen las horas de la tienda.`;
       return msg;
+    });
+
+  const linkExcel = () =>
+    task("excel-link", async () => {
+      const n = await api.linkExcelGames();
+      return n ? `${n} juegos del Excel enlazados con tus tiendas.` : "No hay juegos del Excel nuevos que enlazar.";
     });
 
   const fetchCovers = () =>
@@ -134,10 +141,15 @@ export default function SettingsView({ onChanged, onError }: Props) {
           estado: verde completado, amarillo en curso, naranja abandonado, azul juego como servicio y sin color pendiente.
           El año de la hoja en verde es el año de completado. Los juegos que no estén en tus tiendas se añaden como
           juegos del Excel. Volver a importar sobrescribe estado, año y notas con lo que diga el Excel.
+          Cada vez que sincronizas una tienda, los juegos del Excel que aparezcan en ella se enlazan solos: pasan su
+          estado, año, notas y etiquetas al juego de la tienda y dejan de salir duplicados.
         </p>
         <div className="actions">
           <button onClick={pickExcel} disabled={!!busy}>
             {busy === "excel-preview" ? "Leyendo…" : "Elegir fichero .xlsx"}
+          </button>
+          <button onClick={linkExcel} disabled={!!busy}>
+            {busy === "excel-link" ? "Enlazando…" : "Enlazar Excel con tiendas"}
           </button>
           {preview && (
             <button className="primary" onClick={applyExcel} disabled={!!busy}>

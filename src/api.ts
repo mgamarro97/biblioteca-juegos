@@ -104,6 +104,7 @@ export interface SyncResult {
   games: number;
   wishlist: number;
   wishlistError: string | null;
+  linked: number;
 }
 
 /** Horas que se muestran: las manuales mandan sobre las de la tienda. */
@@ -135,6 +136,7 @@ export const api = {
   removeTag: (k: Key, tag: string) => invoke<void>("remove_tag", { ...k, tag }),
   previewExcelImport: (path: string) => invoke<ImportPreview>("preview_excel_import", { path }),
   applyExcelImport: (path: string) => invoke<ImportSummary>("apply_excel_import", { path }),
+  linkExcelGames: () => invoke<number>("link_excel_games"),
   fetchMissingCovers: () => invoke<number>("fetch_missing_covers"),
 };
 

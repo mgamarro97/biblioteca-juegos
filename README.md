@@ -50,6 +50,11 @@ La clave se guarda solo en la base local. Las horas de Steam son el total de la 
 - Horas raras: "61,2" se lee como 61,2; "55-65" como 60; "20(?)" como 20; si Excel convirtió "5.10" en una fecha,
   se recupera como 5,1. La vista previa avisa de cada caso antes de importar.
 
+Si importas el Excel antes de conectar una tienda, no pasa nada: cada sincronización enlaza los juegos del Excel que
+aparezcan en esa tienda (también hay un botón **Enlazar Excel con tiendas**). El juego de la tienda recibe estado, año,
+notas y etiquetas sin pisar lo que ya tuviera, y las horas del Excel solo si la tienda no tiene. El duplicado del Excel
+desaparece.
+
 Volver a importar sobrescribe estado, año y notas con lo que diga el Excel; las etiquetas no se tocan.
 
 ## Estructura
