@@ -77,7 +77,7 @@ function bestDeal(w: Wish): { level: "low" | "near"; price: string; where: strin
   const d = w.deal;
   if (!d) return null;
   const options = [
-    { level: dealLevel(d.retail, d.histRetail), price: d.retail, where: "tienda oficial" },
+    { level: dealLevel(d.retail, d.histRetail), price: d.retail, where: "tienda" },
     { level: dealLevel(d.keyshop, d.histKeyshop), price: d.keyshop, where: "keyshop" },
   ].filter((o): o is { level: "low" | "near"; price: string; where: string } => !!o.level && !!o.price);
   return options.find((o) => o.level === "low") ?? options[0] ?? null;
@@ -358,15 +358,16 @@ export default function Dashboard({ games, wishes, onOpen, onChanged, onError }:
                 </button>
                 <button className="dash-card" title="Abrir en gg.deals" onClick={() => openExternal(ggDealsUrl(w))}>
                   <Cover url={w.coverUrl} title={w.title} />
-                  <span className={`dash-badge ${deal.level}`}>{deal.level === "low" ? "Mínimo histórico" : "Cerca del mínimo"}</span>
                   <div className="dash-body">
                     <span className="title" title={w.title}>{w.title}</span>
                     <span className={`dash-price ${deal.level}`}>
                       <b>{money(deal.price, w.deal?.currency)}</b>{" "}
-                      {regularAbove(w, deal.price) && <span className="old-price" title="Precio normal en la tienda">{regularAbove(w, deal.price)}</span>}{" "}
-                      <small>en {deal.where}</small>
+                      {regularAbove(w, deal.price) && <span className="old-price" title="Precio normal en la tienda">{regularAbove(w, deal.price)}</span>}
                     </span>
-                    <span className="dash-link">Ver en gg.deals ↗</span>
+                    {/* La etiqueta va debajo del precio para que la fila quepa en media caja. */}
+                    <span className={`dash-level ${deal.level}`}>
+                      {deal.level === "low" ? "Mínimo histórico" : "Cerca del mínimo"} · {deal.where}
+                    </span>
                   </div>
                 </button>
               </div>
