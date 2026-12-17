@@ -412,6 +412,7 @@ export interface AssistantFields {
   trailerUrl?: string | null;
   earlyAccess?: boolean | null;
   refetch?: boolean;
+  searchTitle?: string | null;
 }
 
 export interface AssistantAction {
@@ -476,6 +477,26 @@ export function sourceLabel(g: Game): string | null {
 export const platformsOf = (g: Game): string[] =>
   g.sources && g.sources.length > 1 ? [...new Set(g.sources.map((s) => s.platform))] : [g.platform];
 
+/** Tiendas con las que se puede jugar o instalar desde la app. */
+const LAUNCHERS = ["steam", "epic"];
+
+/** Claves de tienda de un juego (todas si está en varias), para cruzarlas con los instalados. */
+const storeKeys = (g: Game): Key[] =>
+  g.sources && g.sources.length > 1
+    ? g.sources.map((s) => ({ platform: s.platform, externalId: s.externalId }))
+    : [{ platform: g.platform, externalId: g.externalId }];
+
+export const installedKey = (k: Key) => `${k.platform}:${k.externalId}`;
+
+/** Copia instalada con la que jugar (Steam primero), o null si no está instalado. */
+export function launchTarget(g: Game, installed: Set<string>): Key | null {
+  const keys = storeKeys(g).filter((k) => LAUNCHERS.includes(k.platform) && installed.has(installedKey(k)));
+  return keys.find((k) => k.platform === "steam") ?? keys[0] ?? null;
+}
+
+/** Copia de Steam que se puede instalar desde la app. */
+export const installTarget = (g: Game): Key | null => storeKeys(g).find((k) => k.platform === "steam") ?? null;
+
 export const DEFAULT_CONSOLES = ["PC", "PS2", "PS3", "GBA", "NDS", "3DS", "Switch"];
 
 /** Backlog: pendientes (del Excel o marcados así) y juegos de tienda sin estado ni horas. */
@@ -500,7 +521,7 @@ export function formatHours(minutes: number): string {
   return `${h.toLocaleString("es-ES", { minimumFractionDigits: 1, maximumFractionDigits: 1 })} h`;
 }
 
-type Key = { platform: string; externalId: string };
+export type Key = { platform: string; externalId: string };
 
 export const api = {
   getSettings: () => invoke<Settings>("get_settings"),
@@ -580,6 +601,9 @@ export const api = {
     invoke<AssistantResult[]>("assistant_apply", { kind, actions }),
   checkUpdate: () => invoke<UpdateInfo>("check_update"),
   installUpdate: () => invoke<void>("install_update"),
+  installedGames: () => invoke<Key[]>("installed_games"),
+  launchGame: (k: Key) => invoke<void>("launch_game", { ...k }),
+  installGame: (k: Key) => invoke<void>("install_game", { ...k }),
   backlogChat: (messages: ChatMessage[], mode: ChatMode = "backlog") => invoke<string>("backlog_chat", { messages, mode }),
 };
 
@@ -657,6 +681,10 @@ export const AVAILABILITY_FILTERS: [Availability, string][] = [
   ["early_access", "Early access"],
   ["proximamente", "Aún no disponible"],
 ];
+
+/** Casilla de «Más filtros» que deja solo los juegos instalados en este equipo. */
+export const INSTALLED_FILTER = "instalados";
+
 
 export interface HiddenItem {
   kind: Kind;

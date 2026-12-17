@@ -5,6 +5,8 @@ import {
   lastPlayedKey,
   availability,
   AVAILABILITY_FILTERS,
+  INSTALLED_FILTER,
+  launchTarget,
   effectiveMinutes,
   errorText,
   formatHours,
@@ -32,6 +34,7 @@ import GameDetail from "./GameDetail";
 import { InTopbar, PlusButton } from "./Topbar";
 import MultiFilter from "./MultiFilter";
 import { useIncremental } from "../hooks/useIncremental";
+import { playGame, useInstalled } from "../hooks/useInstalled";
 import { notify } from "./Notice";
 
 type Sort = "titulo" | "horas" | "anio" | "reciente" | "modificado";
@@ -103,6 +106,12 @@ export default function Library({
   const [consoleF, setConsoleF] = useRemembered(mem("consoleF"), "");
   const [service, setService] = useRemembered(mem("service"), "");
   const [syncing, setSyncing] = useState(false);
+  const installed = useInstalled();
+  const play = useCallback((g: Game) => playGame(g, installed), [installed]);
+  const moreFilters = useMemo<[string, string][]>(
+    () => [...AVAILABILITY_FILTERS, [INSTALLED_FILTER, "Instalados"]],
+    [],
+  );
   const services = useMemo(
     () => [...new Set(games.flatMap((g) => watchServices(g.watch)))].sort(),
     [games],
@@ -143,6 +152,8 @@ export default function Library({
 
   const shown = useMemo(() => {
     const q = query.trim().toLowerCase();
+    const onlyInstalled = avail.includes(INSTALLED_FILTER);
+    const availOnly = avail.filter((a) => a !== INSTALLED_FILTER);
     const list = games.filter(
       (g) =>
         (!q || g.title.toLowerCase().includes(q)) &&
@@ -152,7 +163,8 @@ export default function Library({
         (!status ||
           (status === "_none" ? g.status == null : g.status === status)) &&
         (!tag || g.tags.includes(tag)) &&
-        (avail.length === 0 || avail.includes(availability(g))),
+        (availOnly.length === 0 || availOnly.includes(availability(g))) &&
+        (!onlyInstalled || launchTarget(g, installed) != null),
     );
     const byTitle = (a: Game, b: Game) =>
       a.title.localeCompare(b.title, "es", { sensitivity: "base" });
@@ -160,7 +172,7 @@ export default function Library({
     // Series y películas van en secciones por año (el más reciente arriba); dentro, el orden elegido.
     if (isGame || backlog) return sorted;
     return sorted.sort((a, b) => (watchedYear(b) ?? -1) - (watchedYear(a) ?? -1));
-  }, [games, query, platform, consoleF, service, status, tag, sort, avail, isGame, backlog]);
+  }, [games, query, platform, consoleF, service, status, tag, sort, avail, installed, isGame, backlog]);
 
   function sortList(list: Game[], byTitle: (a: Game, b: Game) => number): Game[] {
     switch (sort) {
@@ -351,7 +363,7 @@ export default function Library({
               ))}
             </select>
             {isGame && (
-              <MultiFilter label="Más filtros" options={AVAILABILITY_FILTERS} selected={avail} onChange={setAvail} />
+              <MultiFilter label="Más filtros" options={moreFilters} selected={avail} onChange={setAvail} />
             )}
             <select
               value={sort}
@@ -376,7 +388,7 @@ export default function Library({
             )}
             {!backlog && addForm}
           </div>
-          <LibraryAssistant kind={kind} onChanged={onChanged} />
+          <LibraryAssistant kind={kind} onChanged={onChanged} raised={backlog} />
         </div>
         {backlog && (
           <p className="hint">
@@ -411,6 +423,7 @@ export default function Library({
                 kind={kind}
                 selected={key === selected}
                 onSelect={setSelected}
+                onPlay={isGame && launchTarget(g, installed) ? play : undefined}
                 onNextEpisode={kind === "serie" ? nextEpisode : undefined}
               />,
             ];
@@ -439,6 +452,8 @@ interface CardProps {
   kind: Kind;
   selected: boolean;
   onSelect: (id: string) => void;
+  /** Juego instalado: botón ▶ Jugar al pasar el ratón. */
+  onPlay?: (g: Game) => void;
   /** Solo series: suma un capítulo. */
   onNextEpisode?: (g: Game) => Promise<void>;
 }
@@ -450,6 +465,7 @@ const GameCard = memo(function GameCard({
   kind,
   selected,
   onSelect,
+  onPlay,
   onNextEpisode,
 }: CardProps) {
   const isGame = kind === "juego";
@@ -479,6 +495,16 @@ const GameCard = memo(function GameCard({
           }}
         >
           {step.kind === "next" ? "+1" : confirming ? "¿Terminada?" : "✓ Fin"}
+        </button>
+      )}
+      {onPlay && (
+        <button
+          className="play-btn"
+          title="Abrir el juego en su launcher"
+          aria-label={`Jugar a ${g.title}`}
+          onClick={() => onPlay(g)}
+        >
+          ▶ Jugar
         </button>
       )}
       <button

@@ -252,8 +252,10 @@ enlace con **Editar**.
 
 ### Asistente de la biblioteca
 
-En **Biblioteca** (Juegos, Series y Películas) hay una barra ✨ para hablar con el modelo local. Escribe lo que
-quieras y él lo convierte en acciones:
+En **Biblioteca** (Juegos, Series y Películas) hay un botón ✨ abajo a la izquierda (o **Ctrl+K**) que abre una barra
+flotante para hablar con el modelo local; **Esc** la cierra. Las respuestas salen como avisos encima de la barra, sin
+mover la lista: los que siguen en curso se quedan hasta que terminan y los terminados se van solos a los 8 segundos.
+Escribe lo que quieras y él lo convierte en acciones:
 
 - **Añadir:** "añade Celeste, terminado en 2024 al 100% en Switch, 30 h". Crea el título con esos datos y busca
   solo la ficha, la portada, dónde verlo, el tráiler y la fecha de salida.
@@ -295,13 +297,26 @@ sin fecha, con la salida pendiente o en early access se completan solos:
 - Cada deseado se vuelve a mirar como mucho una vez al día.
 
 El desplegable **Más filtros** de juegos y deseados tiene **Ya a la venta**, **Early access** y **Aún no disponible**.
+En juegos tiene además **Instalados**.
+
+### Jugar a los juegos instalados
+
+La app mira qué juegos de **Steam** y **Epic** tienen instalados sus launchers en este equipo, sin conexión a internet:
+las bibliotecas de Steam (`steamapps`, en todos los discos que tengas añadidos) y la lista de instalados de Epic
+(`C:\ProgramData\Epic\UnrealEngineLauncher\LauncherInstalled.dat`). Se vuelve a mirar cada vez que vuelves a la app.
+
+- En los instalados aparece **▶ Jugar** al pasar el ratón por la tarjeta y en la ficha. Abre el juego con su launcher,
+  que se encarga de actualizarlo y de la nube de partidas.
+- Si un juego de Steam no está instalado, la ficha muestra **Instalar con Steam**, que abre el diálogo de instalación.
+- Hace falta tener el juego sincronizado desde esa tienda (un juego solo del Excel no sabe qué id tiene en Steam).
 
 ### Corregir datos con el asistente
 
 En la barra ✨ (también en Backlog) puedes decir qué está mal y lo corrige: «El nombre bueno es Hades II», «Silksong
 salió el 4 de septiembre de 2025», «Hollow Knight Silksong ya no está en early access», «El tráiler de Hades es
-https://youtu.be/…» o «La portada de Control es de otro juego» (borra la ficha y la busca de nuevo). La barra y los
-filtros se quedan fijos arriba al hacer scroll.
+https://youtu.be/…» o «La portada de Control es de otro juego» (borra la ficha y la busca de nuevo). Si a un título le falta la ficha,
+basta con «Frieren no muestra datos»: la busca con su nombre oficial y te dice cuál ha puesto. Si el nombre que tienes
+no es el bueno, añade «busca el nombre correcto» («Atelier of Witch Craft» pasa a «Witch Hat Atelier»).
 
 ### Quitar elementos
 
