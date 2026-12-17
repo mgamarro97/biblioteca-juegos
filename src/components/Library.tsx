@@ -56,6 +56,9 @@ interface Props {
   initialSelected?: string | null;
 }
 
+/** Clave de la sección de películas pendientes (los años usan su número o «sin»). */
+const POR_VER = "por-ver";
+
 export default function Library({
   kind,
   games,
@@ -66,6 +69,9 @@ export default function Library({
   initialSelected = null,
 }: Props) {
   const isGame = kind === "juego";
+  // Orden de las secciones: «Por ver» arriba, luego los años del más reciente al más antiguo y «Sin año».
+  const sectionRank = (g: Game) =>
+    kind === "pelicula" && g.status === "sin_empezar" ? Infinity : (watchedYear(g) ?? -1);
   const one = KINDS.find((k) => k.id === kind)!.one;
   const [adding, setAdding] = useState<string | null>(null);
   const [saving, setSaving] = useState(false);
@@ -175,8 +181,9 @@ export default function Library({
       a.title.localeCompare(b.title, "es", { sensitivity: "base" });
     const sorted = sortList(list, byTitle);
     // Series y películas van en secciones por año (el más reciente arriba); dentro, el orden elegido.
+    // Las películas pendientes van antes, en «Por ver».
     if (isGame || backlog) return sorted;
-    return sorted.sort((a, b) => (watchedYear(b) ?? -1) - (watchedYear(a) ?? -1));
+    return sorted.sort((a, b) => sectionRank(b) - sectionRank(a));
   }, [games, query, platform, consoleF, service, status, tag, sort, avail, installed, isGame, backlog]);
 
   function sortList(list: Game[], byTitle: (a: Game, b: Game) => number): Game[] {
@@ -202,6 +209,11 @@ export default function Library({
   }
 
   const sections = !isGame && !backlog;
+  // Sección de cada tarjeta: «Por ver» para películas pendientes; si no, su año.
+  const sectionOf = (g: Game) =>
+    kind === "pelicula" && g.status === "sin_empezar" ? POR_VER : String(watchedYear(g) ?? "sin");
+  const sectionLabel = (key: string) =>
+    key === POR_VER ? "Por ver" : key === "sin" ? "Sin año" : key;
   // Años plegados (se recuerdan por categoría). Del año plegado se queda solo el primero, para pintar su cabecera.
   const [collapsed, setCollapsed] = useState<Set<string>>(() => {
     try {
@@ -210,12 +222,11 @@ export default function Library({
       return new Set();
     }
   });
-  const yearKey = (y: number | null) => String(y ?? "sin");
-  const toggleYear = (y: number | null) =>
+  const toggleSection = (key: string) =>
     setCollapsed((prev) => {
       const next = new Set(prev);
-      if (next.has(yearKey(y))) next.delete(yearKey(y));
-      else next.add(yearKey(y));
+      if (next.has(key)) next.delete(key);
+      else next.add(key);
       try {
         localStorage.setItem(`plegados-${kind}`, JSON.stringify([...next]));
       } catch {
@@ -227,7 +238,7 @@ export default function Library({
     () =>
       sections && collapsed.size > 0
         ? shown.filter(
-            (g, i) => !collapsed.has(yearKey(watchedYear(g))) || i === 0 || watchedYear(shown[i - 1]) !== watchedYear(g),
+            (g, i) => !collapsed.has(sectionOf(g)) || i === 0 || sectionOf(shown[i - 1]) !== sectionOf(g),
           )
         : shown,
     // eslint-disable-next-line react-hooks/exhaustive-deps
@@ -248,9 +259,10 @@ export default function Library({
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
   const yearCounts = useMemo(() => {
-    const m = new Map<number | null, number>();
-    if (sections) shown.forEach((g) => m.set(watchedYear(g), (m.get(watchedYear(g)) ?? 0) + 1));
+    const m = new Map<string, number>();
+    if (sections) shown.forEach((g) => m.set(sectionOf(g), (m.get(sectionOf(g)) ?? 0) + 1));
     return m;
+    // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [shown, sections]);
 
   // +1 capítulo desde la tarjeta: salta de temporada o da la serie por terminada según su guía.
@@ -392,14 +404,14 @@ export default function Library({
         <div className="grid">
           {visible.map((g, i) => {
             const key = `${g.platform}:${g.externalId}`;
-            const year = sections ? watchedYear(g) : null;
-            const folded = sections && collapsed.has(yearKey(year));
+            const section = sections ? sectionOf(g) : "";
+            const folded = sections && collapsed.has(section);
             const header =
-              sections && (i === 0 || watchedYear(visible[i - 1]) !== year) ? (
-                <h3 key={`y-${year ?? "none"}`} className="year-section">
-                  <button onClick={() => toggleYear(year)} aria-expanded={!folded}>
+              sections && (i === 0 || sectionOf(visible[i - 1]) !== section) ? (
+                <h3 key={`y-${section}`} className="year-section">
+                  <button onClick={() => toggleSection(section)} aria-expanded={!folded}>
                     <span className="chevron">{folded ? "▸" : "▾"}</span>
-                    {year ?? "Sin año"} <span className="count">{yearCounts.get(year) ?? 0}</span>
+                    {sectionLabel(section)} <span className="count">{yearCounts.get(section) ?? 0}</span>
                   </button>
                 </h3>
               ) : null;

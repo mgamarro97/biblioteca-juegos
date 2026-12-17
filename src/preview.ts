@@ -57,6 +57,12 @@ const SAMPLE: State = {
       },
     },
     sample("manual_serie", "frieren", "Frieren", 0, "completado", 2026, []),
+    // Películas: las pendientes salen en «Por ver», antes de las secciones por año.
+    sample("manual_pelicula", "dune 2", "Dune: Parte dos", 0, "sin_empezar", null, []),
+    sample("manual_pelicula", "past lives", "Vidas pasadas", 0, "sin_empezar", null, []),
+    sample("manual_pelicula", "anora", "Anora", 0, "completado", 2026, []),
+    sample("manual_pelicula", "la sociedad de la nieve", "La sociedad de la nieve", 0, "completado", 2025, []),
+    sample("manual_pelicula", "oppenheimer", "Oppenheimer", 0, "completado", 2025, []),
   ],
   wishes: [
     {
