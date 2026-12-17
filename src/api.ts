@@ -441,8 +441,18 @@ export interface AssistantFields {
   searchTitle?: string | null;
 }
 
+/** Título que recomienda el asistente; `owned` si ya está pendiente en la biblioteca. */
+export interface AssistantRecommendation {
+  title: string;
+  year: number | null;
+  reason: string;
+  /** Título que ya terminó al que más se parece. */
+  because?: string | null;
+  owned: { platform: string; externalId: string; title: string } | null;
+}
+
 export interface AssistantAction {
-  action: "add" | "update" | "delete" | "merge";
+  action: "add" | "update" | "delete" | "merge" | "recommend";
   title: string;
   fields: AssistantFields;
   target: { platform: string; externalId: string; title: string } | null;
@@ -451,6 +461,8 @@ export interface AssistantAction {
   error: string | null;
   /** En add: títulos parecidos de la biblioteca, por si es uno de ellos. */
   candidates?: { platform: string; externalId: string; title: string }[];
+  /** En recommend: títulos parecidos para apuntar. */
+  recommendations?: AssistantRecommendation[];
 }
 
 export interface AssistantResult {

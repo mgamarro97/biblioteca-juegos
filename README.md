@@ -36,6 +36,7 @@ No lanza ni instala juegos. Todo se guarda en local, en una base SQLite dentro d
 
 **Asistente**
 - Un botón ✨ abajo a la izquierda (Ctrl+K) que abre una barra flotante donde escribes en lenguaje normal para añadir, actualizar, corregir, quitar o fusionar elementos ("Me pasé Celeste al 100 %", "La portada de Hades es de otro juego", "Frieren no muestra datos").
+- También recomienda: "Quiero ver algo como Backrooms" o "Recomiéndame un juego parecido a Hades" te da unos cuantos títulos parecidos con el porqué. Compara con lo que ya has terminado (y evita lo que se parece a lo que dejaste), te dice a cuál de los tuyos se parece cada uno, no repite lo que ya has visto y cada uno se apunta como pendiente con un clic. Con Google Gemini (o Ollama con búsqueda web) busca antes en internet, así acierta también con estrenos recientes.
 - Funciona con **Ollama** en tu PC (Qwen) o con **Google Gemini** en la nube (plan gratuito), a elegir en Ajustes.
 
 **App**

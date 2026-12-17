@@ -1,5 +1,5 @@
 import { FormEvent, useEffect, useRef, useState } from "react";
-import { api, AssistantAction, AssistantResult, errorText, Kind, PLATFORM_LABELS } from "../api";
+import { api, AssistantAction, AssistantRecommendation, AssistantResult, errorText, Kind, PLATFORM_LABELS } from "../api";
 
 interface Turn {
   message: string;
@@ -10,16 +10,54 @@ interface Turn {
   pending?: boolean;
   /** Cerrado por el usuario o pasado su tiempo: ya no se enseña. */
   hidden?: boolean;
+  /** Recomendaciones apuntadas desde este aviso: «busy», «ok» o el error. */
+  noted?: Record<string, string>;
 }
 
 /** Segundos que se queda a la vista una respuesta terminada. */
 const TOAST_SECONDS = 8;
 
+/** Recomendaciones para leer con calma: no se van solas. */
+const recommending = (a: AssistantAction) => a.action === "recommend" && !a.error && (a.recommendations?.length ?? 0) > 0;
+
+/** Lo que se aplica en la biblioteca (recomendar solo enseña). */
+const applicable = (a: AssistantAction) => !a.error && a.action !== "recommend";
+
 /** La respuesta ya no espera nada: ni al modelo, ni a que se aplique, ni al usuario. */
 const finished = (t: Turn) =>
-  !!t.error ||
-  !!t.results ||
-  (!!t.actions && !t.pending && !t.actions.some(asking) && t.actions.every((a) => a.error));
+  !t.actions?.some(recommending) &&
+  (!!t.error ||
+    !!t.results ||
+    (!!t.actions && !t.pending && !t.actions.some(asking) && !t.actions.some(applicable)));
+
+const WORDS: Record<Kind, { icon: string; owned: string; done: string }> = {
+  juego: { icon: "🎮", owned: "Ya lo tienes pendiente", done: "✅ Apuntado como pendiente" },
+  serie: { icon: "📺", owned: "Ya la tienes pendiente", done: "✅ Apuntada como pendiente" },
+  pelicula: { icon: "🎬", owned: "Ya la tienes pendiente", done: "✅ Apuntada como pendiente" },
+};
+
+/** Un «añadir como pendiente» para una recomendación. */
+function noteAction(r: AssistantRecommendation): AssistantAction {
+  return {
+    action: "add",
+    title: r.title,
+    fields: {
+      status: "sin_empezar",
+      completedYear: null,
+      hours: null,
+      console: null,
+      season: null,
+      episode: null,
+      tagsAdd: [],
+      tagsRemove: [],
+      notes: null,
+    },
+    target: null,
+    into: null,
+    summary: `Añadir «${r.title}»: pendiente`,
+    error: null,
+  };
+}
 
 /** Un «añadir» con títulos parecidos espera a que el usuario diga si es uno de ellos. */
 const asking = (a: AssistantAction) => a.action === "add" && !a.error && (a.candidates?.length ?? 0) > 0;
@@ -54,8 +92,9 @@ const EXAMPLES: Record<Kind, string> = {
   juego:
     "Por ejemplo: «Me pasé Celeste en Switch al 100%, unas 30 horas», «He dejado Hades II en pausa» o, si algo está mal, «La portada de Hades es de otro juego» o «Hollow Knight Silksong salió el 4 de septiembre de 2025».",
   serie:
-    "Por ejemplo: «Voy por el capítulo 3 de la segunda de Severance», «Ya terminé Andor» o «Frieren no muestra datos».",
-  pelicula: "Por ejemplo: «Quiero ver Dune parte dos» o «Anoche vi Akira».",
+    "Por ejemplo: «Voy por el capítulo 3 de la segunda de Severance», «Ya terminé Andor», «Frieren no muestra datos» o «Quiero ver algo como Dark».",
+  pelicula:
+    "Por ejemplo: «Quiero ver Dune parte dos», «Anoche vi Akira» o «Recomiéndame algo como Backrooms».",
 };
 
 /**
@@ -115,10 +154,7 @@ export default function LibraryAssistant({
     setBusy(true);
     update(i, { pending: false });
     try {
-      const results = await api.assistantApply(
-        kind,
-        actions.filter((a) => !a.error),
-      );
+      const results = await api.assistantApply(kind, actions.filter(applicable));
       update(i, { results });
       await onChanged();
     } catch (e) {
@@ -150,7 +186,7 @@ export default function LibraryAssistant({
 
   /** Con todo decidido: añadir y cambiar se aplican directamente; borrar y fusionar esperan confirmación. */
   const proceed = async (i: number, actions: AssistantAction[]) => {
-    const valid = actions.filter((a) => !a.error);
+    const valid = actions.filter(applicable);
     const risky = valid.some((a) => a.action === "delete" || a.action === "merge");
     update(i, { actions, pending: valid.length > 0 && risky });
     if (valid.length > 0 && !risky) await apply(i, actions);
@@ -163,6 +199,20 @@ export default function LibraryAssistant({
     );
     update(i, { actions });
     if (!actions.some(asking)) void proceed(i, actions);
+  };
+
+  /** Apunta una recomendación como pendiente (busca su ficha como cualquier «añadir»). */
+  const note = async (i: number, r: AssistantRecommendation) => {
+    const mark = (v: string) =>
+      setTurns((all) => all.map((x, j) => (j === i ? { ...x, noted: { ...x.noted, [r.title]: v } } : x)));
+    mark("busy");
+    try {
+      const [res] = await api.assistantApply(kind, [noteAction(r)]);
+      mark(res?.ok ? "ok" : (res?.detail ?? "no se ha podido apuntar"));
+      await onChanged();
+    } catch (e) {
+      mark(errorText(e));
+    }
   };
 
   const visible = turns.map((t, i) => [t, i] as const).filter(([t]) => !t.hidden);
@@ -199,6 +249,8 @@ export default function LibraryAssistant({
                       const r = t.results?.find((x) => x.summary === a.summary);
                       const icon = a.error
                         ? "⚠️"
+                        : a.action === "recommend"
+                          ? WORDS[kind].icon
                         : r
                           ? r.ok
                             ? "✅"
@@ -217,6 +269,40 @@ export default function LibraryAssistant({
                           )}
                           {r?.detail && (
                             <span className="hint"> — {r.detail}</span>
+                          )}
+                          {recommending(a) && (
+                            <ul className="assistant-recs">
+                              {a.recommendations!.map((rec) => {
+                                const state = t.noted?.[rec.title];
+                                return (
+                                  <li key={rec.title}>
+                                    <span className="rec-text">
+                                      <span className="rec-title">{rec.title}</span>
+                                      {rec.year && <span className="hint"> ({rec.year})</span>}
+                                      {rec.reason && <span className="hint"> — {rec.reason}</span>}
+                                      {rec.because && (
+                                        <span className="hint">
+                                          {" "}
+                                          · como «{rec.because}», que ya {kind === "juego" ? "jugaste" : "viste"}
+                                        </span>
+                                      )}
+                                      {state && state !== "busy" && state !== "ok" && (
+                                        <span className="hint"> — no se ha podido apuntar: {state}</span>
+                                      )}
+                                    </span>
+                                    {rec.owned ? (
+                                      <span className="hint small">{WORDS[kind].owned}</span>
+                                    ) : state === "ok" ? (
+                                      <span className="hint small">{WORDS[kind].done}</span>
+                                    ) : (
+                                      <button onClick={() => note(i, rec)} disabled={state === "busy"}>
+                                        {state === "busy" ? "Apuntando…" : "＋ Apuntar"}
+                                      </button>
+                                    )}
+                                  </li>
+                                );
+                              })}
+                            </ul>
                           )}
                           {asking(a) && (
                             <div className="assistant-candidates">
@@ -262,7 +348,7 @@ export default function LibraryAssistant({
                     !t.pending &&
                     !t.error &&
                     !t.actions.some(asking) &&
-                    t.actions.some((a) => !a.error) && (
+                    t.actions.some(applicable) && (
                       <p className="hint">
                         ⏳ Aplicando… buscar ficha, portada, tráiler y fecha
                         puede tardar. Este aviso se queda hasta que termine.
