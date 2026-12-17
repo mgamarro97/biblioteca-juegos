@@ -2,6 +2,8 @@ import { FormEvent, useMemo, useState } from "react";
 import { api, DEFAULT_CONSOLES, errorText, Game, isOwn, Kind, openExternal, PLATFORM_LABELS, Wish, watchSummary } from "../api";
 import Cover from "./Cover";
 import { ReleaseLabel, TrailerPlayer } from "./Trailer";
+import { useIncremental } from "../hooks/useIncremental";
+import { notify } from "./Notice";
 
 interface Props {
   kind: Kind;
@@ -28,7 +30,6 @@ export default function Wishlist({ kind, wishes, games, onChanged, onError }: Pr
   const [query, setQuery] = useState("");
   const [adding, setAdding] = useState(false);
   const [busy, setBusy] = useState(false);
-  const [message, setMessage] = useState<string | null>(null);
   const empty = { title: "", console: "", storeLabel: "", url: "", notes: "" };
   const [form, setForm] = useState(empty);
   const [playing, setPlaying] = useState<Wish | null>(null);
@@ -36,19 +37,23 @@ export default function Wishlist({ kind, wishes, games, onChanged, onError }: Pr
   const platforms = useMemo(() => [...new Set(wishes.map((w) => w.platform))].sort(), [wishes]);
   const owned = useMemo(() => new Set(games.map((g) => norm(g.title))), [games]);
   const q = query.trim().toLowerCase();
-  const shown = wishes.filter(
-    (w) =>
-      (!platform || w.platform === platform) &&
-      (!onlyDiscount || (w.discountPct ?? 0) > 0) &&
-      (!q || w.title.toLowerCase().includes(q)),
+  const shown = useMemo(
+    () =>
+      wishes.filter(
+        (w) =>
+          (!platform || w.platform === platform) &&
+          (!onlyDiscount || (w.discountPct ?? 0) > 0) &&
+          (!q || w.title.toLowerCase().includes(q)),
+      ),
+    [wishes, platform, onlyDiscount, q],
   );
+  const { visible, sentinel } = useIncremental(shown);
 
   const run = async (f: () => Promise<string | void>) => {
     setBusy(true);
-    setMessage(null);
     try {
       const m = await f();
-      if (m) setMessage(m);
+      if (m) notify("ok", m);
       await onChanged();
     } catch (e) {
       onError(errorText(e));
@@ -85,7 +90,6 @@ export default function Wishlist({ kind, wishes, games, onChanged, onError }: Pr
 
   return (
     <section className={`list kind-${kind}`}>
-      {message && <div className="banner ok">{message}</div>}
       <div className="filters">
         <input type="search" placeholder="Buscar…" value={query} onChange={(e) => setQuery(e.target.value)} />
         <select value={platform} onChange={(e) => setPlatform(e.target.value)}>
@@ -167,11 +171,11 @@ export default function Wishlist({ kind, wishes, games, onChanged, onError }: Pr
       <p className="summary">{shown.length} juegos</p>
       {wishes.length === 0 && !adding && (
         <div className="empty">
-          <p>No tienes deseados todavía. {isGame ? "Sincroniza Steam o añade los tuyos." : "Añade los que quieras ver."}</p>
+          <p>{isGame ? "No tienes deseados todavía. Sincroniza Steam o añade los tuyos." : "Tu lista está vacía. Añade lo que quieras ver."}</p>
         </div>
       )}
       <div className="grid">
-        {shown.map((w) => (
+        {visible.map((w) => (
           <div key={`${w.platform}:${w.externalId}`} className="card">
             <Cover url={w.coverUrl} title={w.title} />
             <div className="card-body">
@@ -211,6 +215,7 @@ export default function Wishlist({ kind, wishes, games, onChanged, onError }: Pr
           </div>
         ))}
       </div>
+      <div ref={sentinel} className="grid-sentinel" />
       {playing?.trailerUrl && <TrailerPlayer url={playing.trailerUrl} title={playing.title} onClose={() => setPlaying(null)} />}
     </section>
   );

@@ -6,6 +6,7 @@ import Wishlist from "./components/Wishlist";
 import SettingsView from "./components/SettingsView";
 import { isPreview, resetPreview } from "./preview";
 import "./styles.css";
+import Toasts, { notify } from "./components/Notice";
 
 type Tab = "biblioteca" | "backlog" | "deseados" | "ajustes";
 
@@ -28,7 +29,7 @@ export default function App() {
   const [games, setGames] = useState<Game[]>([]);
   const [wishes, setWishes] = useState<Wish[]>([]);
   const [tags, setTags] = useState<Tag[]>([]);
-  const [error, setError] = useState<string | null>(null);
+  const setError = useCallback((e: string) => notify("error", e), []);
   const [chatOpen, setChatOpenState] = useState(() => {
     try {
       return localStorage.getItem(CHAT_KEY) !== "0";
@@ -83,7 +84,12 @@ export default function App() {
   const items = games.filter((g) => g.kind === kind);
   const wished = wishes.filter((w) => w.kind === kind);
   const backlog = kind === "juego" ? items.filter(inBacklog) : [];
-  const activeTab = tab === "backlog" && kind !== "juego" ? "biblioteca" : tab;
+  // Películas: una sola pestaña, "Mi lista", con todas las películas.
+  const hasWishTab = kind !== "pelicula";
+  const activeTab =
+    (tab === "backlog" && kind !== "juego") || (tab === "deseados" && !hasWishTab) ? "biblioteca" : tab;
+  const libraryLabel = kind === "serie" ? "En curso" : kind === "pelicula" ? "Mi lista" : "Biblioteca";
+  const wishLabel = kind === "juego" ? "Deseados" : "Mi lista";
 
   return (
     <div className="app">
@@ -97,16 +103,18 @@ export default function App() {
         </select>
         <nav>
           <button className={activeTab === "biblioteca" ? "active" : ""} onClick={() => setTab("biblioteca")}>
-            Biblioteca <span className="count">{items.length}</span>
+            {libraryLabel} <span className="count">{items.length}</span>
           </button>
           {kind === "juego" && (
             <button className={activeTab === "backlog" ? "active" : ""} onClick={() => setTab("backlog")}>
               Backlog <span className="count">{backlog.length}</span>
             </button>
           )}
-          <button className={activeTab === "deseados" ? "active" : ""} onClick={() => setTab("deseados")}>
-            Deseados <span className="count">{wished.length}</span>
-          </button>
+          {hasWishTab && (
+            <button className={activeTab === "deseados" ? "active" : ""} onClick={() => setTab("deseados")}>
+              {wishLabel} <span className="count">{wished.length}</span>
+            </button>
+          )}
         </nav>
         <button
           className={`settings-btn ${activeTab === "ajustes" ? "active" : ""}`}
@@ -147,11 +155,7 @@ export default function App() {
           <button onClick={() => setNewVersion(null)}>Más tarde</button>
         </div>
       )}
-      {error && (
-        <div className="banner error" onClick={() => setError(null)}>
-          {error}
-        </div>
-      )}
+      <Toasts />
       <main>
         {activeTab === "biblioteca" && (
           <Library key={kind} kind={kind} games={items} tags={tags} onChanged={reload} onError={setError} />

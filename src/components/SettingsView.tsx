@@ -2,6 +2,7 @@ import { useEffect, useState } from "react";
 import { open } from "@tauri-apps/plugin-dialog";
 import { api, enrichAfterImport, errorText, ImportPreview, importText, UpdateInfo, Kind, KINDS, OllamaStatus, openExternal, Settings, statusLabel } from "../api";
 import { isPreview } from "../preview";
+import { notify } from "./Notice";
 
 interface Props {
   onChanged: () => Promise<void>;
@@ -14,7 +15,6 @@ export default function SettingsView({ onChanged, onError }: Props) {
   const [steamUser, setSteamUser] = useState("");
   const [epicCode, setEpicCode] = useState("");
   const [busy, setBusy] = useState<string | null>(null);
-  const [message, setMessage] = useState<string | null>(null);
   const [excelPath, setExcelPath] = useState<string | null>(null);
   const [preview, setPreview] = useState<ImportPreview | null>(null);
   const [igdbId, setIgdbId] = useState("");
@@ -91,9 +91,8 @@ export default function SettingsView({ onChanged, onError }: Props) {
 
   const task = async (label: string, f: () => Promise<string>) => {
     setBusy(label);
-    setMessage(null);
     try {
-      setMessage(await f());
+      notify("ok", await f());
       await onChanged();
       await load();
     } catch (e) {
@@ -214,7 +213,6 @@ export default function SettingsView({ onChanged, onError }: Props) {
 
   return (
     <div className="settings">
-      {message && <div className="banner ok">{message}</div>}
 
       <section className="panel">
         <h2>Actualizaciones</h2>

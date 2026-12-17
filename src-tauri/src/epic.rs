@@ -287,7 +287,17 @@ impl CatalogItem {
         ORDER
             .iter()
             .find_map(|k| self.key_images.iter().find(|i| i.kind == *k && i.url.starts_with("https://")))
-            .map(|i| i.url.clone())
+            .map(|i| small_image(&i.url))
+    }
+}
+
+/// Las imágenes de Epic son enormes (hasta 2560 px). Su CDN las sirve reducidas
+/// con `resize=1&w=…`, como hace la propia tienda: así la cuadrícula carga mucho menos.
+fn small_image(url: &str) -> String {
+    if url.starts_with("https://cdn1.epicgames.com/") && !url.contains('?') {
+        format!("{url}?resize=1&w=460&quality=medium")
+    } else {
+        url.to_owned()
     }
 }
 
@@ -440,7 +450,7 @@ mod tests {
         )
         .unwrap();
         assert!(item.is_game());
-        assert_eq!(item.cover().unwrap(), "https://cdn1.epicgames.com/w.jpg");
+        assert_eq!(item.cover().unwrap(), "https://cdn1.epicgames.com/w.jpg?resize=1&w=460&quality=medium");
         let dlc: CatalogItem = serde_json::from_str(r#"{"title":"Pack","mainGameItem":{"id":"x"}}"#).unwrap();
         assert!(!dlc.is_game());
         let m: CatalogItem = serde_json::from_str(r#"{"title":"Mod","categories":[{"path":"mods"}]}"#).unwrap();
