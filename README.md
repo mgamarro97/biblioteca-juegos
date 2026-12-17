@@ -1,7 +1,8 @@
 # Biblioteca de juegos
 
-App de escritorio para Windows que junta en un solo sitio los juegos de tus tiendas, con sus horas, y te deja
-añadir tu propio estado, año de completado, notas y etiquetas. También muestra tus listas de deseados.
+App de escritorio para Windows que junta en un solo sitio tus juegos (de tus tiendas, con sus horas), tus series y
+tus películas, y te deja añadir tu propio estado, año de completado, notas y etiquetas. También lleva tus listas de
+deseados de cada categoría.
 No lanza ni instala juegos. Todo se guarda en local, en una base SQLite dentro de `%APPDATA%\com.mgamarro.bibliotecajuegos`.
 
 ## Estado
@@ -11,6 +12,7 @@ No lanza ni instala juegos. Todo se guarda en local, en una base SQLite dentro d
 | Steam | ✅ | ✅ | ✅ (con precio y descuento) |
 | Excel de seguimiento | ✅ | ✅ | — |
 | Deseados propios | — | — | ✅ (cualquier consola) |
+| Series y películas | ✅ (Excel o a mano) | — | ✅ (a mano) |
 | GOG | fase 2 | fase 2 (vía GOG Galaxy) | fase 2 |
 | Epic | fase 3 | fase 3 | por confirmar |
 | EA App | fase 4 | por confirmar | por confirmar |

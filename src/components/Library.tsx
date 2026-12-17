@@ -1,18 +1,75 @@
-import { useMemo, useState } from "react";
-import { effectiveMinutes, formatHours, Game, PLATFORM_LABELS, sourceLabel, Status, STATUS_LABELS, Tag } from "../api";
+import { FormEvent, useMemo, useState } from "react";
+import {
+  api,
+  effectiveMinutes,
+  errorText,
+  formatHours,
+  Game,
+  Kind,
+  KINDS,
+  PLATFORM_LABELS,
+  sourceLabel,
+  statusesFor,
+  statusLabel,
+  Tag,
+} from "../api";
 import Cover from "./Cover";
 import GameDetail from "./GameDetail";
 
 type Sort = "titulo" | "horas" | "anio" | "reciente";
 
 interface Props {
+  kind: Kind;
   games: Game[];
   tags: Tag[];
   onChanged: () => Promise<void>;
   onError: (e: string) => void;
 }
 
-export default function Library({ games, tags, onChanged, onError }: Props) {
+export default function Library({ kind, games, tags, onChanged, onError }: Props) {
+  const isGame = kind === "juego";
+  const one = KINDS.find((k) => k.id === kind)!.one;
+  const [adding, setAdding] = useState<string | null>(null);
+  const [saving, setSaving] = useState(false);
+  const kindTags = useMemo(() => {
+    const names = new Set(games.flatMap((g) => g.tags));
+    return tags.filter((t) => names.has(t.name));
+  }, [games, tags]);
+
+  const addItem = async (e: FormEvent) => {
+    e.preventDefault();
+    if (!adding?.trim()) return;
+    setSaving(true);
+    try {
+      await api.addItem(kind, adding);
+      setAdding(null);
+      await onChanged();
+    } catch (err) {
+      onError(errorText(err));
+    } finally {
+      setSaving(false);
+    }
+  };
+
+  const addForm = (
+    <form className="add-item" onSubmit={addItem}>
+      {adding == null ? (
+        <button type="button" className="primary" onClick={() => setAdding("")}>
+          Añadir {one}
+        </button>
+      ) : (
+        <>
+          <input autoFocus placeholder="Nombre" value={adding} onChange={(e) => setAdding(e.target.value)} />
+          <button type="submit" className="primary" disabled={saving || !adding.trim()}>
+            {saving ? "Añadiendo…" : "Añadir"}
+          </button>
+          <button type="button" onClick={() => setAdding(null)}>
+            Cancelar
+          </button>
+        </>
+      )}
+    </form>
+  );
   const [query, setQuery] = useState("");
   const [platform, setPlatform] = useState("");
   const [status, setStatus] = useState("");
@@ -62,8 +119,12 @@ export default function Library({ games, tags, onChanged, onError }: Props) {
   if (games.length === 0) {
     return (
       <div className="empty">
-        <p>Tu biblioteca está vacía.</p>
-        <p>Ve a <strong>Ajustes e importación</strong> para conectar Steam o importar tu Excel.</p>
+        <p>No hay nada aquí todavía.</p>
+        <p>
+          Importa tu Excel desde <strong>Ajustes e importación</strong>
+          {isGame ? ", conecta Steam" : ""} o añade uno a mano.
+        </p>
+        {addForm}
       </div>
     );
   }
@@ -94,9 +155,9 @@ export default function Library({ games, tags, onChanged, onError }: Props) {
           <select value={status} onChange={(e) => setStatus(e.target.value)}>
             <option value="">Todos los estados</option>
             <option value="_none">Sin estado</option>
-            {(Object.keys(STATUS_LABELS) as Status[]).map((s) => (
+            {statusesFor(kind).map((s) => (
               <option key={s} value={s}>
-                {STATUS_LABELS[s]}
+                {statusLabel(kind, s)}
               </option>
             ))}
           </select>
@@ -104,13 +165,13 @@ export default function Library({ games, tags, onChanged, onError }: Props) {
             <option value="">Cualquier año</option>
             {years.map((y) => (
               <option key={y} value={y}>
-                Completado en {y}
+                Terminado en {y}
               </option>
             ))}
           </select>
           <select value={tag} onChange={(e) => setTag(e.target.value)}>
             <option value="">Todas las etiquetas</option>
-            {tags.map((t) => (
+            {kindTags.map((t) => (
               <option key={t.name} value={t.name}>
                 {t.name} ({t.count})
               </option>
@@ -118,13 +179,15 @@ export default function Library({ games, tags, onChanged, onError }: Props) {
           </select>
           <select value={sort} onChange={(e) => setSort(e.target.value as Sort)}>
             <option value="titulo">Orden: título</option>
-            <option value="horas">Orden: horas</option>
+            {isGame && <option value="horas">Orden: horas</option>}
             <option value="anio">Orden: año de completado</option>
-            <option value="reciente">Orden: jugado recientemente</option>
+            {isGame && <option value="reciente">Orden: jugado recientemente</option>}
           </select>
+          {addForm}
         </div>
         <p className="summary">
-          {shown.length} juegos · {formatHours(totalMinutes)}
+          {shown.length} {KINDS.find((k) => k.id === kind)!.label.toLowerCase()}
+          {isGame && ` · ${formatHours(totalMinutes)}`}
         </p>
         <div className="grid">
           {shown.map((g) => {
@@ -138,11 +201,12 @@ export default function Library({ games, tags, onChanged, onError }: Props) {
                   </span>
                   <span className="meta">
                     <span className={`platform p-${g.platform}`}>{sourceLabel(g)}</span>
-                    <span>{formatHours(effectiveMinutes(g))}</span>
+                    {isGame && <span>{formatHours(effectiveMinutes(g))}</span>}
+                    {!isGame && g.meta?.releaseYear && <span>{g.meta.releaseYear}</span>}
                   </span>
                   {g.status && (
                     <span className={`status s-${g.status}`}>
-                      {STATUS_LABELS[g.status]}
+                      {statusLabel(kind, g.status)}
                       {g.completedYear ? ` · ${g.completedYear}` : ""}
                     </span>
                   )}
@@ -155,6 +219,7 @@ export default function Library({ games, tags, onChanged, onError }: Props) {
       {current && (
         <GameDetail
           key={selected}
+          kind={kind}
           game={current}
           allTags={tags}
           onClose={() => setSelected(null)}

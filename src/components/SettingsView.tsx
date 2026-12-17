@@ -1,6 +1,6 @@
 import { useEffect, useState } from "react";
 import { open } from "@tauri-apps/plugin-dialog";
-import { api, errorText, ImportPreview, openExternal, Settings, STATUS_LABELS } from "../api";
+import { api, errorText, ImportPreview, Kind, KINDS, openExternal, Settings, statusLabel } from "../api";
 import { isPreview } from "../preview";
 
 interface Props {
@@ -18,6 +18,7 @@ export default function SettingsView({ onChanged, onError }: Props) {
   const [preview, setPreview] = useState<ImportPreview | null>(null);
   const [igdbId, setIgdbId] = useState("");
   const [igdbSecret, setIgdbSecret] = useState("");
+  const [tmdbKey, setTmdbKey] = useState("");
 
   const load = async () => {
     const s = await api.getSettings();
@@ -82,7 +83,7 @@ export default function SettingsView({ onChanged, onError }: Props) {
     task("excel-apply", async () => {
       const r = await api.applyExcelImport(excelPath!);
       setPreview(null);
-      let msg = `Importado: ${r.matched} juegos enlazados con tus tiendas y ${r.manual} añadidos como juegos del Excel.`;
+      let msg = `Importado: ${r.matched} juegos enlazados con tus tiendas, ${r.manual} juegos del Excel, ${r.series} series y ${r.movies} películas.`;
       if (r.keptPlatformHours) msg += ` En ${r.keptPlatformHours} se mantienen las horas de la tienda.`;
       return msg;
     });
@@ -100,10 +101,18 @@ export default function SettingsView({ onChanged, onError }: Props) {
       return "IGDB conectado.";
     });
 
-  const fetchMeta = () =>
-    task("meta", async () => {
-      const r = await api.fetchMissingMetadata();
-      return `Fichas encontradas: ${r.found}. Sin coincidencia exacta: ${r.notFound} (puedes buscarlas a mano desde la ficha de cada juego).`;
+  const saveTmdb = () =>
+    task("tmdb-save", async () => {
+      await api.saveTmdbSettings(tmdbKey);
+      setTmdbKey("");
+      return "TMDB conectado.";
+    });
+
+  const fetchMeta = (kind: Kind) =>
+    task(`meta-${kind}`, async () => {
+      const r = await api.fetchMissingMetadata(kind);
+      const label = KINDS.find((k) => k.id === kind)!.label.toLowerCase();
+      return `Fichas de ${label} encontradas: ${r.found}. Sin coincidencia exacta: ${r.notFound} (puedes buscarlas a mano desde la ficha de cada una).`;
     });
 
   const fetchCovers = () =>
@@ -112,7 +121,9 @@ export default function SettingsView({ onChanged, onError }: Props) {
       return `Portadas encontradas: ${n}.`;
     });
 
-  const matched = preview?.entries.filter((e) => e.matches.length > 0).length ?? 0;
+  const gameEntries = preview?.entries.filter((e) => e.kind === "juego") ?? [];
+  const matched = gameEntries.filter((e) => e.matches.length > 0).length;
+  const count = (k: Kind) => preview?.entries.filter((e) => e.kind === k).length ?? 0;
   const warnings = preview?.entries.filter((e) => e.warnings.length > 0) ?? [];
 
   return (
@@ -152,7 +163,9 @@ export default function SettingsView({ onChanged, onError }: Props) {
       <section className="panel">
         <h2>Importar desde Excel</h2>
         <p className="hint">
-          Se leen las hojas cuyo nombre es un año. Columna A: juego, B: horas, C: notas. El color del juego marca el
+          Se leen las hojas cuyo nombre es un año. Juegos: columna A el nombre, B las horas y C las notas. Pelis, series
+          y animes se localizan por su cabecera (PELIS, SERIES, ANIMES); los animes entran como series con la etiqueta
+          "anime" y la temporada del nombre ("S2-S4") pasa a las notas. Las pelis sin color cuentan como vistas. El color del juego marca el
           estado: verde completado, amarillo en curso, naranja abandonado, azul juego como servicio y sin color pendiente.
           El año de la hoja en verde es el año de completado. Los juegos que no estén en tus tiendas se añaden como
           juegos del Excel. Volver a importar sobrescribe estado, año y notas con lo que diga el Excel.
@@ -168,22 +181,22 @@ export default function SettingsView({ onChanged, onError }: Props) {
           </button>
           {preview && (
             <button className="primary" onClick={applyExcel} disabled={!!busy}>
-              {busy === "excel-apply" ? "Importando…" : `Importar ${preview.entries.length} juegos`}
+              {busy === "excel-apply" ? "Importando…" : `Importar ${preview.entries.length} elementos`}
             </button>
           )}
         </div>
         {preview && (
           <div className="preview">
             <p>
-              Hojas leídas: {preview.sheets.join(", ")}. {preview.entries.length} juegos distintos: {matched} están en tus
-              tiendas y {preview.entries.length - matched} se añadirán como juegos del Excel.
+              Hojas leídas: {preview.sheets.join(", ")}. {gameEntries.length} juegos ({matched} ya están en tus tiendas),{" "}
+              {count("serie")} series (los animes llevan la etiqueta "anime") y {count("pelicula")} películas.
             </p>
             {warnings.length > 0 && (
               <details open>
                 <summary>{warnings.length} avisos para revisar</summary>
                 <ul>
                   {warnings.map((e) => (
-                    <li key={e.key}>
+                    <li key={`${e.kind}:${e.key}`}>
                       <strong>{e.title}</strong>: {e.warnings.join("; ")}
                     </li>
                   ))}
@@ -193,7 +206,8 @@ export default function SettingsView({ onChanged, onError }: Props) {
             <table>
               <thead>
                 <tr>
-                  <th>Juego</th>
+                  <th>Tipo</th>
+                  <th>Título</th>
                   <th>Años</th>
                   <th>Horas</th>
                   <th>Estado</th>
@@ -203,11 +217,12 @@ export default function SettingsView({ onChanged, onError }: Props) {
               </thead>
               <tbody>
                 {preview.entries.map((e) => (
-                  <tr key={e.key}>
+                  <tr key={`${e.kind}:${e.key}`}>
+                    <td>{KINDS.find((k) => k.id === e.kind)?.one}</td>
                     <td title={e.notes ?? ""}>{e.title}</td>
                     <td>{e.years.join(", ")}</td>
                     <td>{e.hours?.toLocaleString("es-ES") ?? "—"}</td>
-                    <td>{e.status ? STATUS_LABELS[e.status] : "—"}</td>
+                    <td>{e.status ? statusLabel(e.kind, e.status) : "—"}</td>
                     <td>{e.completedYear ?? "—"}</td>
                     <td>{e.matches.map((m) => m.platform).join(", ") || "—"}</td>
                   </tr>
@@ -242,14 +257,41 @@ export default function SettingsView({ onChanged, onError }: Props) {
           <button onClick={saveIgdb} disabled={!!busy || !igdbId.trim() || !igdbSecret.trim()}>
             {busy === "igdb-save" ? "Comprobando…" : "Guardar y comprobar"}
           </button>
-          <button className="primary" onClick={fetchMeta} disabled={!!busy || !settings?.igdbConfigured}>
-            {busy === "meta" ? "Buscando fichas… (unos minutos)" : "Buscar fichas que faltan"}
+          <button className="primary" onClick={() => fetchMeta("juego")} disabled={!!busy || !settings?.igdbConfigured}>
+            {busy === "meta-juego" ? "Buscando fichas… (unos minutos)" : "Buscar fichas de juegos que faltan"}
           </button>
         </div>
         <p className="hint">
           La búsqueda automática solo acepta nombres que coinciden exactamente (también en otros idiomas). Para el resto,
           abre el juego y pulsa "Buscar ficha y portada".
         </p>
+      </section>
+
+      <section className="panel">
+        <h2>Fichas y pósters de series y películas (TMDB)</h2>
+        <p className="hint">
+          TMDB da póster, año, géneros y sinopsis en español. Es gratis:{" "}
+          <a href="#" onClick={(e) => (e.preventDefault(), openExternal("https://www.themoviedb.org/settings/api"))}>
+            pide una clave aquí
+          </a>{" "}
+          (tipo "Developer", uso personal) y pega la "API Key" o el "API Read Access Token".
+          {settings?.tmdbConfigured && " TMDB ya está conectado."}
+        </p>
+        <label>
+          Clave de TMDB
+          <input type="password" value={tmdbKey} onChange={(e) => setTmdbKey(e.target.value)} autoComplete="off" />
+        </label>
+        <div className="actions">
+          <button onClick={saveTmdb} disabled={!!busy || !tmdbKey.trim()}>
+            {busy === "tmdb-save" ? "Comprobando…" : "Guardar y comprobar"}
+          </button>
+          <button className="primary" onClick={() => fetchMeta("serie")} disabled={!!busy || !settings?.tmdbConfigured}>
+            {busy === "meta-serie" ? "Buscando…" : "Buscar fichas de series"}
+          </button>
+          <button className="primary" onClick={() => fetchMeta("pelicula")} disabled={!!busy || !settings?.tmdbConfigured}>
+            {busy === "meta-pelicula" ? "Buscando…" : "Buscar fichas de películas"}
+          </button>
+        </div>
       </section>
 
       <section className="panel">

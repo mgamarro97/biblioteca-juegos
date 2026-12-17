@@ -14,6 +14,34 @@ export type Status =
   | "abandonado"
   | "live_service";
 
+export type Kind = "juego" | "serie" | "pelicula";
+
+export const KINDS: { id: Kind; label: string; one: string }[] = [
+  { id: "juego", label: "Juegos", one: "juego" },
+  { id: "serie", label: "Series", one: "serie" },
+  { id: "pelicula", label: "Películas", one: "película" },
+];
+
+const KIND_STATUS: Record<Kind, Partial<Record<Status, string>>> = {
+  juego: {},
+  serie: {
+    jugando: "Viendo",
+    completado: "Terminada",
+    abandonado: "Abandonada",
+    live_service: "En emisión",
+  },
+  pelicula: { completado: "Vista", abandonado: "Abandonada" },
+};
+
+const KIND_STATUSES: Record<Kind, Status[]> = {
+  juego: ["sin_empezar", "jugando", "en_pausa", "completado", "completado_100", "abandonado", "live_service"],
+  serie: ["sin_empezar", "jugando", "en_pausa", "live_service", "completado", "abandonado"],
+  pelicula: ["sin_empezar", "completado", "abandonado"],
+};
+
+export const statusesFor = (kind: Kind) => KIND_STATUSES[kind];
+export const statusLabel = (kind: Kind, s: Status) => KIND_STATUS[kind][s] ?? STATUS_LABELS[s];
+
 export const STATUS_LABELS: Record<Status, string> = {
   sin_empezar: "Pendiente",
   jugando: "En curso",
@@ -30,9 +58,18 @@ export const PLATFORM_LABELS: Record<string, string> = {
   epic: "Epic",
   ea: "EA",
   manual: "Excel",
+  manual_serie: "Excel",
+  manual_pelicula: "Excel",
+  propio_juego: "Propio",
+  propio_serie: "Propio",
+  propio_pelicula: "Propio",
 };
 
+export const isOwn = (platform: string) => platform.startsWith("propio_");
+export const isLocal = (platform: string) => isOwn(platform) || platform.startsWith("manual");
+
 export interface Game {
+  kind: Kind;
   platform: string;
   externalId: string;
   title: string;
@@ -60,6 +97,7 @@ export interface GameMeta {
 }
 
 export interface Wish {
+  kind: Kind;
   platform: string;
   externalId: string;
   title: string;
@@ -76,6 +114,7 @@ export interface Wish {
 }
 
 export interface NewWish {
+  kind: Kind;
   title: string;
   console: string | null;
   storeLabel: string | null;
@@ -93,6 +132,7 @@ export interface Settings {
   steamId: string | null;
   steamLastSync: number | null;
   igdbConfigured: boolean;
+  tmdbConfigured: boolean;
   consoles: string[];
 }
 
@@ -104,7 +144,9 @@ export interface MatchRef {
 }
 
 export interface ImportEntry {
+  kind: Kind;
   key: string;
+  tags: string[];
   title: string;
   years: number[];
   hours: number | null;
@@ -124,6 +166,8 @@ export interface ImportSummary {
   matched: number;
   manual: number;
   keptPlatformHours: number;
+  series: number;
+  movies: number;
 }
 
 export interface SyncResult {
@@ -140,7 +184,7 @@ export function effectiveMinutes(g: Game): number {
 
 /** Etiqueta de origen de un juego: la consola si la sabemos, si no la tienda. */
 export function sourceLabel(g: Game): string {
-  if (g.platform === "manual") return g.console ?? "Excel";
+  if (isLocal(g.platform) && g.console) return g.console;
   return PLATFORM_LABELS[g.platform] ?? g.platform;
 }
 
@@ -172,14 +216,18 @@ export const api = {
   applyExcelImport: (path: string) => invoke<ImportSummary>("apply_excel_import", { path }),
   syncWishlists: () => invoke<number>("sync_wishlists"),
   addWish: (w: NewWish) => invoke<void>("add_wish", { ...w }),
-  removeWish: (externalId: string) => invoke<void>("remove_wish", { externalId }),
+  removeWish: (platform: string, externalId: string) => invoke<void>("remove_wish", { platform, externalId }),
+  addItem: (kind: Kind, title: string) => invoke<void>("add_item", { kind, title }),
+  deleteItem: (k: Key) => invoke<void>("delete_item", { ...k }),
+  saveTmdbSettings: (key: string) => invoke<void>("save_tmdb_settings", { key }),
   saveIgdbSettings: (clientId: string, clientSecret: string) =>
     invoke<void>("save_igdb_settings", { clientId, clientSecret }),
-  searchMetadata: (title: string) => invoke<GameMeta[]>("search_metadata", { title }),
+  searchMetadata: (kind: Kind, title: string) => invoke<GameMeta[]>("search_metadata", { kind, title }),
   applyMetadata: (k: Key, meta: GameMeta) => invoke<void>("apply_metadata", { ...k, meta }),
   clearMetadata: (k: Key) => invoke<void>("clear_metadata", { ...k }),
   setConsole: (k: Key, console: string | null) => invoke<void>("set_console", { ...k, console }),
-  fetchMissingMetadata: () => invoke<{ found: number; notFound: number }>("fetch_missing_metadata"),
+  fetchMissingMetadata: (kind: Kind) =>
+    invoke<{ found: number; notFound: number }>("fetch_missing_metadata", { kind }),
   linkExcelGames: () => invoke<number>("link_excel_games"),
   fetchMissingCovers: () => invoke<number>("fetch_missing_covers"),
 };

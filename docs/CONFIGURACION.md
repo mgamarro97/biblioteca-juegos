@@ -8,7 +8,8 @@ de tu ordenador: se guardan en la base de datos local de la app.
 | [1. Instalar la app](#1-instalar-la-app) | Todo | Sí |
 | [2. Conectar Steam](#2-conectar-steam) | Biblioteca, horas y deseados de Steam | No |
 | [3. Conectar IGDB](#3-conectar-igdb) | Portadas y fichas de juegos de consola | Muy recomendable |
-| [4. Importar tu Excel](#4-importar-tu-excel) | Historial de horas, estados y años | No |
+| [3b. Conectar TMDB](#3b-conectar-tmdb) | Pósters y fichas de series y películas | Muy recomendable |
+| [4. Importar tu Excel](#4-importar-tu-excel) | Historial de juegos, series y películas | No |
 | [5. Buscar fichas y portadas](#5-buscar-fichas-y-portadas) | Portadas de los juegos del Excel | No |
 
 ## 1. Instalar la app
@@ -68,6 +69,17 @@ PS2, PS3, GBA, NDS, 3DS y Switch. Es gratis.
 
 El secreto solo se muestra una vez en Twitch. Si lo pierdes, genera otro y vuelve a guardarlo en la app.
 
+## 3b. Conectar TMDB
+
+TMDB es la base de datos de cine y series. De ahí salen el póster, el año, los géneros y la sinopsis, en español.
+
+1. Crea una cuenta gratuita en <https://www.themoviedb.org/signup>.
+2. Ve a <https://www.themoviedb.org/settings/api> y pide una clave de tipo **Developer** (uso personal). Te pedirá una
+   descripción corta y una web: vale cualquier texto y `http://localhost`.
+3. Copia la **API Key** (o el **API Read Access Token**, la app acepta los dos).
+4. En la app, ve a **Ajustes e importación → Fichas y pósters de series y películas**, pégala y pulsa
+   **Guardar y comprobar**.
+
 ## 4. Importar tu Excel
 
 En **Ajustes e importación → Importar desde Excel**, pulsa **Elegir fichero .xlsx**. Antes de guardar nada verás
@@ -75,7 +87,12 @@ una vista previa con todos los juegos y los avisos.
 
 Formato que entiende:
 - Solo las hojas cuyo nombre es un año (2019, 2020…). Las demás (TIERS, LIVE…) se ignoran.
-- Columna A: nombre del juego. Columna B: horas jugadas ese año. Columna C: notas.
+- Juegos: columna A el nombre, B las horas jugadas ese año, C las notas.
+- Películas, series y animes: se localizan por la cabecera de la fila 1 (PELIS, SERIES, ANIMES / DIBUS). La columna
+  de al lado se guarda como nota (plataforma, episodios…).
+- Los animes entran como series con la etiqueta "anime". La temporada del final del nombre ("Community S2-S4") se
+  quita para juntar todas las temporadas en una sola serie, y se guarda en las notas de ese año.
+- Las películas sin color cuentan como vistas ese año, salvo en hojas de años futuros, que son pendientes.
 - El color de fondo del nombre es el estado:
 
 | Color | Estado |
@@ -97,7 +114,13 @@ con lo que diga el Excel; las etiquetas no se tocan.
 
 ## 5. Buscar fichas y portadas
 
-- Con IGDB conectado, pulsa **Buscar fichas que faltan**. Tarda unos minutos con 300 juegos (IGDB permite 4
+Arriba a la izquierda eliges la categoría: **Juegos**, **Series** o **Películas**. Cada una tiene su biblioteca y sus
+deseados, con los mismos filtros, estados, notas y etiquetas. Con **Añadir** puedes meter a mano lo que no esté en el
+Excel ni en ninguna tienda; lo añadido a mano se puede quitar desde su ficha.
+
+
+- Series y películas: con TMDB conectado, pulsa **Buscar fichas de series** o **de películas**.
+- Juegos: con IGDB conectado, pulsa **Buscar fichas de juegos que faltan**. Tarda unos minutos con 300 juegos (IGDB permite 4
   consultas por segundo). Solo guarda coincidencias exactas de nombre, también con nombres en otros idiomas.
 - Para los que no encuentre, abre el juego en la biblioteca y pulsa **Buscar ficha y portada**: puedes cambiar el
   texto de búsqueda (en inglés suele ir mejor) y elegir el resultado correcto.
@@ -116,5 +139,6 @@ hacer una copia de seguridad, cierra la app y copia ese fichero. Para empezar de
 | "Steam no devolvió juegos" | Pon "Detalles de juegos" en Público en la privacidad de tu perfil. |
 | La lista de deseados de Steam sale vacía | Revisa que tu lista de deseados no sea privada en la misma página de privacidad. |
 | "IGDB rechazó el Client ID o el Client Secret" | Genera un secreto nuevo en Twitch y guárdalo otra vez. |
+| "TMDB rechazó la clave" | Copia otra vez la API Key desde <https://www.themoviedb.org/settings/api>. |
 | Un juego del Excel no se enlaza con Steam | Los nombres no coinciden. Cambia el nombre en el Excel y reimporta, o pon el estado en el juego de Steam. |
 | Un juego no tiene portada | Ábrelo y usa "Buscar ficha y portada" con otro nombre. |

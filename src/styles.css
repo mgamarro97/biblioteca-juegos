@@ -148,3 +148,9 @@ input[type="checkbox"] { -webkit-appearance: auto; appearance: auto; }
 .results img, .results .thumb { width: 36px; height: 48px; object-fit: cover; border-radius: 3px; background: var(--panel-2); flex: none; }
 .results span { display: flex; flex-direction: column; }
 .results small { color: var(--muted); }
+.kind-select { font-size: 17px; font-weight: 700; background-color: transparent; border-color: transparent; padding-left: 4px; }
+.kind-select:hover { border-color: var(--line); }
+.kind-select option { background: var(--panel); font-size: 14px; font-weight: 400; }
+.add-item { display: flex; gap: 6px; margin-left: auto; }
+.empty .add-item { justify-content: center; margin: 16px auto 0; }
+button.danger { border-color: #7a3a3a; color: #f0a0a0; align-self: flex-start; }

@@ -120,6 +120,8 @@ pub struct SyncedWish {
 #[derive(Debug, Serialize, Deserialize, PartialEq)]
 #[serde(rename_all = "camelCase")]
 pub struct GameView {
+    /// juego, serie o pelicula (se deduce de la plataforma).
+    pub kind: String,
     pub platform: String,
     pub external_id: String,
     pub title: String,
@@ -155,6 +157,7 @@ pub struct GameMeta {
 #[derive(Debug, Serialize, PartialEq)]
 #[serde(rename_all = "camelCase")]
 pub struct WishView {
+    pub kind: String,
     pub platform: String,
     pub external_id: String,
     pub title: String,
@@ -333,8 +336,10 @@ impl Db {
                 .map(|s| s.split('\u{1f}').map(str::to_owned).collect())
                 .unwrap_or_default();
             tags.sort_by_key(|t| t.to_lowercase());
+            let platform: String = r.get(0)?;
             Ok(GameView {
-                platform: r.get(0)?,
+                kind: crate::kinds::kind_of(&platform).to_owned(),
+                platform,
                 external_id: r.get(1)?,
                 title: r.get(2)?,
                 playtime_minutes: r.get(3)?,
@@ -364,9 +369,33 @@ impl Db {
         Ok(rows.collect::<Result<_, _>>()?)
     }
 
+    /// Añade a mano un juego, serie o película a la biblioteca. Devuelve (plataforma, id).
+    pub fn add_own_item(&self, kind: &str, title: &str) -> AppResult<(String, String)> {
+        let title = title.trim();
+        let key = crate::import_excel::normalize_title(title);
+        if key.is_empty() {
+            return Err(AppError::Invalid("Escribe el nombre".into()));
+        }
+        let exists: bool = self.conn().query_row(
+            "SELECT COUNT(*) FROM games WHERE external_id = ?1 AND platform IN (?2, ?3)",
+            params![key, crate::kinds::own_platform(kind), crate::kinds::excel_platform(kind)],
+            |r| r.get::<_, i64>(0).map(|n| n > 0),
+        )?;
+        if exists {
+            return Err(AppError::Invalid(format!("\"{title}\" ya está en la biblioteca")));
+        }
+        let platform = crate::kinds::own_platform(kind);
+        self.conn().execute(
+            "INSERT INTO games (platform, external_id, title, playtime_minutes, synced_at) VALUES (?1, ?2, ?3, 0, ?4)",
+            params![platform, key, title, now()],
+        )?;
+        Ok((platform.to_owned(), key))
+    }
+
     /// Añade un deseado propio. Devuelve su id.
     pub fn add_manual_wish(
         &self,
+        kind: &str,
         title: &str,
         console: Option<&str>,
         store_label: Option<&str>,
@@ -388,17 +417,29 @@ impl Db {
         let id = format!("{ts}-{}", conn.query_row("SELECT COUNT(*) FROM wishlist", [], |r| r.get::<_, i64>(0))?);
         conn.execute(
             "INSERT INTO wishlist (platform, external_id, title, added_at, store_url, store_label, notes, console, synced_at)
-             VALUES ('manual', ?1, ?2, ?3, ?4, ?5, ?6, ?7, ?3)",
-            params![id, title, ts, url, clean(store_label), clean(notes), clean(console)],
+             VALUES (?8, ?1, ?2, ?3, ?4, ?5, ?6, ?7, ?3)",
+            params![
+                id,
+                title,
+                ts,
+                url,
+                clean(store_label),
+                clean(notes),
+                clean(console),
+                crate::kinds::own_platform(kind)
+            ],
         )?;
         Ok(id)
     }
 
     /// Quita un deseado propio. Los de las tiendas se quitan desde la tienda.
-    pub fn remove_manual_wish(&self, external_id: &str) -> AppResult<()> {
+    pub fn remove_manual_wish(&self, platform: &str, external_id: &str) -> AppResult<()> {
+        if !crate::kinds::is_local_platform(platform) {
+            return Err(AppError::Invalid("Los deseados de una tienda se quitan desde la tienda".into()));
+        }
         self.conn().execute(
-            "DELETE FROM wishlist WHERE platform = 'manual' AND external_id = ?1",
-            params![external_id],
+            "DELETE FROM wishlist WHERE platform = ?1 AND external_id = ?2",
+            params![platform, external_id],
         )?;
         Ok(())
     }
@@ -419,8 +460,10 @@ impl Db {
              FROM wishlist ORDER BY COALESCE(priority, 1e9), title COLLATE NOCASE",
         )?;
         let rows = stmt.query_map([], |r| {
+            let platform: String = r.get(0)?;
             Ok(WishView {
-                platform: r.get(0)?,
+                kind: crate::kinds::kind_of(&platform).to_owned(),
+                platform,
                 external_id: r.get(1)?,
                 title: r.get(2)?,
                 added_at: r.get(3)?,
@@ -750,16 +793,17 @@ mod tests {
     #[test]
     fn manual_wishes_survive_store_sync() {
         let db = Db::open_in_memory().unwrap();
-        let id = db.add_manual_wish("  Metroid Prime 4 ", Some("Switch"), Some("eShop"), None, Some("de salida")).unwrap();
-        assert!(db.add_manual_wish(" ", None, None, None, None).is_err());
-        assert!(db.add_manual_wish("X", None, None, Some("javascript:alert(1)"), None).is_err());
+        let id = db.add_manual_wish("juego", "  Metroid Prime 4 ", Some("Switch"), Some("eShop"), None, Some("de salida")).unwrap();
+        assert!(db.add_manual_wish("juego", " ", None, None, None, None).is_err());
+        assert!(db.add_manual_wish("juego", "X", None, None, Some("javascript:alert(1)"), None).is_err());
         db.replace_wishlist("steam", &[]).unwrap();
         let w = db.list_wishlist().unwrap();
         assert_eq!(w.len(), 1);
         assert_eq!(w[0].title, "Metroid Prime 4");
         assert_eq!(w[0].console.as_deref(), Some("Switch"));
         assert_eq!(w[0].store_label.as_deref(), Some("eShop"));
-        db.remove_manual_wish(&id).unwrap();
+        assert!(db.remove_manual_wish("steam", &id).is_err());
+        db.remove_manual_wish("propio_juego", &id).unwrap();
         assert!(db.list_wishlist().unwrap().is_empty());
     }
 
@@ -773,7 +817,8 @@ mod tests {
         )
         .unwrap();
         let db = Db::init(conn).unwrap();
-        db.add_manual_wish("Uno", None, None, None, None).unwrap();
+        db.add_manual_wish("serie", "Uno", None, None, None, None).unwrap();
+        assert_eq!(db.list_wishlist().unwrap()[0].kind, "serie");
     }
 
     #[test]
@@ -798,6 +843,16 @@ mod tests {
         assert_eq!(g.console.as_deref(), Some("GBA"));
         db.clear_meta("manual", "golden sun").unwrap();
         assert!(db.list_games().unwrap()[0].meta.is_none());
+    }
+
+    #[test]
+    fn own_items_by_kind() {
+        let db = Db::open_in_memory().unwrap();
+        db.add_own_item("pelicula", "Akira").unwrap();
+        db.add_own_item("serie", "Akira").unwrap();
+        assert!(db.add_own_item("pelicula", "AKIRA").is_err());
+        let kinds: Vec<String> = db.list_games().unwrap().into_iter().map(|g| g.kind).collect();
+        assert_eq!(kinds, vec!["pelicula", "serie"]);
     }
 
     #[test]

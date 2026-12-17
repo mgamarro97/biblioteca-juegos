@@ -1,8 +1,9 @@
 import { FormEvent, useMemo, useState } from "react";
-import { api, DEFAULT_CONSOLES, errorText, Game, openExternal, PLATFORM_LABELS, Wish } from "../api";
+import { api, DEFAULT_CONSOLES, errorText, Game, isOwn, Kind, openExternal, PLATFORM_LABELS, Wish } from "../api";
 import Cover from "./Cover";
 
 interface Props {
+  kind: Kind;
   wishes: Wish[];
   games: Game[];
   onChanged: () => Promise<void>;
@@ -17,9 +18,10 @@ const norm = (t: string) =>
     .replace(/[^\p{L}\p{N}]+/gu, " ")
     .trim();
 
-const wishSource = (w: Wish) => (w.platform === "manual" ? "Propio" : PLATFORM_LABELS[w.platform] ?? w.platform);
+const wishSource = (w: Wish) => (isOwn(w.platform) || w.platform === "manual" ? "Propio" : PLATFORM_LABELS[w.platform] ?? w.platform);
 
-export default function Wishlist({ wishes, games, onChanged, onError }: Props) {
+export default function Wishlist({ kind, wishes, games, onChanged, onError }: Props) {
+  const isGame = kind === "juego";
   const [platform, setPlatform] = useState("");
   const [onlyDiscount, setOnlyDiscount] = useState(false);
   const [query, setQuery] = useState("");
@@ -63,8 +65,9 @@ export default function Wishlist({ wishes, games, onChanged, onError }: Props) {
     e.preventDefault();
     run(async () => {
       await api.addWish({
+        kind,
         title: form.title,
-        console: form.console || null,
+        console: isGame ? form.console || null : null,
         storeLabel: form.storeLabel || null,
         url: form.url || null,
         notes: form.notes || null,
@@ -83,17 +86,21 @@ export default function Wishlist({ wishes, games, onChanged, onError }: Props) {
           <option value="">Todas las fuentes</option>
           {platforms.map((p) => (
             <option key={p} value={p}>
-              {p === "manual" ? "Propios" : PLATFORM_LABELS[p] ?? p}
+              {isOwn(p) || p === "manual" ? "Propios" : PLATFORM_LABELS[p] ?? p}
             </option>
           ))}
         </select>
+        {isGame && (
         <label className="check">
           <input type="checkbox" checked={onlyDiscount} onChange={(e) => setOnlyDiscount(e.target.checked)} />
           Solo con descuento
         </label>
-        <button onClick={sync} disabled={busy}>
-          {busy ? "Un momento…" : "Sincronizar deseados"}
-        </button>
+        )}
+        {isGame && (
+          <button onClick={sync} disabled={busy}>
+            {busy ? "Un momento…" : "Sincronizar deseados"}
+          </button>
+        )}
         <button className="primary" onClick={() => setAdding((a) => !a)} disabled={busy}>
           {adding ? "Cancelar" : "Añadir deseado"}
         </button>
@@ -108,9 +115,10 @@ export default function Wishlist({ wishes, games, onChanged, onError }: Props) {
               required
               value={form.title}
               onChange={(e) => setForm({ ...form, title: e.target.value })}
-              placeholder="Ej. Metroid Prime 4"
+              placeholder={isGame ? "Ej. Metroid Prime 4" : kind === "serie" ? "Ej. Severance" : "Ej. Akira"}
             />
           </label>
+          {isGame && (
           <label>
             Consola
             <select value={form.console} onChange={(e) => setForm({ ...form, console: e.target.value })}>
@@ -122,12 +130,13 @@ export default function Wishlist({ wishes, games, onChanged, onError }: Props) {
               ))}
             </select>
           </label>
+          )}
           <label>
-            Dónde comprarlo (opcional)
+            {isGame ? "Dónde comprarlo (opcional)" : "Dónde verla (opcional)"}
             <input
               value={form.storeLabel}
               onChange={(e) => setForm({ ...form, storeLabel: e.target.value })}
-              placeholder="Ej. eShop, Wallapop, tienda retro…"
+              placeholder={isGame ? "Ej. eShop, Wallapop, tienda retro…" : "Ej. Netflix, Filmin, cine…"}
             />
           </label>
           <label>
@@ -154,7 +163,7 @@ export default function Wishlist({ wishes, games, onChanged, onError }: Props) {
       <p className="summary">{shown.length} juegos</p>
       {wishes.length === 0 && !adding && (
         <div className="empty">
-          <p>No tienes deseados todavía. Sincroniza Steam o añade los tuyos.</p>
+          <p>No tienes deseados todavía. {isGame ? "Sincroniza Steam o añade los tuyos." : "Añade los que quieras ver."}</p>
         </div>
       )}
       <div className="grid">
@@ -181,8 +190,8 @@ export default function Wishlist({ wishes, games, onChanged, onError }: Props) {
                     Abrir
                   </button>
                 )}
-                {w.platform === "manual" && (
-                  <button onClick={() => run(() => api.removeWish(w.externalId))} disabled={busy}>
+                {(isOwn(w.platform) || w.platform === "manual") && (
+                  <button onClick={() => run(() => api.removeWish(w.platform, w.externalId))} disabled={busy}>
                     Quitar
                   </button>
                 )}

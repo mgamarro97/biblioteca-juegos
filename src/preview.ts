@@ -1,7 +1,10 @@
 // Modo vista previa: cuando la interfaz se abre en un navegador normal (fuera de la app),
 // los comandos se resuelven aquí con datos de ejemplo guardados en localStorage.
 // Sirve para enseñar y revisar la UI sin instalar nada.
-import type { Game, ImportPreview, ImportSummary, Settings, SyncResult, Tag, Wish } from "./api";
+import type { Game, ImportPreview, ImportSummary, Kind, Settings, SyncResult, Tag, Wish } from "./api";
+
+const kindOf = (platform: string): Kind =>
+  platform.endsWith("_serie") ? "serie" : platform.endsWith("_pelicula") ? "pelicula" : "juego";
 
 export const isPreview = typeof window !== "undefined" && !("__TAURI_INTERNALS__" in window);
 
@@ -23,6 +26,7 @@ const SAMPLE: State = {
   ],
   wishes: [
     {
+      kind: "juego",
       platform: "steam",
       externalId: "1245620",
       title: "Elden Ring",
@@ -50,6 +54,7 @@ function sample(
   tags: string[],
 ): Game {
   return {
+    kind: kindOf(platform),
     platform,
     externalId: id,
     title,
@@ -88,6 +93,9 @@ async function load(): Promise<State> {
     /* sin datos externos */
   }
   state ??= structuredClone(SAMPLE);
+  // Datos guardados por versiones anteriores de la vista previa: sin tipo.
+  state.games.forEach((g) => (g.kind ??= kindOf(g.platform)));
+  state.wishes.forEach((w) => (w.kind ??= kindOf(w.platform)));
   return state;
 }
 
@@ -129,6 +137,7 @@ export async function previewInvoke<T>(cmd: string, args: Args = {}): Promise<T>
         steamId: null,
         steamLastSync: null,
         igdbConfigured: false,
+        tmdbConfigured: false,
         consoles: ["PC", "PS2", "PS3", "GBA", "NDS", "3DS", "Switch"],
       } satisfies Settings);
     case "list_games":
@@ -185,8 +194,10 @@ export async function previewInvoke<T>(cmd: string, args: Args = {}): Promise<T>
       if (!title) return Promise.reject("Escribe el nombre del juego");
       const url = (args.url as string | null)?.trim() || null;
       if (url && !/^https?:\/\//.test(url)) return Promise.reject("El enlace tiene que empezar por https://");
+      const kind = (args.kind as Kind) ?? "juego";
       s.wishes.push({
-        platform: "manual",
+        kind,
+        platform: `propio_${kind}`,
         externalId: String(Date.now()),
         title,
         addedAt: Math.floor(Date.now() / 1000),
@@ -204,9 +215,26 @@ export async function previewInvoke<T>(cmd: string, args: Args = {}): Promise<T>
       return r(undefined);
     }
     case "remove_wish":
-      s.wishes = s.wishes.filter((w) => !(w.platform === "manual" && w.externalId === args.externalId));
+      s.wishes = s.wishes.filter((w) => !(w.platform === args.platform && w.externalId === args.externalId));
       save();
       return r(undefined);
+    case "add_item": {
+      const kind = args.kind as Kind;
+      const title = String(args.title ?? "").trim();
+      if (!title) return Promise.reject("Escribe el nombre");
+      const id = title.toLowerCase();
+      if (s.games.some((g) => g.kind === kind && g.title.toLowerCase() === id))
+        return Promise.reject(`"${title}" ya está en la biblioteca`);
+      s.games.push({ ...sample(`propio_${kind}`, id, title, 0, null, null, []), kind });
+      save();
+      return r(undefined);
+    }
+    case "delete_item":
+      s.games = s.games.filter((g) => !(g.platform === args.platform && g.externalId === args.externalId));
+      save();
+      return r(undefined);
+    case "save_tmdb_settings":
+      return onlyInApp("Conectar TMDB");
     case "set_console":
       await update(args, (g) => (g.console = (args.console as string | null) || null));
       return r(undefined);

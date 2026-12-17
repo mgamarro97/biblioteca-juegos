@@ -18,8 +18,10 @@ use unicode_normalization::UnicodeNormalization;
 
 use crate::db::{Db, GameView, SyncedGame};
 use crate::error::AppResult;
+use crate::kinds;
 use crate::xlsx::{Sheet, Value};
 
+#[cfg(test)]
 pub const MANUAL_PLATFORM: &str = "manual";
 
 /// Convierte un título en una clave comparable entre tiendas y el Excel.
@@ -132,6 +134,8 @@ pub fn parse_hours(v: Option<&Value>) -> Hours {
 #[derive(Debug, Clone)]
 struct ExcelRow {
     year: i32,
+    kind: &'static str,
+    tag: Option<&'static str>,
     title: String,
     hours: Option<f64>,
     status: Option<&'static str>,
@@ -152,44 +156,112 @@ pub fn wants_sheet(name: &str) -> bool {
     is_year_sheet(name).is_some()
 }
 
-fn rows_from_sheet(sheet: &Sheet) -> Vec<ExcelRow> {
-    let Some(year) = is_year_sheet(&sheet.name) else { return Vec::new() };
-    let mut out = Vec::new();
-    for row in &sheet.rows {
-        let Some(a) = row.cell(0) else { continue };
-        let title = match &a.value {
-            Value::Text(t) => t.trim().to_owned(),
-            _ => continue,
-        };
-        let upper = title.to_uppercase();
-        if title.is_empty() || upper == "JUEGOS" || upper == "HORAS" || title.starts_with("http") {
-            continue;
-        }
-        let status = status_from_fill(a.fill);
-        let mut warnings = Vec::new();
-        // Las filas sin color son pendientes: lo que haya en B suelen ser fechas de salida, no horas.
-        // Con un color desconocido tampoco se sabe qué significa la columna B.
-        let hours = if a.fill.is_none() || status.is_none() {
-            None
-        } else {
-            match parse_hours(row.cell(1).map(|c| &c.value)) {
-                Hours::None => None,
-                Hours::Ok(h) => Some(h),
-                Hours::Guessed(h, w) => {
-                    warnings.push(format!("{year}: {w}"));
-                    Some(h)
-                }
-                Hours::Unreadable(raw) => {
-                    warnings.push(format!("{year}: horas \"{raw}\" no reconocidas, se ignoran"));
-                    None
-                }
+/// Columnas de una hoja: (columna, tipo, etiqueta extra). Los juegos van siempre en la A;
+/// pelis, series y animes se localizan por la cabecera de la fila 1.
+fn sheet_columns(sheet: &Sheet) -> Vec<(u32, &'static str, Option<&'static str>)> {
+    let mut cols = vec![(0, kinds::GAME, None)];
+    if let Some(header) = sheet.rows.iter().find(|r| r.index == 1) {
+        for c in &header.cells {
+            let Value::Text(t) = &c.value else { continue };
+            let t = t.trim().to_uppercase();
+            if t.starts_with("PELI") {
+                cols.push((c.col, kinds::MOVIE, None));
+            } else if t.starts_with("SERIE") {
+                cols.push((c.col, kinds::SERIES, None));
+            } else if t.starts_with("ANIME") {
+                cols.push((c.col, kinds::SERIES, Some("anime")));
             }
-        };
-        let note = match row.cell(2).map(|c| &c.value) {
-            Some(Value::Text(t)) if !t.trim().is_empty() => Some(t.trim().to_owned()),
-            _ => None,
-        };
-        out.push(ExcelRow { year, title, hours, status, note, warnings });
+        }
+    }
+    cols
+}
+
+/// Quita la temporada del final del título: "Community S2-S4" → "Community".
+/// Devuelve el título limpio y lo quitado ("S2-S4"), para guardarlo en las notas.
+pub fn split_season(title: &str) -> (String, Option<String>) {
+    let words: Vec<&str> = title.split_whitespace().collect();
+    for (i, w) in words.iter().enumerate().skip(1) {
+        let w = w.trim_start_matches('(');
+        let mut chars = w.chars();
+        if matches!(chars.next(), Some('S' | 's')) && chars.next().is_some_and(|c| c.is_ascii_digit()) {
+            let rest = words[i..].join(" ");
+            let rest = rest.trim_start_matches('(').trim_end_matches(')').to_owned();
+            return (words[..i].join(" "), Some(rest));
+        }
+    }
+    (title.trim().to_owned(), None)
+}
+
+fn rows_from_sheet(sheet: &Sheet, current_year: i32) -> Vec<ExcelRow> {
+    let Some(year) = is_year_sheet(&sheet.name) else { return Vec::new() };
+    let columns = sheet_columns(sheet);
+    let mut out = Vec::new();
+    for row in sheet.rows.iter().filter(|r| r.index > 1) {
+        for &(col, kind, tag) in &columns {
+            let Some(a) = row.cell(col) else { continue };
+            let raw = match &a.value {
+                Value::Text(t) => t.trim().to_owned(),
+                _ => continue,
+            };
+            let upper = raw.to_uppercase();
+            if raw.is_empty() || upper == "JUEGOS" || upper == "HORAS" || raw.starts_with("http") {
+                continue;
+            }
+            let mut warnings = Vec::new();
+            let next = row.cell(col + 1).map(|c| &c.value);
+            let (title, mut note, status, hours) = if kind == kinds::GAME {
+                let status = status_from_fill(a.fill);
+                // Las filas sin color son pendientes: lo que haya en B suelen ser fechas de salida, no horas.
+                // Con un color desconocido tampoco se sabe qué significa la columna B.
+                let hours = if a.fill.is_none() || status.is_none() {
+                    None
+                } else {
+                    match parse_hours(next) {
+                        Hours::None => None,
+                        Hours::Ok(h) => Some(h),
+                        Hours::Guessed(h, w) => {
+                            warnings.push(format!("{year}: {w}"));
+                            Some(h)
+                        }
+                        Hours::Unreadable(raw) => {
+                            warnings.push(format!("{year}: horas \"{raw}\" no reconocidas, se ignoran"));
+                            None
+                        }
+                    }
+                };
+                let note = match row.cell(col + 2).map(|c| &c.value) {
+                    Some(Value::Text(t)) if !t.trim().is_empty() => Some(t.trim().to_owned()),
+                    _ => None,
+                };
+                (raw, note, status, hours)
+            } else {
+                // Pelis sin color: vistas ese año, salvo en hojas de años futuros (lista de estrenos).
+                let status = if kind == kinds::MOVIE && a.fill.is_none() {
+                    Some(if year <= current_year { "completado" } else { "sin_empezar" })
+                } else {
+                    status_from_fill(a.fill)
+                };
+                let note = match next {
+                    Some(Value::Text(t)) if !t.trim().is_empty() => Some(t.trim().to_owned()),
+                    Some(Value::Number(n)) if kind == kinds::SERIES && *n > 0.0 && *n < 500.0 => {
+                        Some(format!("{n} ep."))
+                    }
+                    _ => None,
+                };
+                let (title, season) = if kind == kinds::SERIES { split_season(&raw) } else { (raw, None) };
+                let note = match (season, note) {
+                    (Some(s), Some(n)) => Some(format!("{s} ({n})")),
+                    (Some(s), None) => Some(s),
+                    (None, n) => n,
+                };
+                (title, note, status, None)
+            };
+            if title.is_empty() {
+                continue;
+            }
+            note = note.filter(|n| !n.is_empty());
+            out.push(ExcelRow { year, kind, tag, title, hours, status, note, warnings });
+        }
     }
     out
 }
@@ -206,7 +278,9 @@ pub struct MatchRef {
 #[derive(Debug, Serialize, Clone, PartialEq)]
 #[serde(rename_all = "camelCase")]
 pub struct ImportEntry {
+    pub kind: String,
     pub key: String,
+    pub tags: Vec<String>,
     pub title: String,
     pub years: Vec<i32>,
     pub hours: Option<f64>,
@@ -230,21 +304,30 @@ fn upgrade_to_100(note: &str) -> bool {
 }
 
 pub fn build_preview(sheets: &[Sheet], library: &[GameView]) -> ImportPreview {
-    let mut rows: Vec<ExcelRow> = sheets.iter().flat_map(rows_from_sheet).collect();
+    build_preview_at(sheets, library, current_year())
+}
+
+fn current_year() -> i32 {
+    // Año aproximado a partir del reloj del sistema: basta para separar hojas pasadas de futuras.
+    1970 + (crate::db::now() as f64 / 31_556_952.0).floor() as i32
+}
+
+pub fn build_preview_at(sheets: &[Sheet], library: &[GameView], current_year: i32) -> ImportPreview {
+    let mut rows: Vec<ExcelRow> = sheets.iter().flat_map(|s| rows_from_sheet(s, current_year)).collect();
     rows.sort_by_key(|r| r.year);
 
-    let mut grouped: BTreeMap<String, Vec<ExcelRow>> = BTreeMap::new();
+    let mut grouped: BTreeMap<(&'static str, String), Vec<ExcelRow>> = BTreeMap::new();
     for r in rows {
         let key = normalize_title(&r.title);
         if key.is_empty() {
             continue;
         }
-        grouped.entry(key).or_default().push(r);
+        grouped.entry((r.kind, key)).or_default().push(r);
     }
 
     let mut entries: Vec<ImportEntry> = grouped
         .into_iter()
-        .map(|(key, rows)| {
+        .map(|((kind, key), rows)| {
             let last = rows.last().expect("grupo no vacío");
             let hours: Vec<f64> = rows.iter().filter_map(|r| r.hours).collect();
             let mut status = last.status.map(str::to_owned);
@@ -264,7 +347,11 @@ pub fn build_preview(sheets: &[Sheet], library: &[GameView]) -> ImportPreview {
             years.dedup();
             let matches = library
                 .iter()
-                .filter(|g| g.platform != MANUAL_PLATFORM && normalize_title(&g.title) == key)
+                .filter(|g| {
+                    kinds::kind_of(&g.platform) == kind
+                        && !kinds::is_excel_platform(&g.platform)
+                        && normalize_title(&g.title) == key
+                })
                 .map(|g| MatchRef {
                     platform: g.platform.clone(),
                     external_id: g.external_id.clone(),
@@ -272,8 +359,12 @@ pub fn build_preview(sheets: &[Sheet], library: &[GameView]) -> ImportPreview {
                     platform_minutes: g.playtime_minutes,
                 })
                 .collect();
+            let mut tags: Vec<String> = rows.iter().filter_map(|r| r.tag.map(str::to_owned)).collect();
+            tags.dedup();
             ImportEntry {
+                kind: kind.to_owned(),
                 key,
+                tags,
                 title: last.title.clone(),
                 years,
                 hours: (!hours.is_empty()).then(|| (hours.iter().sum::<f64>() * 100.0).round() / 100.0),
@@ -297,12 +388,12 @@ pub fn hours_to_minutes(h: f64) -> i64 {
     (h * 60.0).round() as i64
 }
 
-/// Juegos que no están en ninguna tienda sincronizada y se guardan como "manual".
-pub fn manual_games(preview: &ImportPreview) -> Vec<SyncedGame> {
+/// Elementos de un tipo que no están en ninguna tienda ni añadidos a mano: se guardan como del Excel.
+pub fn manual_games(preview: &ImportPreview, kind: &str) -> Vec<SyncedGame> {
     preview
         .entries
         .iter()
-        .filter(|e| e.matches.is_empty())
+        .filter(|e| e.kind == kind && e.matches.is_empty())
         .map(|e| SyncedGame {
             external_id: e.key.clone(),
             title: e.title.clone(),
@@ -320,21 +411,34 @@ pub struct ImportSummary {
     pub manual: usize,
     /// Juegos de tienda en los que se mantienen las horas de la tienda en lugar de las del Excel.
     pub kept_platform_hours: usize,
+    pub series: usize,
+    pub movies: usize,
 }
 
 /// Guarda la importación: estado, año, notas y horas en los juegos de tienda
 /// encontrados, y el resto como juegos de la plataforma "manual".
 pub fn apply(db: &Db, preview: &ImportPreview) -> AppResult<ImportSummary> {
-    let manual = manual_games(preview);
-    db.replace_games(MANUAL_PLATFORM, &manual)?;
-
-    let mut summary = ImportSummary { matched: 0, manual: manual.len(), kept_platform_hours: 0 };
+    let mut summary = ImportSummary { matched: 0, manual: 0, kept_platform_hours: 0, series: 0, movies: 0 };
+    for kind in kinds::ALL {
+        let manual = manual_games(preview, kind);
+        db.replace_games(kinds::excel_platform(kind), &manual)?;
+        if *kind == kinds::GAME {
+            summary.manual = manual.len();
+        }
+    }
     for e in &preview.entries {
+        match e.kind.as_str() {
+            kinds::SERIES => summary.series += 1,
+            kinds::MOVIE => summary.movies += 1,
+            _ => {}
+        }
         let targets: Vec<(String, String, Option<i64>)> = if e.matches.is_empty() {
-            // En los manuales las horas ya van en el propio juego.
-            vec![(MANUAL_PLATFORM.into(), e.key.clone(), None)]
+            // En los del Excel las horas ya van en el propio elemento.
+            vec![(kinds::excel_platform(&e.kind).into(), e.key.clone(), None)]
         } else {
-            summary.matched += 1;
+            if e.kind == kinds::GAME {
+                summary.matched += 1;
+            }
             e.matches
                 .iter()
                 .map(|m| (m.platform.clone(), m.external_id.clone(), Some(m.platform_minutes)))
@@ -349,6 +453,9 @@ pub fn apply(db: &Db, preview: &ImportPreview) -> AppResult<ImportSummary> {
             }
             if let Some(n) = &e.notes {
                 db.set_notes(&platform, &id, Some(n))?;
+            }
+            for t in &e.tags {
+                db.add_tag(&platform, &id, t)?;
             }
             // Las horas de la tienda son el total real: solo se usan las del Excel si la tienda no tiene.
             match (e.hours, platform_minutes) {
@@ -370,11 +477,14 @@ pub fn apply(db: &Db, preview: &ImportPreview) -> AppResult<ImportSummary> {
 pub fn reconcile(db: &Db) -> AppResult<usize> {
     let games = db.list_games()?;
     let mut linked = 0;
-    for m in games.iter().filter(|g| g.platform == MANUAL_PLATFORM) {
+    let local_games = games
+        .iter()
+        .filter(|g| kinds::kind_of(&g.platform) == kinds::GAME && kinds::is_local_platform(&g.platform));
+    for m in local_games {
         let key = normalize_title(&m.title);
         let targets: Vec<&GameView> = games
             .iter()
-            .filter(|g| g.platform != MANUAL_PLATFORM && normalize_title(&g.title) == key)
+            .filter(|g| !kinds::is_local_platform(&g.platform) && normalize_title(&g.title) == key)
             .collect();
         if targets.is_empty() {
             continue;
@@ -448,6 +558,7 @@ mod tests {
 
     fn game(platform: &str, id: &str, title: &str, mins: i64) -> GameView {
         GameView {
+            kind: crate::kinds::kind_of(platform).into(),
             platform: platform.into(),
             external_id: id.into(),
             title: title.into(),
@@ -508,7 +619,7 @@ mod tests {
         assert_eq!(sts.status.as_deref(), Some("live_service"));
         assert_eq!(sts.completed_year, None);
 
-        let manual = manual_games(&p);
+        let manual = manual_games(&p, kinds::GAME);
         assert_eq!(manual.iter().map(|g| g.title.as_str()).collect::<Vec<_>>(), vec!["Alan Wake 2", "Bloodborne"]);
         assert_eq!(manual[1].playtime_minutes, 36 * 60);
     }
@@ -527,14 +638,14 @@ mod tests {
         let sheets = vec![sheet(
             "2023",
             vec![
-                row(1, "Hades", GREEN, Value::Number(20.0), Some("PLATINO")),
-                row(2, "Celeste", GREEN, Value::Number(12.0), None),
-                row(3, "Zelda", YELLOW, Value::Number(3.5), None),
+                row(2, "Hades", GREEN, Value::Number(20.0), Some("PLATINO")),
+                row(3, "Celeste", GREEN, Value::Number(12.0), None),
+                row(4, "Zelda", YELLOW, Value::Number(3.5), None),
             ],
         )];
         let p = build_preview(&sheets, &db.list_games().unwrap());
         let s = apply(&db, &p).unwrap();
-        assert_eq!(s, ImportSummary { matched: 2, manual: 1, kept_platform_hours: 1 });
+        assert_eq!(s, ImportSummary { matched: 2, manual: 1, kept_platform_hours: 1, series: 0, movies: 0 });
 
         let games = db.list_games().unwrap();
         let get = |t: &str| games.iter().find(|g| g.title == t).unwrap();
@@ -557,9 +668,9 @@ mod tests {
         let sheets = vec![sheet(
             "2024",
             vec![
-                row(1, "Hades 2", GREEN, Value::Number(30.0), Some("PLATINO")),
-                row(2, "Celeste", GREEN, Value::Number(12.0), None),
-                row(3, "Zelda", YELLOW, Value::Number(3.5), None),
+                row(2, "Hades 2", GREEN, Value::Number(30.0), Some("PLATINO")),
+                row(3, "Celeste", GREEN, Value::Number(12.0), None),
+                row(4, "Zelda", YELLOW, Value::Number(3.5), None),
             ],
         )];
         apply(&db, &build_preview(&sheets, &[])).unwrap();
@@ -591,6 +702,71 @@ mod tests {
         assert_eq!(celeste.playtime_override_minutes, Some(720));
         assert_eq!(get(MANUAL_PLATFORM, "Zelda").status.as_deref(), Some("jugando"));
         assert_eq!(db.list_tags().unwrap().len(), 1);
+    }
+
+    fn text(col: u32, t: &str, fill: Option<[u8; 3]>) -> Cell {
+        Cell { col, value: Value::Text(t.into()), fill }
+    }
+
+    #[test]
+    fn seasons_are_split() {
+        assert_eq!(split_season("Community S2-S4"), ("Community".into(), Some("S2-S4".into())));
+        assert_eq!(split_season("Paquita Salas (S2, S3)"), ("Paquita Salas".into(), Some("S2, S3".into())));
+        assert_eq!(split_season("House S4/5/6/7/8"), ("House".into(), Some("S4/5/6/7/8".into())));
+        assert_eq!(split_season("The Witcher"), ("The Witcher".into(), None));
+        assert_eq!(split_season("Sakamoto Days"), ("Sakamoto Days".into(), None));
+        assert_eq!(split_season("S4 League"), ("S4 League".into(), None));
+    }
+
+    #[test]
+    fn movies_series_and_anime_columns() {
+        let header = Row {
+            index: 1,
+            cells: vec![text(0, "JUEGOS", None), text(1, "HORAS", None), text(4, "PELIS", None), text(7, "SERIES", None), text(8, "EP", None), text(10, "ANIMES / DIBUS", None)],
+        };
+        let r2 = Row {
+            index: 2,
+            cells: vec![
+                text(4, "Akira", None),
+                text(5, "FILMIN", None),
+                text(7, "Community S2-S4", GREEN),
+                Cell { col: 8, value: Value::Number(6.0), fill: None },
+                text(10, "Frieren S1", YELLOW),
+            ],
+        };
+        let r3 = Row { index: 2, cells: vec![text(7, "Community S5", GREEN), text(10, "Dandadan", None)] };
+        let sheets = vec![
+            sheet("2024", vec![header.clone(), r2]),
+            sheet("2025", vec![header.clone(), r3]),
+            sheet("2027", vec![header, Row { index: 2, cells: vec![text(4, "Sonic 4", None)] }]),
+        ];
+        let p = build_preview_at(&sheets, &[], 2026);
+        let get = |kind: &str, t: &str| p.entries.iter().find(|e| e.kind == kind && e.title == t).unwrap();
+
+        let akira = get(kinds::MOVIE, "Akira");
+        assert_eq!(akira.status.as_deref(), Some("completado"));
+        assert_eq!(akira.completed_year, Some(2024));
+        assert_eq!(akira.notes.as_deref(), Some("2024: FILMIN"));
+        assert_eq!(get(kinds::MOVIE, "Sonic 4").status.as_deref(), Some("sin_empezar"));
+
+        let community = get(kinds::SERIES, "Community");
+        assert_eq!(community.years, vec![2024, 2025]);
+        assert_eq!(community.completed_year, Some(2025));
+        assert_eq!(community.notes.as_deref(), Some("2024: S2-S4 (6 ep.) · 2025: S5"));
+        assert!(community.tags.is_empty());
+
+        let frieren = get(kinds::SERIES, "Frieren");
+        assert_eq!(frieren.tags, vec!["anime"]);
+        assert_eq!(frieren.status.as_deref(), Some("jugando"));
+        assert_eq!(get(kinds::SERIES, "Dandadan").status.as_deref(), Some("sin_empezar"));
+
+        let db = Db::open_in_memory().unwrap();
+        let s = apply(&db, &p).unwrap();
+        assert_eq!((s.series, s.movies, s.manual), (3, 2, 0));
+        let games = db.list_games().unwrap();
+        let fr = games.iter().find(|g| g.title == "Frieren").unwrap();
+        assert_eq!(fr.platform, "manual_serie");
+        assert_eq!(fr.tags, vec!["anime"]);
     }
 
     #[test]

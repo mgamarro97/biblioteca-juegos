@@ -6,14 +6,18 @@ import {
   formatHours,
   Game,
   GameMeta,
+  isOwn,
+  Kind,
   sourceLabel,
   Status,
-  STATUS_LABELS,
+  statusesFor,
+  statusLabel,
   Tag,
 } from "../api";
 import Cover from "./Cover";
 
 interface Props {
+  kind: Kind;
   game: Game;
   allTags: Tag[];
   onClose: () => void;
@@ -21,7 +25,8 @@ interface Props {
   onError: (e: string) => void;
 }
 
-export default function GameDetail({ game, allTags, onClose, onChanged, onError }: Props) {
+export default function GameDetail({ kind, game, allTags, onClose, onChanged, onError }: Props) {
+  const isGame = kind === "juego";
   const k = { platform: game.platform, externalId: game.externalId };
   const [year, setYear] = useState(game.completedYear?.toString() ?? "");
   const [hours, setHours] = useState(
@@ -37,7 +42,7 @@ export default function GameDetail({ game, allTags, onClose, onChanged, onError 
     if (!searchText?.trim()) return;
     setSearching(true);
     try {
-      setResults(await api.searchMetadata(searchText.trim()));
+      setResults(await api.searchMetadata(kind, searchText.trim()));
     } catch (e) {
       onError(errorText(e));
     } finally {
@@ -100,7 +105,9 @@ export default function GameDetail({ game, allTags, onClose, onChanged, onError 
       <p className="meta">
         <span className={`platform p-${game.platform}`}>{sourceLabel(game)}</span>
         {game.meta?.releaseYear && <span>{game.meta.releaseYear}</span>}
-        {game.platform !== "manual" && <span>{formatHours(game.playtimeMinutes)} según la tienda</span>}
+        {isGame && !game.platform.startsWith("manual") && !isOwn(game.platform) && (
+          <span>{formatHours(game.playtimeMinutes)} según la tienda</span>
+        )}
         {game.lastPlayed && <span>Última vez: {new Date(game.lastPlayed * 1000).toLocaleDateString("es-ES")}</span>}
       </p>
 
@@ -134,7 +141,9 @@ export default function GameDetail({ game, allTags, onClose, onChanged, onError 
               </button>
               <button onClick={() => (setSearchText(null), setResults(null))}>Cancelar</button>
             </div>
-            {results && results.length === 0 && <p className="hint">Sin resultados. Prueba con el nombre en inglés.</p>}
+            {results && results.length === 0 && (
+              <p className="hint">Sin resultados. Prueba con {isGame ? "el nombre en inglés" : "el título original"}.</p>
+            )}
             {results && results.length > 0 && (
               <ul className="results">
                 {results.map((m) => (
@@ -144,7 +153,9 @@ export default function GameDetail({ game, allTags, onClose, onChanged, onError 
                       <span>
                         <strong>{m.name}</strong>
                         <small>
-                          {[m.releaseYear, m.platforms.join(", ")].filter(Boolean).join(" · ") || "Otras plataformas"}
+                          {[m.releaseYear, m.platforms.join(", "), ...(isGame ? [] : (m.aliases ?? []))]
+                            .filter(Boolean)
+                            .join(" · ") || (isGame ? "Otras plataformas" : "Sin fecha")}
                         </small>
                       </span>
                     </button>
@@ -156,6 +167,7 @@ export default function GameDetail({ game, allTags, onClose, onChanged, onError 
         )}
       </div>
 
+      {isGame && (
       <label>
         Consola
         <select value={game.console ?? ""} onChange={(e) => run(() => api.setConsole(k, e.target.value || null))}>
@@ -167,21 +179,22 @@ export default function GameDetail({ game, allTags, onClose, onChanged, onError 
           ))}
         </select>
       </label>
+      )}
 
       <label>
         Estado
         <select value={game.status ?? ""} onChange={(e) => changeStatus(e.target.value)}>
           <option value="">Sin estado</option>
-          {(Object.keys(STATUS_LABELS) as Status[]).map((s) => (
+          {statusesFor(kind).map((s) => (
             <option key={s} value={s}>
-              {STATUS_LABELS[s]}
+              {statusLabel(kind, s)}
             </option>
           ))}
         </select>
       </label>
 
       <label>
-        Año de completado
+        {isGame ? "Año de completado" : kind === "serie" ? "Año en que la terminaste" : "Año en que la viste"}
         <input
           type="number"
           min={1970}
@@ -194,6 +207,7 @@ export default function GameDetail({ game, allTags, onClose, onChanged, onError 
         />
       </label>
 
+      {isGame && (
       <label>
         Horas manuales
         <input
@@ -206,6 +220,7 @@ export default function GameDetail({ game, allTags, onClose, onChanged, onError 
           onKeyDown={(e) => e.key === "Enter" && saveHours()}
         />
       </label>
+      )}
 
       <label>
         Notas
@@ -237,6 +252,20 @@ export default function GameDetail({ game, allTags, onClose, onChanged, onError 
           ))}
         </datalist>
       </div>
+
+      {isOwn(game.platform) && (
+        <button
+          className="danger"
+          onClick={() =>
+            run(async () => {
+              await api.deleteItem(k);
+              onClose();
+            })
+          }
+        >
+          Quitar de la biblioteca
+        </button>
+      )}
     </aside>
   );
 }
