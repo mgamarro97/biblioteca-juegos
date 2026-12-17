@@ -1,0 +1,217 @@
+mod covers;
+mod db;
+mod error;
+mod import_excel;
+mod steam;
+mod xlsx;
+
+use std::fs::File;
+use std::io::BufReader;
+use std::time::Duration;
+
+use serde::Serialize;
+use tauri::{Manager, State};
+
+use db::{Db, GameView, TagView, WishView};
+use error::{AppError, AppResult};
+use import_excel::ImportPreview;
+
+struct AppState {
+    db: Db,
+    http: reqwest::Client,
+}
+
+const KEY_STEAM_API: &str = "steam.api_key";
+const KEY_STEAM_ID: &str = "steam.id";
+const KEY_STEAM_SYNC: &str = "steam.last_sync";
+
+#[derive(Serialize)]
+#[serde(rename_all = "camelCase")]
+struct Settings {
+    steam_api_key_set: bool,
+    steam_id: Option<String>,
+    steam_last_sync: Option<i64>,
+}
+
+#[tauri::command]
+fn get_settings(state: State<'_, AppState>) -> AppResult<Settings> {
+    Ok(Settings {
+        steam_api_key_set: state.db.get_setting(KEY_STEAM_API)?.is_some(),
+        steam_id: state.db.get_setting(KEY_STEAM_ID)?,
+        steam_last_sync: state.db.get_setting(KEY_STEAM_SYNC)?.and_then(|v| v.parse().ok()),
+    })
+}
+
+/// Guarda la clave y la cuenta de Steam. Si la clave viene vacía se mantiene la anterior.
+#[tauri::command]
+async fn save_steam_settings(state: State<'_, AppState>, api_key: Option<String>, steam_user: String) -> AppResult<String> {
+    let key = match api_key.map(|k| k.trim().to_owned()).filter(|k| !k.is_empty()) {
+        Some(k) => k,
+        None => state
+            .db
+            .get_setting(KEY_STEAM_API)?
+            .ok_or_else(|| AppError::Invalid("Falta la clave API de Steam".into()))?,
+    };
+    let id = steam::resolve_steam_id(&state.http, &key, &steam_user).await?;
+    state.db.set_setting(KEY_STEAM_API, &key)?;
+    state.db.set_setting(KEY_STEAM_ID, &id)?;
+    Ok(id)
+}
+
+#[derive(Serialize)]
+#[serde(rename_all = "camelCase")]
+struct SyncResult {
+    games: usize,
+    wishlist: usize,
+    wishlist_error: Option<String>,
+}
+
+#[tauri::command]
+async fn sync_steam(state: State<'_, AppState>) -> AppResult<SyncResult> {
+    let key = state
+        .db
+        .get_setting(KEY_STEAM_API)?
+        .ok_or_else(|| AppError::Invalid("Configura tu clave API de Steam en Ajustes".into()))?;
+    let id = state
+        .db
+        .get_setting(KEY_STEAM_ID)?
+        .ok_or_else(|| AppError::Invalid("Configura tu cuenta de Steam en Ajustes".into()))?;
+
+    let games = steam::fetch_owned_games(&state.http, &key, &id).await?;
+    let games = state.db.replace_games(steam::PLATFORM, &games)?;
+
+    // Un fallo en la lista de deseados no debe tirar la sincronización de la biblioteca.
+    let (wishlist, wishlist_error) = match steam::fetch_wishlist(&state.http, &key, &id).await {
+        Ok(items) => (state.db.replace_wishlist(steam::PLATFORM, &items)?, None),
+        Err(e) => (0, Some(e.to_string())),
+    };
+    state.db.set_setting(KEY_STEAM_SYNC, &db::now().to_string())?;
+    Ok(SyncResult { games, wishlist, wishlist_error })
+}
+
+#[tauri::command]
+fn list_games(state: State<'_, AppState>) -> AppResult<Vec<GameView>> {
+    state.db.list_games()
+}
+
+#[tauri::command]
+fn list_wishlist(state: State<'_, AppState>) -> AppResult<Vec<WishView>> {
+    state.db.list_wishlist()
+}
+
+#[tauri::command]
+fn list_tags(state: State<'_, AppState>) -> AppResult<Vec<TagView>> {
+    state.db.list_tags()
+}
+
+#[tauri::command]
+fn set_status(state: State<'_, AppState>, platform: String, external_id: String, status: Option<String>) -> AppResult<()> {
+    state.db.set_status(&platform, &external_id, status.as_deref())
+}
+
+#[tauri::command]
+fn set_completed_year(state: State<'_, AppState>, platform: String, external_id: String, year: Option<i64>) -> AppResult<()> {
+    state.db.set_completed_year(&platform, &external_id, year)
+}
+
+#[tauri::command]
+fn set_manual_hours(state: State<'_, AppState>, platform: String, external_id: String, hours: Option<f64>) -> AppResult<()> {
+    state
+        .db
+        .set_playtime_override(&platform, &external_id, hours.map(import_excel::hours_to_minutes))
+}
+
+#[tauri::command]
+fn set_notes(state: State<'_, AppState>, platform: String, external_id: String, notes: Option<String>) -> AppResult<()> {
+    state.db.set_notes(&platform, &external_id, notes.as_deref())
+}
+
+#[tauri::command]
+fn add_tag(state: State<'_, AppState>, platform: String, external_id: String, tag: String) -> AppResult<()> {
+    state.db.add_tag(&platform, &external_id, &tag)
+}
+
+#[tauri::command]
+fn remove_tag(state: State<'_, AppState>, platform: String, external_id: String, tag: String) -> AppResult<()> {
+    state.db.remove_tag(&platform, &external_id, &tag)
+}
+
+fn read_excel(path: &str) -> AppResult<Vec<xlsx::Sheet>> {
+    let file = File::open(path).map_err(|e| AppError::Invalid(format!("No puedo abrir el fichero: {e}")))?;
+    let sheets = xlsx::read_workbook(BufReader::new(file), import_excel::wants_sheet)?;
+    if sheets.is_empty() {
+        return Err(AppError::Invalid("El Excel no tiene hojas con un año como nombre".into()));
+    }
+    Ok(sheets)
+}
+
+#[tauri::command]
+fn preview_excel_import(state: State<'_, AppState>, path: String) -> AppResult<ImportPreview> {
+    let sheets = read_excel(&path)?;
+    Ok(import_excel::build_preview(&sheets, &state.db.list_games()?))
+}
+
+#[tauri::command]
+fn apply_excel_import(state: State<'_, AppState>, path: String) -> AppResult<import_excel::ImportSummary> {
+    let sheets = read_excel(&path)?;
+    let preview = import_excel::build_preview(&sheets, &state.db.list_games()?);
+    import_excel::apply(&state.db, &preview)
+}
+
+/// Busca portada para los juegos sin ella (los importados del Excel).
+#[tauri::command]
+async fn fetch_missing_covers(state: State<'_, AppState>) -> AppResult<usize> {
+    let missing: Vec<GameView> = state
+        .db
+        .list_games()?
+        .into_iter()
+        .filter(|g| g.cover_url.is_none())
+        .collect();
+    let mut found = 0;
+    for g in missing {
+        if let Ok(Some(url)) = covers::find_cover(&state.http, &g.title).await {
+            state.db.set_cover(&g.platform, &g.external_id, &url)?;
+            found += 1;
+        }
+        // Sin prisa: el buscador de la tienda limita las peticiones.
+        tokio::time::sleep(Duration::from_millis(350)).await;
+    }
+    Ok(found)
+}
+
+#[cfg_attr(mobile, tauri::mobile_entry_point)]
+pub fn run() {
+    tauri::Builder::default()
+        .plugin(tauri_plugin_opener::init())
+        .plugin(tauri_plugin_dialog::init())
+        .setup(|app| {
+            let dir = app.path().app_data_dir()?;
+            std::fs::create_dir_all(&dir)?;
+            let db = Db::open(&dir.join("biblioteca.sqlite3"))?;
+            let http = reqwest::Client::builder()
+                .user_agent("biblioteca-juegos/0.1")
+                .timeout(Duration::from_secs(30))
+                .build()?;
+            app.manage(AppState { db, http });
+            Ok(())
+        })
+        .invoke_handler(tauri::generate_handler![
+            get_settings,
+            save_steam_settings,
+            sync_steam,
+            list_games,
+            list_wishlist,
+            list_tags,
+            set_status,
+            set_completed_year,
+            set_manual_hours,
+            set_notes,
+            add_tag,
+            remove_tag,
+            preview_excel_import,
+            apply_excel_import,
+            fetch_missing_covers,
+        ])
+        .run(tauri::generate_context!())
+        .expect("error al arrancar la aplicación");
+}
