@@ -347,6 +347,22 @@ las bibliotecas de Steam (`steamapps`, en todos los discos que tengas añadidos)
 - Si un juego de Steam no está instalado, la ficha muestra **Instalar con Steam**, que abre el diálogo de instalación.
 - Hace falta tener el juego sincronizado desde esa tienda (un juego solo del Excel no sabe qué id tiene en Steam).
 
+### Horas al día sin pulsar Sincronizar
+
+En **Ajustes → La app → Horas al día** hay dos casillas, encendidas por defecto:
+
+- **Cada 6 horas**: cada tienda conectada (Steam, Epic, PlayStation, Xbox y Nintendo) se sincroniza sola si han pasado
+  6 horas desde la última vez. Se mira al abrir la app y cada 15 minutos, también con la app minimizada o en segundo
+  plano junto al reloj. Si una tienda falla (sin red, sesión caducada), se vuelve a probar a las 6 horas; el error se
+  ve al pulsar Sincronizar a mano.
+- **Al cerrar un juego del PC**: la app mira cada 15 segundos qué juegos de Steam o Epic instalados están abiertos
+  (algún programa en marcha dentro de su carpeta). Al cerrarlo, pide a la tienda solo las horas de ese juego (y en
+  Steam, sus logros). La tienda tarda un poco en apuntar la partida, así que pregunta al minuto, a los 5 y a los 15
+  minutos, y avisa con un mensaje: «Hades: +1,2 h jugadas (28,3 h en total)».
+
+Las consolas no tienen forma de avisar de que se ha cerrado un juego: sus horas llegan con la sincronización de cada
+6 horas.
+
 ### Avisos (campana 🔔)
 
 La campana de arriba a la derecha junta lo que conviene saber. Se comprueba al abrir la app (a los pocos segundos) y

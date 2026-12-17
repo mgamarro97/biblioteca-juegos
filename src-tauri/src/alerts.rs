@@ -33,6 +33,10 @@ pub struct Config {
     pub notify: bool,
     /// Al cerrar con la X, la app sigue en segundo plano con un icono junto al reloj.
     pub background: bool,
+    /// Sincroniza solas las tiendas conectadas al abrir la app y cada 6 horas.
+    pub auto_sync: bool,
+    /// Al cerrar un juego de Steam o Epic en este PC, actualiza las horas de ese juego.
+    pub sync_on_close: bool,
 }
 
 impl Default for Config {
@@ -44,6 +48,8 @@ impl Default for Config {
             price_pct: 75,
             notify: true,
             background: true,
+            auto_sync: true,
+            sync_on_close: true,
         }
     }
 }

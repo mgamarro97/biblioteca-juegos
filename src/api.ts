@@ -331,6 +331,19 @@ export interface AlertsConfig {
   notify: boolean;
   /** La X deja la app en segundo plano, junto al reloj. */
   background: boolean;
+  /** Sincroniza solas las tiendas conectadas al abrir la app y cada 6 horas. */
+  autoSync: boolean;
+  /** Al cerrar un juego de Steam o Epic en este PC, actualiza sus horas. */
+  syncOnClose: boolean;
+}
+
+/** Horas nuevas de un juego recién cerrado (evento «library-changed»). */
+export interface Played {
+  platform: string;
+  externalId: string;
+  title: string;
+  minutes: number;
+  added: number;
 }
 
 export interface PriceSync {

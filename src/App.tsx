@@ -1,5 +1,6 @@
 import { useCallback, useEffect, useState } from "react";
-import { api, errorText, Game, inBacklog, Kind, KINDS, Tag, Wish } from "./api";
+import { listen } from "@tauri-apps/api/event";
+import { api, errorText, formatHours, Game, inBacklog, Kind, KINDS, Played, Tag, Wish } from "./api";
 import Library from "./components/Library";
 import BacklogChat, { CHAT_TEXT } from "./components/BacklogChat";
 import { TopbarSlot } from "./components/Topbar";
@@ -130,6 +131,20 @@ export default function App() {
 
   useEffect(() => {
     reload();
+  }, [reload]);
+
+  // La app sincroniza sola (cada 6 horas y al cerrar un juego del PC): aquí solo se recarga la
+  // biblioteca y, si es un juego recién cerrado, se dice cuánto se ha sumado.
+  useEffect(() => {
+    if (isPreview) return;
+    const off = listen<Played | null>("library-changed", (e) => {
+      reload();
+      const p = e.payload;
+      if (p?.added) notify("ok", `«${p.title}»: +${formatHours(p.added)} jugadas (${formatHours(p.minutes)} en total).`);
+    });
+    return () => {
+      off.then((f) => f());
+    };
   }, [reload]);
 
   // Al abrir, mira en silencio si hay una versión nueva (sin token o sin red, no dice nada).
