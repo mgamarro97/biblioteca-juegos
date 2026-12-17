@@ -179,7 +179,7 @@ export default function Dashboard({ games, wishes, onOpen, onChanged, onError }:
                 <span className={`dash-badge ${deal.level}`}>{deal.level === "low" ? "Mínimo histórico" : "Cerca del mínimo"}</span>
                 <div className="dash-body">
                   <span className="title" title={w.title}>{w.title}</span>
-                  <span className="dash-price">
+                  <span className={`dash-price ${deal.level}`}>
                     <b>{money(deal.price, w.deal?.currency)}</b> <small>en {deal.where}</small>
                   </span>
                   {w.deal?.url && (

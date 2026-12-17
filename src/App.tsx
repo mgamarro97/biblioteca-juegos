@@ -155,7 +155,7 @@ export default function App() {
             </button>
           ))}
         </div>
-        <nav hidden={home}>
+        <nav>
           <button className={activeTab === "biblioteca" ? "active" : ""} onClick={() => setTab("biblioteca")}>
             {libraryLabel} <span className="count">{items.length}</span>
           </button>
@@ -170,7 +170,7 @@ export default function App() {
             </button>
           )}
         </nav>
-        <div className="topbar-actions" ref={setSlot} hidden={home} />
+        <div className="topbar-actions" ref={setSlot} />
         <button
           className={`settings-btn ${!home && activeTab === "ajustes" ? "active" : ""}`}
           onClick={() => setTab("ajustes")}
