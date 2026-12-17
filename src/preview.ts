@@ -29,6 +29,16 @@ const SAMPLE: State = {
     serie("the bear", "The Bear", "jugando", 3, 4, [10, 10, 10], true, null),
     serie("severance", "Severance", "live_service", 2, 10, [9, 10], false, "2027-01-15"),
     serie("andor", "Andor", "en_pausa", 1, 9, [12, 12], true, null),
+    // Temporadas nuevas anunciadas: una terminada con fecha y una pendiente sin fecha.
+    {
+      ...serie("ted lasso", "Ted Lasso", "completado", 3, 12, [10, 12, 12], false, null),
+      completedYear: 2026,
+      episodes: { seasons: [10, 12, 12].map((n, i) => ({ number: i + 1, episodes: n, aired: n })), ended: false, nextAirDate: null, updatedAt: 0, upcoming: { number: 4, airDate: "2027-03-05" } },
+    },
+    {
+      ...serie("the studio", "The Studio", "sin_empezar", 1, 0, [10], false, null),
+      episodes: { seasons: [{ number: 1, episodes: 10, aired: 10 }], ended: false, nextAirDate: null, updatedAt: 0, upcoming: { number: 2, airDate: null } },
+    },
   ],
   wishes: [
     {

@@ -154,7 +154,24 @@ export interface EpisodeGuide {
   nextAirDate: string | null;
   source?: string | null;
   updatedAt: number;
+  /** Temporada nueva anunciada que aún no ha empezado. */
+  upcoming?: { number: number; airDate: string | null } | null;
 }
+
+/** Temporada nueva anunciada de una serie, salvo si la has abandonado. */
+export function announcedSeason(g: Pick<Game, "status" | "episodes">): { number: number; airDate: string | null } | null {
+  if (g.status === "abandonado") return null;
+  return g.episodes?.upcoming ?? null;
+}
+
+/** "T5 anunciada · mar 2027" (mes y año para que quepa en la tarjeta); con fecha pasada o sin ella, solo
+ * "T5 anunciada". */
+export function announcedLabel(up: { number: number; airDate: string | null }): string {
+  const date = up.airDate && up.airDate >= todayIso().slice(0, up.airDate.length) ? shortDate(up.airDate.slice(0, 7)) : null;
+  return `T${up.number} anunciada${date ? ` · ${date}` : ""}`;
+}
+
+const todayIso = () => new Date().toLocaleDateString("sv-SE");
 
 /** Tiene todos los logros: según Steam o, sin datos de Steam, marcado como completado al 100 % (platino). */
 export const allAchievements = (g: Game): boolean =>
@@ -182,6 +199,11 @@ export function nextStep(g: Pick<Game, "season" | "episode" | "episodes">): Next
 /** "2027-01-15" → "15 ene 2027". */
 export function shortDate(d: string | null | undefined): string | null {
   if (!d) return null;
+  // Solo año ("2027") o año y mes ("2027-03"): tal cual o "mar 2027".
+  if (/^\d{4}$/.test(d)) return d;
+  if (/^\d{4}-\d{2}$/.test(d)) {
+    return new Date(`${d}-15T12:00:00`).toLocaleDateString("es-ES", { month: "short", year: "numeric" });
+  }
   const t = new Date(`${d}T12:00:00`);
   return Number.isNaN(t.getTime()) ? d : t.toLocaleDateString("es-ES", { day: "numeric", month: "short", year: "numeric" });
 }
