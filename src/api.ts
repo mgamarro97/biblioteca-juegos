@@ -1,4 +1,9 @@
-import { invoke } from "@tauri-apps/api/core";
+import { invoke as tauriInvoke } from "@tauri-apps/api/core";
+import { openUrl } from "@tauri-apps/plugin-opener";
+import { isPreview, previewInvoke } from "./preview";
+
+const invoke = <T>(cmd: string, args?: Record<string, unknown>): Promise<T> =>
+  isPreview ? previewInvoke<T>(cmd, args) : tauriInvoke<T>(cmd, args);
 
 export type Status =
   | "sin_empezar"
@@ -135,4 +140,10 @@ export const api = {
 
 export function errorText(e: unknown): string {
   return typeof e === "string" ? e : e instanceof Error ? e.message : JSON.stringify(e);
+}
+
+/** Abre un enlace en el navegador del sistema (o en otra pestaña en la vista previa). */
+export function openExternal(url: string) {
+  if (isPreview) window.open(url, "_blank", "noopener");
+  else openUrl(url);
 }

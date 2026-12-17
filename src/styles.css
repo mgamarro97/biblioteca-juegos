@@ -130,3 +130,5 @@ select {
   background-repeat: no-repeat;
 }
 input[type="checkbox"] { -webkit-appearance: auto; appearance: auto; }
+.banner.preview { background: #2a2f45; cursor: default; color: var(--muted); font-size: 13px; }
+.banner.preview button { margin-left: 8px; padding: 2px 8px; }

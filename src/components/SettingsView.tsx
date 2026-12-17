@@ -1,7 +1,7 @@
 import { useEffect, useState } from "react";
 import { open } from "@tauri-apps/plugin-dialog";
-import { openUrl } from "@tauri-apps/plugin-opener";
-import { api, errorText, ImportPreview, Settings, STATUS_LABELS } from "../api";
+import { api, errorText, ImportPreview, openExternal, Settings, STATUS_LABELS } from "../api";
+import { isPreview } from "../preview";
 
 interface Props {
   onChanged: () => Promise<void>;
@@ -57,6 +57,10 @@ export default function SettingsView({ onChanged, onError }: Props) {
     });
 
   const pickExcel = async () => {
+    if (isPreview) {
+      onError("Importar el Excel solo funciona en la app instalada. Esto es una vista previa.");
+      return;
+    }
     const path = await open({ multiple: false, filters: [{ name: "Excel", extensions: ["xlsx"] }] });
     if (typeof path !== "string") return;
     setExcelPath(path);
@@ -97,7 +101,7 @@ export default function SettingsView({ onChanged, onError }: Props) {
         <h2>Steam</h2>
         <p className="hint">
           Necesitas una clave API gratuita de Steam.{" "}
-          <a href="#" onClick={(e) => (e.preventDefault(), openUrl("https://steamcommunity.com/dev/apikey"))}>
+          <a href="#" onClick={(e) => (e.preventDefault(), openExternal("https://steamcommunity.com/dev/apikey"))}>
             Consíguela aquí
           </a>{" "}
           (en dominio puedes poner <code>localhost</code>). La clave se guarda solo en este ordenador.

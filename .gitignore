@@ -26,3 +26,4 @@ dist-ssr
 # Datos personales: no subir hojas de cálculo
 *.xlsx
 *.sqlite3*
+dist-preview

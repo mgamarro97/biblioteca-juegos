@@ -1,0 +1,175 @@
+// Modo vista previa: cuando la interfaz se abre en un navegador normal (fuera de la app),
+// los comandos se resuelven aquí con datos de ejemplo guardados en localStorage.
+// Sirve para enseñar y revisar la UI sin instalar nada.
+import type { Game, ImportPreview, ImportSummary, Settings, SyncResult, Tag, Wish } from "./api";
+
+export const isPreview = typeof window !== "undefined" && !("__TAURI_INTERNALS__" in window);
+
+const STORE = "biblioteca-preview-v1";
+
+interface State {
+  games: Game[];
+  wishes: Wish[];
+}
+
+const SAMPLE: State = {
+  games: [
+    sample("steam", "2379780", "Balatro", 21000, "completado_100", 2025, ["roguelike"]),
+    sample("steam", "1145350", "Hades II", 13000, "live_service", 2025, ["roguelike"]),
+    sample("steam", "1030300", "Hollow Knight: Silksong", 8300, "completado_100", 2025, ["metroidvania"]),
+    sample("steam", "2246340", "Monster Hunter Wilds", 2350, "completado", 2025, []),
+    sample("manual", "nier automata", "NieR: Automata", 2085, "jugando", null, []),
+    sample("manual", "alan wake 2", "Alan Wake 2", 0, "sin_empezar", null, []),
+  ],
+  wishes: [
+    {
+      platform: "steam",
+      externalId: "1245620",
+      title: "Elden Ring",
+      addedAt: 1700000000,
+      priority: 1,
+      price: "23,99€",
+      originalPrice: "59,99€",
+      discountPct: 60,
+      coverUrl: "https://cdn.akamai.steamstatic.com/steam/apps/1245620/header.jpg",
+      storeUrl: "https://store.steampowered.com/app/1245620/",
+    },
+  ],
+};
+
+function sample(
+  platform: string,
+  id: string,
+  title: string,
+  minutes: number,
+  status: Game["status"],
+  year: number | null,
+  tags: string[],
+): Game {
+  return {
+    platform,
+    externalId: id,
+    title,
+    playtimeMinutes: minutes,
+    lastPlayed: null,
+    coverUrl: platform === "steam" ? `https://cdn.akamai.steamstatic.com/steam/apps/${id}/header.jpg` : null,
+    status,
+    completedYear: year,
+    playtimeOverrideMinutes: null,
+    notes: null,
+    tags,
+  };
+}
+
+let state: State | null = null;
+
+async function load(): Promise<State> {
+  if (state) return state;
+  let saved: string | null = null;
+  try {
+    saved = localStorage.getItem(STORE);
+  } catch {
+    /* almacenamiento no disponible */
+  }
+  if (saved) {
+    state = JSON.parse(saved) as State;
+    return state;
+  }
+  // Si junto a la página hay un preview-data.json, se usa en lugar de los ejemplos.
+  try {
+    const res = await fetch("./preview-data.json");
+    if (res.ok) state = (await res.json()) as State;
+  } catch {
+    /* sin datos externos */
+  }
+  state ??= structuredClone(SAMPLE);
+  return state;
+}
+
+function save() {
+  try {
+    if (state) localStorage.setItem(STORE, JSON.stringify(state));
+  } catch {
+    /* almacenamiento no disponible: los cambios duran hasta recargar */
+  }
+}
+
+export function resetPreview() {
+  try {
+    localStorage.removeItem(STORE);
+  } catch {
+    /* nada que borrar */
+  }
+  state = null;
+}
+
+type Args = Record<string, unknown>;
+
+async function update(args: Args, f: (g: Game) => void) {
+  const s = await load();
+  const g = s.games.find((x) => x.platform === args.platform && x.externalId === args.externalId);
+  if (g) f(g);
+  save();
+}
+
+const onlyInApp = (what: string) => Promise.reject(`${what} solo funciona en la app instalada. Esto es una vista previa.`);
+
+export async function previewInvoke<T>(cmd: string, args: Args = {}): Promise<T> {
+  const s = await load();
+  const r = (v: unknown) => v as T;
+  switch (cmd) {
+    case "get_settings":
+      return r({ steamApiKeySet: false, steamId: null, steamLastSync: null } satisfies Settings);
+    case "list_games":
+      return r([...s.games].sort((a, b) => a.title.localeCompare(b.title, "es", { sensitivity: "base" })));
+    case "list_wishlist":
+      return r(s.wishes);
+    case "list_tags": {
+      const counts = new Map<string, number>();
+      s.games.forEach((g) => g.tags.forEach((t) => counts.set(t, (counts.get(t) ?? 0) + 1)));
+      return r(
+        [...counts]
+          .map(([name, count]) => ({ name, count }) satisfies Tag)
+          .sort((a, b) => a.name.localeCompare(b.name, "es", { sensitivity: "base" })),
+      );
+    }
+    case "set_status":
+      await update(args, (g) => (g.status = (args.status as Game["status"]) ?? null));
+      return r(undefined);
+    case "set_completed_year":
+      await update(args, (g) => (g.completedYear = (args.year as number | null) ?? null));
+      return r(undefined);
+    case "set_manual_hours":
+      await update(args, (g) => {
+        const h = args.hours as number | null;
+        g.playtimeOverrideMinutes = h == null ? null : Math.round(h * 60);
+      });
+      return r(undefined);
+    case "set_notes":
+      await update(args, (g) => (g.notes = (args.notes as string | null) ?? null));
+      return r(undefined);
+    case "add_tag":
+      await update(args, (g) => {
+        const t = String(args.tag).trim();
+        const existing = s.games.flatMap((x) => x.tags).find((x) => x.toLowerCase() === t.toLowerCase());
+        const name = existing ?? t;
+        if (t && !g.tags.includes(name)) g.tags = [...g.tags, name].sort((a, b) => a.localeCompare(b, "es"));
+      });
+      return r(undefined);
+    case "remove_tag":
+      await update(args, (g) => (g.tags = g.tags.filter((t) => t !== args.tag)));
+      return r(undefined);
+    case "save_steam_settings":
+      return onlyInApp("Conectar Steam");
+    case "sync_steam":
+      return onlyInApp("Sincronizar Steam") as Promise<T & SyncResult>;
+    case "preview_excel_import":
+      return onlyInApp("Importar el Excel") as Promise<T & ImportPreview>;
+    case "apply_excel_import":
+      return onlyInApp("Importar el Excel") as Promise<T & ImportSummary>;
+    case "fetch_missing_covers":
+      return onlyInApp("Buscar portadas");
+    default:
+      return Promise.reject(`Comando desconocido: ${cmd}`);
+  }
+}

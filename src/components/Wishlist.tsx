@@ -1,6 +1,5 @@
 import { useMemo, useState } from "react";
-import { openUrl } from "@tauri-apps/plugin-opener";
-import { PLATFORM_LABELS, Wish } from "../api";
+import { openExternal, PLATFORM_LABELS, Wish } from "../api";
 import Cover from "./Cover";
 
 export default function Wishlist({ wishes }: { wishes: Wish[] }) {
@@ -39,7 +38,7 @@ export default function Wishlist({ wishes }: { wishes: Wish[] }) {
           <button
             key={`${w.platform}:${w.externalId}`}
             className="card"
-            onClick={() => w.storeUrl && openUrl(w.storeUrl)}
+            onClick={() => w.storeUrl && openExternal(w.storeUrl)}
             title="Abrir en la tienda"
           >
             <Cover url={w.coverUrl} title={w.title} />

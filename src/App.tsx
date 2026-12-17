@@ -3,6 +3,7 @@ import { api, errorText, Game, Tag, Wish } from "./api";
 import Library from "./components/Library";
 import Wishlist from "./components/Wishlist";
 import SettingsView from "./components/SettingsView";
+import { isPreview, resetPreview } from "./preview";
 import "./styles.css";
 
 type Tab = "biblioteca" | "deseados" | "ajustes";
@@ -45,6 +46,19 @@ export default function App() {
           </button>
         </nav>
       </header>
+      {isPreview && (
+        <div className="banner preview">
+          Vista previa en el navegador: los cambios se guardan solo en este navegador.{" "}
+          <button
+            onClick={() => {
+              resetPreview();
+              reload();
+            }}
+          >
+            Restablecer datos
+          </button>
+        </div>
+      )}
       {error && (
         <div className="banner error" onClick={() => setError(null)}>
           {error}
