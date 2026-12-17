@@ -1,0 +1,92 @@
+# Media Tracker — guía para sesiones de Claude
+
+App de escritorio para Windows (Tauri 2) que sigue juegos, series y películas: horas, estados, etiquetas,
+deseados con precios, dónde ver, tráileres, duración, chat de recomendaciones y asistente para editar con
+lenguaje natural. Repositorio `mgamarro97/biblioteca-juegos` (el identificador Tauri sigue siendo
+`com.mgamarro.bibliotecajuegos`: **no cambiarlo**, la carpeta de datos del usuario depende de él).
+
+## Idioma y estilo
+
+- Todo en **español**: interfaz, mensajes de error, comentarios, commits, PR y documentación.
+- Textos de la interfaz cercanos y sin jerga ("Sin datos todavía. Pulsa Actualizar todo.").
+- Comentarios breves que explican el porqué, no el qué.
+
+## Comandos
+
+```bash
+npm ci                                   # dependencias del frontend
+npx tsc --noEmit -p .                    # tipos del frontend
+cd src-tauri && cargo test               # pruebas (unas 90; 5 ignoradas necesitan red)
+cd src-tauri && cargo clippy --all-targets   # debe quedar sin avisos
+cd src-tauri && cargo fmt                # formato
+npm run build:preview                    # vista previa web en dist-preview/ (sin Tauri, datos simulados)
+npm run tauri build                      # instalador (solo en Windows; lo hace la CI)
+```
+
+La vista previa (`src/preview.ts`) simula todos los comandos de Tauri en el navegador. Al añadir un comando o
+un campo nuevo, **añade también su simulación** ahí, o la vista previa fallará.
+
+## Arquitectura
+
+```
+src/                       React 19 + TypeScript + Vite
+  api.ts                   tipos compartidos, llamadas `invoke` y utilidades (formatHours, sourceLabel…)
+  preview.ts               simulación de los comandos para la vista previa web
+  App.tsx                  pestañas de categoría (Ctrl+1/2/3), pestañas de vista, ajustes
+  components/
+    Library.tsx            biblioteca, backlog, filtros, orden, secciones por año plegables
+    GameDetail.tsx         ficha por secciones (progreso, duración, dónde ver, tráiler, sobre, notas)
+    Wishlist.tsx           deseados con precios de gg.deals
+    SettingsView.tsx       Ajustes: Integraciones / Inteligencia artificial / La app, índice lateral
+    LibraryAssistant.tsx   barra ✨: plan → «¿Te refieres a…?» → aplicar
+    BacklogChat.tsx        chat «¿A qué juego?» y «¿Cuál me pillo?»
+  hooks/useIncremental.ts  pinta listas largas por tandas
+  hooks/useRemembered.ts   filtros/orden/scroll recordados por categoría y vista
+
+src-tauri/src/             Rust (Tauri 2, rusqlite, reqwest + rustls, tokio)
+  lib.rs                   todos los `#[tauri::command]`, claves de ajustes (KEY_*), refresh() = «Actualizar todo»
+  db.rs                    SQLite: esquema, migraciones, GameView/WishView, triggers de «última modificación»
+  kinds.rs                 tipos (juego/serie/pelicula) y plataformas locales (manual*, propio_*)
+  sources.rs               junta un juego presente en varias tiendas (horas sumadas) al listar
+  import_excel.rs, xlsx.rs importación del Excel por años y reconcile() (enlaza locales con tiendas)
+  steam.rs epic.rs psn.rs xbox.rs nintendo.rs   conectores de tiendas
+  igdb.rs tmdb.rs          fichas y portadas
+  ggdeals.rs               precios de deseados
+  hltb.rs                  duración de HowLongToBeat (API no oficial)
+  episodes.rs              guía de temporadas y capítulos
+  ai.rs ollama.rs gemini.rs  modelo de IA (Ollama local o Gemini) y prompts del chat
+  assistant.rs             asistente: interpreta el mensaje, localiza títulos (find, similar, similarity)
+  update.rs                actualizador propio desde GitHub Releases
+```
+
+## Convenciones
+
+- **Datos sincronizados vs. datos del usuario**: `games`/`wishlist` se reescriben al sincronizar; lo del usuario
+  (estado, notas, horas manuales, `title_override`…) vive en `user_data` y tablas aparte. Nunca guardes datos del
+  usuario en `games`.
+- Tablas por elemento (`episodes`, `hltb`, `watch`, `trailer`…) con clave `(platform, external_id)`. Al crear una
+  nueva, añádela en `copy_user_data` y `delete_game` de `db.rs`, y como columna en la consulta de `list_games`.
+- Campos nuevos de `GameView`: también en los *fixtures* de pruebas (`assistant.rs`, `import_excel.rs`,
+  `ollama.rs`, `sources.rs`) y en `src/api.ts`.
+- Serde en `camelCase` hacia el frontend.
+- Conectores no oficiales (PSN, Xbox, Nintendo, Epic, HowLongToBeat): URLs base sobreescribibles por variable de
+  entorno para pruebas, errores claros en español y pruebas de *parsing* con JSON de ejemplo.
+- Claves y tokens **solo en la base local** (tabla de ajustes). Nunca en el repositorio ni en logs.
+- **Nunca** subir el Excel ni la base de datos del usuario (`.gitignore` cubre `*.xlsx`, `*.sqlite3*`).
+- La app no debe enviar datos personales del usuario a servicios externos más allá de lo necesario para cada
+  integración (títulos que se buscan).
+
+## Ramas, versiones y publicación
+
+- Se trabaja en una rama por versión (`version-0.3`…) con su PR a `main`.
+- La CI (`.github/workflows/windows.yml`) compila en Windows en cada push y **publica una release solo desde
+  `main`**. Versión = `APP_VERSION` (`0.3.<número de ejecución>`); al empezar una versión nueva, sube también
+  `tauri.conf.json`, `package.json` y `Cargo.toml`.
+- El actualizador busca el `-setup.exe` de la última release.
+- Commits y PR en español; describe qué cambia para el usuario.
+
+## Documentación
+
+- `README.md`: funcionalidades y estado de las fuentes.
+- `docs/CONFIGURACION.md`: guía paso a paso de cada integración (actualizar al añadir una).
+- `docs/FUTURAS_FUNCIONALIDADES.md`: ideas aprobadas para próximas versiones ("haz el punto X").
