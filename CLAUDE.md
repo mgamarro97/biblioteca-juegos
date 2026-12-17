@@ -76,6 +76,39 @@ src-tauri/src/             Rust (Tauri 2, rusqlite, reqwest + rustls, tokio)
 - La app no debe enviar datos personales del usuario a servicios externos más allá de lo necesario para cada
   integración (títulos que se buscan).
 
+## Reglas
+
+### Seguridad de los datos del usuario
+- **Nunca** borrar la base de datos del usuario ni la carpeta de datos de la app, tampoco para probar.
+- Migraciones **solo aditivas**: tablas o columnas nuevas (`CREATE TABLE IF NOT EXISTS`, `ALTER TABLE … ADD
+  COLUMN`). Nunca borrar ni renombrar tablas o columnas: una actualización no puede romper la biblioteca.
+- Importar el Excel no cuenta como modificación («Última modificación»), y los elementos del Excel no se suman
+  con las tiendas en las horas.
+
+### Antes de dar algo por terminado
+- Pasar `npx tsc --noEmit -p .`, `cargo test`, `cargo clippy --all-targets` (sin avisos) y `cargo fmt`.
+- Actualizar la simulación de `src/preview.ts` y comprobar la pantalla con una captura de la vista previa.
+- Actualizar `README.md`, `docs/CONFIGURACION.md` y la descripción de la PR si cambia algo visible.
+- Cada lector de datos de un servicio externo lleva una prueba con un JSON de ejemplo. **Nunca** desactivar ni
+  saltarse una prueba para que pase la CI.
+
+### Preguntar siempre antes
+- Fusionar PRs, publicar versiones, hacer público el repositorio o contratar cualquier servicio de pago.
+- Cambios grandes de rumbo (app móvil, nube, cambiar de framework).
+- Usar una API no oficial: avisar de que puede dejar de funcionar.
+
+### Coherencia de la interfaz
+- Colores por categoría: juegos turquesa `#2dd4bf`, series amarillo `#facc15`, películas rosa `#f472b6`
+  (variable CSS `--kind`). Dorado `#e3c25b` solo para «Completado al 100%».
+- Horas siempre con un decimal («28,3 h», `formatHours`), fechas en formato español (`es-ES`) y textos cercanos,
+  sin jerga.
+- Propuestas de diseño: como mucho 3 opciones.
+
+### Servicios externos
+- Limitar las peticiones en paralelo (`buffer_unordered` con pocas a la vez) y no repetir las ya hechas
+  (guardar resultados y fechas de lectura).
+- User-Agent genérico de la app; no enviar datos del usuario más allá del título que se busca.
+
 ## Ramas, versiones y publicación
 
 - Se trabaja en una rama por versión (`version-0.3`…) con su PR a `main`.
