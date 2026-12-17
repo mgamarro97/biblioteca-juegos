@@ -390,8 +390,6 @@ details.section { padding: 12px 16px; margin-bottom: 10px; }
 .hltb-label { color: var(--muted); }
 .hltb-bar { height: 8px; background: var(--panel-2); border-radius: 4px; overflow: hidden; }
 .hltb-bar > span { display: block; height: 100%; background: #2dd4bf; border-radius: 4px; }
-.hltb-rows li.mine .hltb-bar > span { background: #facc15; }
-.hltb-rows li.mine .hltb-label { color: var(--text); }
 .hltb-value { text-align: right; font-variant-numeric: tabular-nums; }
 .hltb button.link { background: none; border: none; color: var(--accent); padding: 0; font-size: inherit; }
 .hltb .actions { flex-wrap: nowrap; }
@@ -405,6 +403,48 @@ details.section { padding: 12px 16px; margin-bottom: 10px; }
 .card .open-hint { position: absolute; top: 8px; left: 8px; z-index: 2; width: 26px; height: 26px; border-radius: 8px; background: rgba(15, 17, 21, .85); color: var(--text); font-size: 15px; display: flex; align-items: center; justify-content: center; opacity: 0; transition: opacity .15s; pointer-events: none; }
 .card.opens:hover .open-hint, .card.opens:focus-visible .open-hint { opacity: 1; }
 
+/* Panel de inicio: lo que tienes a medias, de las tres categorías. */
+.kind-tabs button.k-inicio:hover { color: var(--text); }
+.kind-tabs button.k-inicio.on { background: var(--text); color: #0f1115; }
+.at-home .topbar { box-shadow: inset 0 -2px 0 var(--line); }
+/* Tres columnas (juegos, series, deseados) en filas compactas; cada columna se desplaza por su cuenta. */
+.dashboard { height: 100%; padding: 16px 20px; display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 20px; overflow: hidden; }
+.dash-section { --sec: #2dd4bf; display: flex; flex-direction: column; min-height: 0; }
+.dash-section.k-serie { --sec: #facc15; }
+.dash-section.k-deal { --sec: #4ade80; }
+.dash-section > header { display: flex; align-items: baseline; gap: 8px; margin-bottom: 10px; padding-left: 10px; border-left: 3px solid var(--sec); flex: none; }
+.dash-section h2 { font-size: 16px; margin: 0; }
+.dash-empty { color: var(--muted); margin: 0 0 0 13px; }
+.dash-row { display: flex; flex-direction: column; gap: 8px; overflow-y: auto; min-height: 0; padding-right: 4px; }
+.dash-row .card-wrap { flex: none; }
+.dash-card { position: relative; display: flex; align-items: stretch; width: 100%; padding: 0; text-align: left; overflow: hidden; background: var(--panel); border-radius: 8px; flex: none; }
+.dash-card:hover:not(:disabled) { border-color: var(--sec); }
+.dash-card .cover { width: 120px; flex: none; aspect-ratio: 460 / 215; object-fit: cover; display: block; align-self: center; }
+.dash-row.tall .cover { width: 46px; aspect-ratio: 2 / 3; }
+.dash-card .cover.placeholder span { font-size: 11px; }
+.dash-body { display: flex; flex-direction: column; justify-content: center; gap: 2px; padding: 6px 10px; min-width: 0; flex: 1; }
+.dash-body .title { font-weight: 600; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.dash-body .meta { color: var(--muted); font-size: 12px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.dash-next { font-size: 12px; color: var(--sec); font-weight: 600; }
+.dash-badge { align-self: center; order: 3; margin-right: 10px; font-size: 11px; font-weight: 700; padding: 2px 8px; border-radius: 999px; background: var(--panel-2); white-space: nowrap; }
+.dash-badge.new { color: #facc15; }
+.dash-badge.low { color: #4ade80; }
+.dash-badge.near { color: #facc15; }
+/* El +1 de las series ocupa el sitio de la etiqueta al pasar el ratón. */
+.dash-row .plus-one { top: 50%; transform: translateY(-50%); }
+.dash-row .card-wrap:hover .dash-badge { visibility: hidden; }
+.dash-price b { font-size: 15px; color: #4ade80; }
+.dash-price small { color: var(--muted); }
+.dash-link { font-size: 12px; color: var(--accent); cursor: pointer; align-self: flex-start; }
+.dash-link:hover { text-decoration: underline; }
+.dash-soon { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; margin-top: 10px; flex: none; }
+.dash-soon-label { color: var(--muted); font-size: 12px; margin-right: 4px; }
+.dash-chip { font-size: 12px; padding: 3px 10px; border-radius: 999px; }
+/* Ventana estrecha: una columna con desplazamiento normal. */
+@media (max-width: 1000px) {
+  .dashboard { grid-template-columns: 1fr; overflow-y: auto; }
+  .dash-row { overflow: visible; }
+}
 /* Jugar a un juego instalado (Steam o Epic) */
 .play-btn {
   position: absolute; top: 8px; left: 8px; z-index: 2; padding: 4px 12px; border-radius: 999px;
@@ -443,3 +483,5 @@ details.section { padding: 12px 16px; margin-bottom: 10px; }
 .alert-text { color: var(--muted); font-size: 13px; }
 .alert-when { color: var(--muted); font-size: 12px; white-space: nowrap; }
 .settings label.check { flex-direction: row; align-items: center; gap: 8px; }
+.at-home .topbar nav, .at-home .topbar-actions { visibility: hidden; }
+.dash-price.near b { color: #facc15; }

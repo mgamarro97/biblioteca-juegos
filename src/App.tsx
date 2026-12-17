@@ -5,6 +5,7 @@ import BacklogChat, { CHAT_TEXT } from "./components/BacklogChat";
 import { TopbarSlot } from "./components/Topbar";
 import Wishlist from "./components/Wishlist";
 import SettingsView from "./components/SettingsView";
+import Dashboard, { OpenTarget } from "./components/Dashboard";
 import { isPreview, resetPreview } from "./preview";
 import "./styles.css";
 import Toasts, { notify } from "./components/Notice";
@@ -32,7 +33,14 @@ export default function App() {
   // Cada categoría recuerda en qué pestaña estabas.
   const [tabByKind, setTabByKind] = useState<Partial<Record<Kind, Tab>>>({});
   const tab = tabByKind[kind] ?? "biblioteca";
-  const setTab = (t: Tab) => setTabByKind((m) => ({ ...m, [kind]: t }));
+  // La app se abre en el panel de inicio; elegir una categoría lo cierra.
+  const [home, setHome] = useState(true);
+  // Ficha que abrir al llegar desde el panel de inicio.
+  const [openId, setOpenId] = useState<string | null>(null);
+  const setTab = (t: Tab) => {
+    setHome(false);
+    setTabByKind((m) => ({ ...m, [kind]: t }));
+  };
   const [games, setGames] = useState<Game[]>([]);
   const [wishes, setWishes] = useState<Wish[]>([]);
   const [tags, setTags] = useState<Tag[]>([]);
@@ -56,6 +64,8 @@ export default function App() {
   };
 
   const setKind = (k: Kind) => {
+    setHome(false);
+    setOpenId(null);
     setKindState(k);
     try {
       localStorage.setItem(KIND_KEY, k);
@@ -64,10 +74,21 @@ export default function App() {
     }
   };
 
-  // Ctrl+1, 2 y 3 cambian de categoría.
+  const openFromHome = (t: OpenTarget) => {
+    setKind(t.kind);
+    setTabByKind((m) => ({ ...m, [t.kind]: t.tab }));
+    setOpenId(t.id ?? null);
+  };
+
+  // Ctrl+1, 2 y 3 cambian de categoría; Ctrl+0, el inicio.
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => {
       if (!(e.ctrlKey || e.metaKey) || e.altKey || e.shiftKey) return;
+      if (e.key === "0") {
+        e.preventDefault();
+        setHome(true);
+        return;
+      }
       const k = KINDS[Number(e.key) - 1];
       if (k) {
         e.preventDefault();
@@ -116,15 +137,18 @@ export default function App() {
 
   return (
     <TopbarSlot.Provider value={slot}>
-    <div className="app" data-kind={kind}>
+    <div className={`app ${home ? "at-home" : ""}`} data-kind={kind}>
       <header className="topbar">
         <div className="kind-tabs" role="tablist" aria-label="Categoría">
+          <button role="tab" aria-selected={home} className={`k-inicio ${home ? "on" : ""}`} onClick={() => setHome(true)} title="Inicio (Ctrl+0)">
+            <span aria-hidden>🏠</span> Inicio
+          </button>
           {KINDS.map((k, i) => (
             <button
               key={k.id}
               role="tab"
-              aria-selected={kind === k.id}
-              className={`k-${k.id} ${kind === k.id ? "on" : ""}`}
+              aria-selected={!home && kind === k.id}
+              className={`k-${k.id} ${!home && kind === k.id ? "on" : ""}`}
               onClick={() => setKind(k.id)}
               title={`Ctrl+${i + 1}`}
             >
@@ -137,7 +161,7 @@ export default function App() {
             {libraryLabel} <span className="count">{items.length}</span>
           </button>
           {kind === "juego" && (
-            <button className={activeTab === "backlog" ? "active" : ""} onClick={() => setTab("backlog")}>
+            <button className={!home && activeTab === "backlog" ? "active" : ""} onClick={() => setTab("backlog")}>
               Backlog <span className="count">{backlog.length}</span>
             </button>
           )}
@@ -150,7 +174,7 @@ export default function App() {
         <div className="topbar-actions" ref={setSlot} />
         <AlertsBell onNew={reload} onError={setError} />
         <button
-          className={`settings-btn ${activeTab === "ajustes" ? "active" : ""}`}
+          className={`settings-btn ${!home && activeTab === "ajustes" ? "active" : ""}`}
           onClick={() => setTab("ajustes")}
           title="Ajustes"
           aria-label="Ajustes"
@@ -190,10 +214,19 @@ export default function App() {
       )}
       <Toasts />
       <main>
-        {activeTab === "biblioteca" && (
-          <Library key={kind} kind={kind} games={items} tags={tags} onChanged={reload} onError={setError} />
+        {home && <Dashboard games={games} wishes={wishes} onOpen={openFromHome} onChanged={reload} onError={setError} />}
+        {!home && activeTab === "biblioteca" && (
+          <Library
+            key={kind}
+            kind={kind}
+            games={items}
+            tags={tags}
+            onChanged={reload}
+            onError={setError}
+            initialSelected={openId}
+          />
         )}
-        {activeTab === "backlog" && (
+        {!home && activeTab === "backlog" && (
           <div className={`backlog-view ${chatOpen ? "with-chat" : ""}`}>
             <Library
               key="backlog"
@@ -213,7 +246,7 @@ export default function App() {
             )}
           </div>
         )}
-        {activeTab === "deseados" && kind === "juego" && (
+        {!home && activeTab === "deseados" && kind === "juego" && (
           <div className={`backlog-view ${chatOpen ? "with-chat" : ""}`}>
             <Wishlist key={kind} kind={kind} wishes={wished} games={items} onChanged={reload} onError={setError} />
             {chatOpen ? (
@@ -225,10 +258,10 @@ export default function App() {
             )}
           </div>
         )}
-        {activeTab === "deseados" && kind !== "juego" && (
+        {!home && activeTab === "deseados" && kind !== "juego" && (
           <Wishlist key={kind} kind={kind} wishes={wished} games={items} onChanged={reload} onError={setError} />
         )}
-        {activeTab === "ajustes" && <SettingsView onChanged={reload} onError={setError} />}
+        {!home && activeTab === "ajustes" && <SettingsView onChanged={reload} onError={setError} />}
       </main>
     </div>
     </TopbarSlot.Provider>
