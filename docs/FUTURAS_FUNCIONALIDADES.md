@@ -66,6 +66,12 @@ películas («¿Qué veo?») y que todas las recomendaciones se basen en:
   Steam, y las etiquetas propias.
 - **Nota media de la prensa y de los usuarios**, por separado.
 - Lo que más has jugado o visto y tus estados (por ejemplo, «abandonado» como señal de que no gustó).
+- **Rachas**: lo último que has terminado y en qué géneros llevas tiempo, para variar o seguir según lo que pidas.
+- **Parecidos**: los «similares» de IGDB (`similar_games`), las recomendaciones de TMDB y el «más como esto» de Steam.
+- **Modo de juego**: solo, cooperativo o multijugador (IGDB `game_modes`), y si es portátil (Switch, verificado
+  para Steam Deck).
+- **Duración**: horas de HowLongToBeat (historia, con extras, 100%) para juegos —ya se ven en la ficha desde
+  la 0.3—, y duración de capítulos, temporadas y películas de TMDB.
 
 **Notas visibles en la app**: en la ficha (y opcionalmente en la tarjeta) se verá la nota media desglosada en
 **Prensa** y **Usuarios**, y se podrá ordenar y filtrar por ellas.

@@ -24,9 +24,14 @@ function savedKind(): Kind {
   return "juego";
 }
 
+const KIND_ICONS: Record<Kind, string> = { juego: "🎮", serie: "📺", pelicula: "🎬" };
+
 export default function App() {
   const [kind, setKindState] = useState<Kind>(savedKind);
-  const [tab, setTab] = useState<Tab>("biblioteca");
+  // Cada categoría recuerda en qué pestaña estabas.
+  const [tabByKind, setTabByKind] = useState<Partial<Record<Kind, Tab>>>({});
+  const tab = tabByKind[kind] ?? "biblioteca";
+  const setTab = (t: Tab) => setTabByKind((m) => ({ ...m, [kind]: t }));
   const [games, setGames] = useState<Game[]>([]);
   const [wishes, setWishes] = useState<Wish[]>([]);
   const [tags, setTags] = useState<Tag[]>([]);
@@ -57,6 +62,21 @@ export default function App() {
       /* sin almacenamiento */
     }
   };
+
+  // Ctrl+1, 2 y 3 cambian de categoría.
+  useEffect(() => {
+    const onKey = (e: KeyboardEvent) => {
+      if (!(e.ctrlKey || e.metaKey) || e.altKey || e.shiftKey) return;
+      const k = KINDS[Number(e.key) - 1];
+      if (k) {
+        e.preventDefault();
+        setKind(k.id);
+      }
+    };
+    window.addEventListener("keydown", onKey);
+    return () => window.removeEventListener("keydown", onKey);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, []);
 
   const reload = useCallback(async () => {
     try {
@@ -95,15 +115,22 @@ export default function App() {
 
   return (
     <TopbarSlot.Provider value={slot}>
-    <div className="app">
+    <div className="app" data-kind={kind}>
       <header className="topbar">
-        <select className="kind-select" value={kind} onChange={(e) => setKind(e.target.value as Kind)} aria-label="Categoría">
-          {KINDS.map((k) => (
-            <option key={k.id} value={k.id}>
-              {k.label}
-            </option>
+        <div className="kind-tabs" role="tablist" aria-label="Categoría">
+          {KINDS.map((k, i) => (
+            <button
+              key={k.id}
+              role="tab"
+              aria-selected={kind === k.id}
+              className={`k-${k.id} ${kind === k.id ? "on" : ""}`}
+              onClick={() => setKind(k.id)}
+              title={`Ctrl+${i + 1}`}
+            >
+              <span aria-hidden>{KIND_ICONS[k.id]}</span> {k.id === "pelicula" ? "Pelis" : k.label}
+            </button>
           ))}
-        </select>
+        </div>
         <nav>
           <button className={activeTab === "biblioteca" ? "active" : ""} onClick={() => setTab("biblioteca")}>
             {libraryLabel} <span className="count">{items.length}</span>

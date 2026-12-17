@@ -7,6 +7,7 @@ mod episodes;
 mod error;
 mod gemini;
 mod ggdeals;
+mod hltb;
 mod igdb;
 mod import_excel;
 mod kinds;
@@ -928,6 +929,40 @@ async fn update_episodes(
         .await?;
     state.db.set_episodes(platform, external_id, &guide)?;
     Ok(true)
+}
+
+/// Busca la duración en HowLongToBeat y la guarda. `false` si no aparece.
+async fn update_hltb(
+    state: &AppState,
+    platform: &str,
+    external_id: &str,
+    name: &str,
+    year: Option<i64>,
+) -> AppResult<bool> {
+    match hltb::find(&state.http, name, year).await? {
+        Some(h) => {
+            state.db.set_hltb(platform, external_id, &h)?;
+            Ok(true)
+        }
+        None => Ok(false),
+    }
+}
+
+/// Solo la duración, desde la ficha.
+#[tauri::command]
+async fn refresh_hltb(
+    state: State<'_, AppState>,
+    platform: String,
+    external_id: String,
+) -> AppResult<bool> {
+    let item = lookup_item(&state.db, &platform, &external_id)?;
+    let name = item
+        .meta
+        .as_ref()
+        .map(|m| m.name.clone())
+        .unwrap_or(item.title.clone());
+    let year = item.meta.as_ref().and_then(|m| m.release_year);
+    update_hltb(&state, &platform, &external_id, &name, year).await
 }
 
 /// Películas pendientes, y series pendientes o en curso: lo que interesa saber dónde ver.
@@ -1878,6 +1913,20 @@ async fn refresh(state: &AppState, platform: &str, external_id: &str) -> AppResu
             Err(e) => report.missing.push(format!("dónde verlo ({e})")),
         }
     }
+    if kind == kinds::GAME && !item.is_wish {
+        let name = meta
+            .as_ref()
+            .map(|m| m.name.clone())
+            .unwrap_or_else(|| item.title.clone());
+        let year = meta.as_ref().and_then(|m| m.release_year);
+        match update_hltb(state, &platform, &external_id, &name, year).await {
+            Ok(true) => report.updated.push("duración (HowLongToBeat)".into()),
+            Ok(false) => report
+                .missing
+                .push("duración (no está en HowLongToBeat)".into()),
+            Err(e) => report.missing.push(format!("duración ({e})")),
+        }
+    }
     if kind == kinds::SERIES && !item.is_wish {
         let tmdb_id = meta.as_ref().map(|m| m.igdb_id);
         let year = meta.as_ref().and_then(|m| m.release_year);
@@ -2329,6 +2378,7 @@ pub fn run() {
             connect_epic,
             disconnect_epic,
             sync_epic,
+            refresh_hltb,
             connect_psn,
             disconnect_psn,
             sync_psn,

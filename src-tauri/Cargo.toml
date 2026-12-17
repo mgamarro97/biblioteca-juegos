@@ -30,6 +30,7 @@ tauri-plugin-dialog = "2"
 sha2 = "0.10"
 base64 = "0.22"
 getrandom = "0.3"
+regex-lite = "0.1"
 
 [profile.release]
 codegen-units = 1

@@ -71,6 +71,18 @@ export const PLATFORM_LABELS: Record<string, string> = {
 export const isOwn = (platform: string) => platform.startsWith("propio_");
 export const isLocal = (platform: string) => isOwn(platform) || platform.startsWith("manual");
 
+export interface Hltb {
+  id: number;
+  name: string;
+  main: number | null;
+  plus: number | null;
+  full: number | null;
+  all: number | null;
+  count: number | null;
+  url: string;
+  updatedAt: number;
+}
+
 export interface GameSource {
   platform: string;
   externalId: string;
@@ -120,6 +132,8 @@ export interface Game {
   episodes?: EpisodeGuide | null;
   /** Logros conseguidos y totales (Steam). */
   achievements?: { unlocked: number; total: number } | null;
+  /** Duración según HowLongToBeat (minutos). */
+  hltb?: Hltb | null;
   /** Tiendas de las que viene este juego cuando está en varias (horas sumadas). */
   sources?: GameSource[];
 }
@@ -550,6 +564,7 @@ export const api = {
   saveOllamaSettings: (url: string, model: string) => invoke<OllamaStatus>("save_ollama_settings", { url, model }),
   pullOllamaModel: () => invoke<OllamaStatus>("pull_ollama_model"),
   saveOllamaSearchKey: (key: string) => invoke<void>("save_ollama_search_key", { key }),
+  refreshHltb: (k: Key) => invoke<boolean>("refresh_hltb", { ...k }),
   refreshItem: (k: Key) =>
     invoke<{ updated: string[]; missing: string[]; suggestedTitle?: string | null }>("refresh_item", { ...k }),
   renameItem: (k: Key, title: string) => invoke<void>("rename_item", { ...k, title }),

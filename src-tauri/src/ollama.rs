@@ -771,6 +771,7 @@ mod tests {
             modified_at: None,
             episodes: None,
             achievements: None,
+            hltb: None,
             sources: Vec::new(),
         }
     }

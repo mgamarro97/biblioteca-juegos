@@ -116,6 +116,8 @@ async function load(): Promise<State> {
         updatedAt: 0,
       };
     });
+  // Duración inventada de HowLongToBeat (en la app sale de su web).
+  state.games.filter((g) => g.kind === "juego" && g.hltb === undefined).forEach((g) => (g.hltb = fakeHltb(g)));
   // Un par de juegos que también están en PlayStation o Switch, para ver la suma de horas.
   state.games
     .filter((g) => g.kind === "juego" && g.playtimeMinutes > 600 && !g.sources?.length)
@@ -131,6 +133,23 @@ async function load(): Promise<State> {
       g.playtimeMinutes += other.playtimeMinutes;
     });
   return state;
+}
+
+function fakeHltb(g: Game): Game["hltb"] {
+  const h = [...g.title].reduce((a, c) => (a * 31 + c.charCodeAt(0)) >>> 0, 7);
+  if (h % 4 === 0) return null;
+  const main = 300 + (h % 2400);
+  return {
+    id: h % 100000,
+    name: g.title,
+    main,
+    plus: Math.round(main * 1.6),
+    full: Math.round(main * 2.7),
+    all: Math.round(main * 1.5),
+    count: 50 + (h % 900),
+    url: "https://howlongtobeat.com/",
+    updatedAt: Math.floor(Date.now() / 1000),
+  };
 }
 
 function save() {
@@ -244,6 +263,14 @@ export async function previewInvoke<T>(cmd: string, args: Args = {}): Promise<T>
       return onlyInApp("Desconectar Epic");
     case "sync_epic":
       return onlyInApp("Sincronizar Epic") as Promise<T & SyncResult>;
+    case "refresh_hltb": {
+      let found = false;
+      await update(args, (g) => {
+        g.hltb = fakeHltb({ ...g, title: g.title + " " }) ?? fakeHltb({ ...g, title: g.title + "  " });
+        found = !!g.hltb;
+      });
+      return r(found);
+    }
     case "nintendo_login_url":
       return r("https://accounts.nintendo.com/");
     case "xbox_start_login":
