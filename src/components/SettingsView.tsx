@@ -232,8 +232,7 @@ export default function SettingsView({ onChanged, onError }: Props) {
       const r = await api.syncSteam();
       let msg = `Steam sincronizado: ${r.games} juegos y ${r.wishlist} deseados.`;
       if (r.linked) msg += ` ${r.linked} juegos del Excel enlazados con Steam.`;
-      if (r.completed100)
-        msg += ` ${r.completed100 === 1 ? "1 juego marcado" : `${r.completed100} juegos marcados`} como completado al 100% (todos los logros).`;
+      msg += completedText(r);
       if (r.wishlistError)
         msg += ` No se pudo leer la lista de deseados: ${r.wishlistError}`;
       if (r.achievementsError) msg += ` ${r.achievementsError}`;
@@ -274,6 +273,7 @@ export default function SettingsView({ onChanged, onError }: Props) {
       const r = await run();
       let msg = `${store} sincronizado: ${r.games} juegos.`;
       if (r.linked) msg += ` ${r.linked} juegos del Excel enlazados con ${store}.`;
+      msg += completedText(r);
       if (r.achievementsError) msg += ` ${r.achievementsError}`;
       return msg;
     });
@@ -1442,6 +1442,13 @@ export default function SettingsView({ onChanged, onError }: Props) {
 }
 
 /** Sección desplegable de Ajustes, cerrada por defecto. */
+/** Aviso de los juegos que la sincronización ha marcado al 100% por tener todos los logros. */
+function completedText(r: import("../api").SyncResult): string {
+  const n = r.completed100 ?? 0;
+  if (!n) return "";
+  return ` ${n === 1 ? "1 juego marcado" : `${n} juegos marcados`} como completado al 100% (todos los logros).`;
+}
+
 function Section({
   id,
   title,
