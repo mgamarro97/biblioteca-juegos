@@ -389,3 +389,6 @@ details.section { padding: 12px 16px; margin-bottom: 10px; }
 .deal-tag { font-size: 11px; font-weight: 600; padding: 1px 7px; border-radius: 999px; }
 .deal-tag.lvl-low { background: rgba(74, 222, 128, .15); color: #4ade80; }
 .deal-tag.lvl-near { background: rgba(250, 204, 21, .15); color: #facc15; }
+.card.opens { position: relative; cursor: pointer; }
+.card .open-hint { position: absolute; top: 8px; left: 8px; z-index: 2; width: 26px; height: 26px; border-radius: 8px; background: rgba(15, 17, 21, .85); color: var(--text); font-size: 15px; display: flex; align-items: center; justify-content: center; opacity: 0; transition: opacity .15s; pointer-events: none; }
+.card.opens:hover .open-hint, .card.opens:focus-visible .open-hint { opacity: 1; }

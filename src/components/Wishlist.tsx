@@ -43,7 +43,11 @@ function DealPrices({ w }: { w: Wish }) {
     d.histKeyshop && `keyshop ${money(d.histKeyshop, cur)}`,
   ].filter(Boolean);
   const tip = `${hist.length ? `Mínimo histórico: ${hist.join(" · ")}. ` : ""}Abrir en gg.deals`;
-  const open = () => d.url && openExternal(d.url);
+  const open = (e: React.MouseEvent) => {
+    // El precio abre gg.deals, no la tienda de la tarjeta.
+    e.stopPropagation();
+    if (d.url) openExternal(d.url);
+  };
   if (!d.retail && !d.keyshop) return <span className="hint">Sin precio en gg.deals</span>;
   const retail = priceLevel(d.retail, d.histRetail);
   const keyshop = priceLevel(d.keyshop, d.histKeyshop);
@@ -241,10 +245,23 @@ export default function Wishlist({ kind, wishes, games, onChanged, onError }: Pr
         {visible.map((w) => (
           <div
             key={`${w.platform}:${w.externalId}`}
-            className="card"
-            title={modifiedText(w.modifiedAt) ? `Última modificación: ${modifiedText(w.modifiedAt)}` : undefined}
+            className={`card ${w.storeUrl ? "opens" : ""}`}
+            title={
+              [w.storeUrl && "Abrir en la tienda", modifiedText(w.modifiedAt) && `Última modificación: ${modifiedText(w.modifiedAt)}`]
+                .filter(Boolean)
+                .join(" · ") || undefined
+            }
+            role={w.storeUrl ? "link" : undefined}
+            tabIndex={w.storeUrl ? 0 : undefined}
+            onClick={() => w.storeUrl && openExternal(w.storeUrl)}
+            onKeyDown={(e) => e.key === "Enter" && w.storeUrl && openExternal(w.storeUrl)}
           >
             <Cover url={w.coverUrl} title={w.title} />
+            {w.storeUrl && (
+              <span className="open-hint" aria-hidden>
+                ↗
+              </span>
+            )}
             {isGame && isPcWish(w) && w.onSteam === false && (
               <span className="corner-flag" title="No está en Steam">
                 !
@@ -270,29 +287,13 @@ export default function Wishlist({ kind, wishes, games, onChanged, onError }: Pr
               <ReleaseLabel date={w.releaseDate} kind={kind} earlyAccess={w.earlyAccess} compact />
               {owned.has(norm(w.title)) && <span className="status s-completado">Ya en tu biblioteca</span>}
               {w.notes && <span className="note">{w.notes}</span>}
-              <span className="card-actions">
-                {w.trailerUrl && (
-                  <button onClick={() => setPlaying(w)} title="Ver el tráiler">
+              {w.trailerUrl && (
+                <span className="card-actions">
+                  <button onClick={(e) => (e.stopPropagation(), setPlaying(w))} title="Ver el tráiler">
                     ▶ Tráiler
                   </button>
-                )}
-                {w.storeUrl && (
-                  <button onClick={() => openExternal(w.storeUrl!)} title="Abrir en la tienda">
-                    Abrir
-                  </button>
-                )}
-                <button
-                  onClick={() => run(() => api.removeWish(w.platform, w.externalId))}
-                  disabled={busy}
-                  title={
-                    isOwn(w.platform) || w.platform === "manual"
-                      ? "Borrar de la lista"
-                      : "Ocultar: no volverá al sincronizar (se recupera en Ajustes)"
-                  }
-                >
-                  Quitar
-                </button>
-              </span>
+                </span>
+              )}
             </div>
           </div>
         ))}
