@@ -154,7 +154,24 @@ export interface EpisodeGuide {
   nextAirDate: string | null;
   source?: string | null;
   updatedAt: number;
+  /** Temporada nueva anunciada que aún no ha empezado. */
+  upcoming?: { number: number; airDate: string | null } | null;
 }
+
+/** Temporada nueva anunciada de una serie, salvo si la has abandonado. */
+export function announcedSeason(g: Pick<Game, "status" | "episodes">): { number: number; airDate: string | null } | null {
+  if (g.status === "abandonado") return null;
+  return g.episodes?.upcoming ?? null;
+}
+
+/** "T5 anunciada · mar 2027" (mes y año para que quepa en la tarjeta); con fecha pasada o sin ella, solo
+ * "T5 anunciada". */
+export function announcedLabel(up: { number: number; airDate: string | null }): string {
+  const date = up.airDate && up.airDate >= todayIso().slice(0, up.airDate.length) ? shortDate(up.airDate.slice(0, 7)) : null;
+  return `T${up.number} anunciada${date ? ` · ${date}` : ""}`;
+}
+
+const todayIso = () => new Date().toLocaleDateString("sv-SE");
 
 /** Tiene todos los logros: según Steam o, sin datos de Steam, marcado como completado al 100 % (platino). */
 export const allAchievements = (g: Game): boolean =>
@@ -182,6 +199,11 @@ export function nextStep(g: Pick<Game, "season" | "episode" | "episodes">): Next
 /** "2027-01-15" → "15 ene 2027". */
 export function shortDate(d: string | null | undefined): string | null {
   if (!d) return null;
+  // Solo año ("2027") o año y mes ("2027-03"): tal cual o "mar 2027".
+  if (/^\d{4}$/.test(d)) return d;
+  if (/^\d{4}-\d{2}$/.test(d)) {
+    return new Date(`${d}-15T12:00:00`).toLocaleDateString("es-ES", { month: "short", year: "numeric" });
+  }
   const t = new Date(`${d}T12:00:00`);
   return Number.isNaN(t.getTime()) ? d : t.toLocaleDateString("es-ES", { day: "numeric", month: "short", year: "numeric" });
 }
@@ -373,6 +395,35 @@ export interface GeminiModel {
   name: string;
 }
 
+/** Uso de un modelo de Gemini en el día de cuota actual, contado por la app. */
+export interface GeminiModelUsage {
+  model: string;
+  requests: number;
+  searches: number;
+  tokens: number;
+  lastMinute: number;
+  /** Límites que Google ha indicado al rechazar peticiones de este modelo. */
+  dayLimit: number | null;
+  minuteLimit: number | null;
+}
+
+export interface GeminiUsage {
+  /** Medianoche en California (cuando Google renueva el cupo diario) y la siguiente. */
+  dayStart: number;
+  resetAt: number;
+  /** El modelo elegido, primero. */
+  models: GeminiModelUsage[];
+  lastHit: {
+    at: number;
+    model: string;
+    quotaId: string;
+    per: "minute" | "day" | string;
+    what: "requests" | "tokens" | "search" | string;
+    value: number | null;
+    retrySecs: number | null;
+  } | null;
+}
+
 /** Para qué es el chat: elegir qué jugar del backlog o qué comprar de los deseados. */
 export type ChatMode = "backlog" | "deseados";
 
@@ -545,11 +596,14 @@ export const inBacklog = (g: Game) =>
  * Mostrar en la tarjeta dónde verlo: películas pendientes, y series pendientes o en curso
  * (viendo, en pausa o en emisión). Lo ya visto o abandonado no lo necesita.
  */
+/** Dónde verlo sale en todas las tarjetas de series y películas. En las ya vistas solo si hay datos:
+ * el aviso «sin datos» solo tiene sentido en lo que aún te queda por ver. */
 export function showsWatchOnCard(g: Game): boolean {
+  if (g.kind !== "pelicula" && g.kind !== "serie") return false;
+  if (g.watch) return true;
   const pending = g.status == null || g.status === "sin_empezar";
   if (g.kind === "pelicula") return pending;
-  if (g.kind === "serie") return pending || g.status === "jugando" || g.status === "en_pausa" || g.status === "live_service";
-  return false;
+  return pending || g.status === "jugando" || g.status === "en_pausa" || g.status === "live_service";
 }
 
 export function formatHours(minutes: number): string {
@@ -570,6 +624,7 @@ export const api = {
   saveGeminiSettings: (key: string | null, model: string | null) =>
     invoke<GeminiModel[]>("save_gemini_settings", { key, model }),
   listGeminiModels: () => invoke<GeminiModel[]>("list_gemini_models"),
+  geminiUsage: () => invoke<GeminiUsage>("gemini_usage"),
   epicLoginUrl: () => invoke<string>("epic_login_url"),
   connectEpic: (code: string) => invoke<string>("connect_epic", { code }),
   disconnectEpic: () => invoke<void>("disconnect_epic"),
@@ -591,6 +646,8 @@ export const api = {
   setStatus: (k: Key, status: Status | null) => invoke<void>("set_status", { ...k, status }),
   setCompletedYear: (k: Key, year: number | null) => invoke<void>("set_completed_year", { ...k, year }),
   setManualHours: (k: Key, hours: number | null) => invoke<void>("set_manual_hours", { ...k, hours }),
+  getHomeHidden: () => invoke<string[]>("get_home_hidden"),
+  setHomeHidden: (keys: string[]) => invoke<void>("set_home_hidden", { keys }),
   setNotes: (k: Key, notes: string | null) => invoke<void>("set_notes", { ...k, notes }),
   addTag: (k: Key, tag: string) => invoke<void>("add_tag", { ...k, tag }),
   removeTag: (k: Key, tag: string) => invoke<void>("remove_tag", { ...k, tag }),

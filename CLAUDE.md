@@ -55,6 +55,7 @@ src-tauri/src/             Rust (Tauri 2, rusqlite, reqwest + rustls, tokio)
   hltb.rs                  duración de HowLongToBeat (API no oficial)
   episodes.rs              guía de temporadas y capítulos
   ai.rs ollama.rs gemini.rs  modelo de IA (Ollama local o Gemini) y prompts del chat
+  gemini_quota.rs          uso del plan gratuito de Gemini (contador local y límites de los 429)
   assistant.rs             asistente: interpreta el mensaje, localiza títulos (find, similar, similarity)
   update.rs                actualizador propio desde GitHub Releases
 ```

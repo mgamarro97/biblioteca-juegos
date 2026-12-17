@@ -12,6 +12,7 @@ use rusqlite::{Connection, OptionalExtension, params};
 use serde::{Deserialize, Serialize};
 
 use crate::error::{AppError, AppResult};
+use crate::gemini_quota::{self, Call, QuotaHit};
 pub use crate::tmdb::WatchInfo;
 
 pub const STATUSES: &[&str] = &[
@@ -217,6 +218,20 @@ CREATE TABLE IF NOT EXISTS settings (
     key   TEXT PRIMARY KEY,
     value TEXT NOT NULL
 );
+-- Peticiones a Gemini, para ver el uso del plan gratuito (Google no da la cuota por la API).
+CREATE TABLE IF NOT EXISTS gemini_usage (
+    at           INTEGER NOT NULL,
+    model        TEXT NOT NULL,
+    search       INTEGER NOT NULL DEFAULT 0,
+    input_tokens INTEGER NOT NULL DEFAULT 0,
+    total_tokens INTEGER NOT NULL DEFAULT 0,
+    quota_id     TEXT,
+    quota_per    TEXT,
+    quota_what   TEXT,
+    quota_value  INTEGER,
+    retry_secs   INTEGER
+);
+CREATE INDEX IF NOT EXISTS gemini_usage_at ON gemini_usage (at);
 "#;
 
 /// Juego tal como lo entrega un conector.
@@ -1441,6 +1456,142 @@ impl Db {
     }
 }
 
+/// Uso de un modelo de Gemini en el día de cuota actual.
+#[derive(Debug, Clone, Default, Serialize, PartialEq)]
+#[serde(rename_all = "camelCase")]
+pub struct GeminiModelUsage {
+    pub model: String,
+    pub requests: i64,
+    pub searches: i64,
+    pub tokens: i64,
+    pub last_minute: i64,
+    /// Límites que Google ha indicado al rechazar peticiones de este modelo.
+    pub day_limit: Option<i64>,
+    pub minute_limit: Option<i64>,
+}
+
+/// El último aviso de cuota de Google.
+#[derive(Debug, Clone, Serialize, PartialEq)]
+#[serde(rename_all = "camelCase")]
+pub struct GeminiHitView {
+    pub at: i64,
+    pub model: String,
+    #[serde(flatten)]
+    pub hit: QuotaHit,
+}
+
+#[derive(Debug, Clone, Default, Serialize, PartialEq)]
+#[serde(rename_all = "camelCase")]
+pub struct GeminiUsage {
+    /// Inicio del día de cuota (medianoche en California) y cuándo se renueva.
+    pub day_start: i64,
+    pub reset_at: i64,
+    /// Por modelo; el elegido en Ajustes, siempre (aunque sea con ceros) y primero.
+    pub models: Vec<GeminiModelUsage>,
+    pub last_hit: Option<GeminiHitView>,
+}
+
+impl Db {
+    /// Apunta una petición a Gemini y olvida las de hace más de 30 días.
+    pub fn record_gemini_call(&self, call: &Call, at: i64) -> AppResult<()> {
+        let conn = self.conn();
+        let h = call.hit.as_ref();
+        conn.execute(
+            "INSERT INTO gemini_usage (at, model, search, input_tokens, total_tokens,
+                 quota_id, quota_per, quota_what, quota_value, retry_secs)
+             VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10)",
+            params![
+                at,
+                call.model,
+                call.search,
+                call.input_tokens,
+                call.total_tokens,
+                h.map(|h| &h.quota_id),
+                h.map(|h| &h.per),
+                h.map(|h| &h.what),
+                h.and_then(|h| h.value),
+                h.and_then(|h| h.retry_secs),
+            ],
+        )?;
+        conn.execute(
+            "DELETE FROM gemini_usage WHERE at < ?1",
+            params![at - 30 * 86400],
+        )?;
+        Ok(())
+    }
+
+    /// Uso de Gemini desde que Google renovó el cupo diario.
+    pub fn gemini_usage(&self, current_model: &str, now: i64) -> AppResult<GeminiUsage> {
+        let (day_start, reset_at) = gemini_quota::quota_day(now);
+        let conn = self.conn();
+        // Las rechazadas por cuota no gastan cupo: no cuentan como petición.
+        let mut stmt = conn.prepare(
+            "SELECT model, COUNT(*), SUM(search), SUM(total_tokens), SUM(at > ?2)
+             FROM gemini_usage WHERE at >= ?1 AND quota_id IS NULL
+             GROUP BY model ORDER BY COUNT(*) DESC",
+        )?;
+        let mut models: Vec<GeminiModelUsage> = stmt
+            .query_map(params![day_start, now - 60], |r| {
+                Ok(GeminiModelUsage {
+                    model: r.get(0)?,
+                    requests: r.get(1)?,
+                    searches: r.get(2)?,
+                    tokens: r.get(3)?,
+                    last_minute: r.get(4)?,
+                    ..Default::default()
+                })
+            })?
+            .collect::<Result<_, _>>()?;
+        match models.iter().position(|m| m.model == current_model) {
+            Some(i) => models[..=i].rotate_right(1),
+            None => models.insert(
+                0,
+                GeminiModelUsage {
+                    model: current_model.to_owned(),
+                    ..Default::default()
+                },
+            ),
+        }
+        // Avisos de cuota, del más antiguo al más nuevo: el último límite indicado manda.
+        let mut stmt = conn.prepare(
+            "SELECT at, model, quota_id, quota_per, quota_what, quota_value, retry_secs
+             FROM gemini_usage WHERE quota_id IS NOT NULL ORDER BY at",
+        )?;
+        let hits: Vec<GeminiHitView> = stmt
+            .query_map([], |r| {
+                Ok(GeminiHitView {
+                    at: r.get(0)?,
+                    model: r.get(1)?,
+                    hit: QuotaHit {
+                        quota_id: r.get(2)?,
+                        per: r.get::<_, Option<String>>(3)?.unwrap_or_default(),
+                        what: r.get::<_, Option<String>>(4)?.unwrap_or_default(),
+                        value: r.get(5)?,
+                        retry_secs: r.get(6)?,
+                    },
+                })
+            })?
+            .collect::<Result<_, _>>()?;
+        for h in &hits {
+            let (Some(m), Some(v)) = (models.iter_mut().find(|m| m.model == h.model), h.hit.value)
+            else {
+                continue;
+            };
+            match (h.hit.per.as_str(), h.hit.what.as_str()) {
+                ("day", "requests") => m.day_limit = Some(v),
+                ("minute", "requests") => m.minute_limit = Some(v),
+                _ => {}
+            }
+        }
+        Ok(GeminiUsage {
+            day_start,
+            reset_at,
+            models,
+            last_hit: hits.into_iter().last(),
+        })
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -1720,6 +1871,71 @@ mod tests {
         assert_eq!(db.list_hidden().unwrap()[0].title, "Uno");
         db.unhide("steam", "1", false).unwrap();
         assert_eq!(db.list_games().unwrap().len(), 2);
+    }
+
+    #[test]
+    fn counts_gemini_usage_per_quota_day() {
+        let db = Db::open_in_memory().unwrap();
+        // 17/12/2026 a las 18:00 UTC: el día de cuota empezó a las 8:00 UTC.
+        let now = 1_797_465_600 + 18 * 3600;
+        let (start, _) = gemini_quota::quota_day(now);
+        let call = |model: &str, search: bool, tokens: i64| Call {
+            model: model.into(),
+            search,
+            input_tokens: tokens / 2,
+            total_tokens: tokens,
+            hit: None,
+        };
+        db.record_gemini_call(&call("flash", false, 100), start - 10)
+            .unwrap(); // ayer
+        db.record_gemini_call(&call("flash", true, 200), start + 10)
+            .unwrap();
+        db.record_gemini_call(&call("flash", false, 300), now - 20)
+            .unwrap();
+        db.record_gemini_call(&call("lite", false, 50), now - 5)
+            .unwrap();
+        let hit = QuotaHit {
+            quota_id: "GenerateRequestsPerDayPerProjectPerModel-FreeTier".into(),
+            per: "day".into(),
+            what: "requests".into(),
+            value: Some(20),
+            retry_secs: Some(30),
+        };
+        db.record_gemini_call(
+            &Call {
+                model: "lite".into(),
+                hit: Some(hit.clone()),
+                ..Default::default()
+            },
+            now - 1,
+        )
+        .unwrap();
+
+        let u = db.gemini_usage("lite", now).unwrap();
+        assert_eq!(u.day_start, start);
+        assert_eq!(u.models.len(), 2);
+        let lite = &u.models[0];
+        assert_eq!(
+            (lite.model.as_str(), lite.requests, lite.last_minute),
+            ("lite", 1, 1)
+        );
+        assert_eq!(lite.day_limit, Some(20));
+        let flash = &u.models[1];
+        assert_eq!(
+            (
+                flash.requests,
+                flash.searches,
+                flash.tokens,
+                flash.last_minute
+            ),
+            (2, 1, 500, 1)
+        );
+        assert_eq!(u.last_hit.unwrap().hit, hit);
+
+        // El modelo elegido aparece aunque no se haya usado hoy.
+        let other = db.gemini_usage("nuevo", now).unwrap();
+        assert_eq!(other.models[0].model, "nuevo");
+        assert_eq!(other.models[0].requests, 0);
     }
 
     #[test]

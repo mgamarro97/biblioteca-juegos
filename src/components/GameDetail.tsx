@@ -7,6 +7,7 @@ import {
   PLATFORM_LABELS,
   nextStep,
   shortDate,
+  announcedSeason,
   modifiedText,
   Game,
   GameMeta,
@@ -52,6 +53,7 @@ export default function GameDetail({ kind, game, allTags, onClose, onChanged, on
   const num = (v: string) => (v.trim() ? Math.max(0, Math.floor(Number(v))) : null);
   const saveProgress = (s = season, e = episode) => run(() => api.setProgress(k, num(s), num(e)));
   const guide = game.episodes?.seasons.length ? game.episodes : null;
+  const announced = kind === "serie" ? announcedSeason(game) : null;
   const step = nextStep({ season: num(season), episode: num(episode), episodes: game.episodes });
   const nextEpisode = () => {
     if (step.kind === "next") {
@@ -379,6 +381,12 @@ export default function GameDetail({ kind, game, allTags, onClose, onChanged, on
                     : "sigue en emisión"
               }${guide.source === "busqueda" ? " (según una búsqueda web)" : ""}`
             : "Pulsa Actualizar todo para saber cuántos capítulos tiene cada temporada."}
+        </p>
+      )}
+      {announced && (
+        <p className="announced detail-announced">
+          <span aria-hidden="true">✦</span> Nueva temporada anunciada: temporada {announced.number}
+          {announced.airDate ? `, se estrena ${announced.airDate.length === 10 ? "el" : "en"} ${shortDate(announced.airDate)}` : ", sin fecha todavía"}
         </p>
       )}
       {isGame && game.sources && game.sources.length > 1 && (

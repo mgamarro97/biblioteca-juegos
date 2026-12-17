@@ -21,6 +21,7 @@ import {
   Settings,
   statusLabel,
 } from "../api";
+import GeminiQuota from "./GeminiQuota";
 import { isPreview } from "../preview";
 import { notify } from "./Notice";
 
@@ -1065,6 +1066,7 @@ export default function SettingsView({ onChanged, onError }: Props) {
             Los Flash-Lite tienen más peticiones gratis al día. Si un día se
             agota el cupo, prueba otro modelo o vuelve a Ollama.
           </p>
+          {settings.geminiKeySet && <GeminiQuota models={geminiModels} />}
           </>
         ) : (
           <>

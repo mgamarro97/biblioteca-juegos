@@ -8,13 +8,13 @@ No lanza ni instala juegos. Todo se guarda en local, en una base SQLite dentro d
 ## Funcionalidades principales
 
 **Inicio**
-- Panel que se abre al arrancar (🏠 Inicio o **Ctrl+0**) con lo que tienes a medias: juegos **en curso** (horas y última partida), series con **capítulos ya emitidos por ver** (con su **+1**) y próximos estrenos, y deseados en **mínimo histórico** o cerca según gg.deals. Al pulsar uno se abre su ficha.
+- Panel que se abre al arrancar (🏠 Inicio o **Ctrl+0**) con lo que tienes a medias: juegos **en curso** (horas y última partida), series con **capítulos ya emitidos por ver** (con su **+1**) y, con el mismo aspecto y la etiqueta «Al día», las que llevas al día con su próximo capítulo; y deseados en **mínimo histórico** o cerca según gg.deals. Al pulsar uno se abre su ficha; las ofertas abren su página de gg.deals. Al pasar el ratón por una fila puedes **sumar horas** de juego (escribes las horas, por ejemplo «1,5»; solo en juegos cuyas horas no vienen de una tienda) y **quitarla del panel**: ponerla en pausa, darla por abandonada o terminada, o solo ocultarla ahí («Volver a mostrar» la recupera). Las bajadas de precio de la campana 🔔 también abren gg.deals. Cada bloque es una caja de alto fijo con su propio desplazamiento, y hay una más, **Próximos lanzamientos**: deseados y títulos de tu biblioteca que salen en los próximos 7, 14, 30, 60, 90 o 180 días (lo eliges en la propia caja).
 
 **Biblioteca**
 - Juegos, series y películas en una sola app, con un selector para cambiar de categoría.
 - Juegos de **Steam**, **Epic Games**, **PlayStation**, **Xbox** y **Nintendo Switch** con sus horas (un decimal). Si un juego está en varias tiendas sale una vez, con las horas sumadas y el desglose en la ficha, más los de tu **Excel** de seguimiento y los que añadas a mano con el botón **+**.
 - Estado, año de completado, notas, etiquetas, consola y horas manuales en cada ficha.
-- Series con temporada y capítulo (selectores con solo los valores válidos) y un botón **+1** en la tarjeta que salta de temporada, avisa cuando vas al día y da la serie por terminada en el último capítulo. Los capítulos de cada temporada salen de TMDB o de una búsqueda web.
+- Series con temporada y capítulo (selectores con solo los valores válidos) y un botón **+1** en la tarjeta que salta de temporada, avisa cuando vas al día y da la serie por terminada en el último capítulo. Los capítulos de cada temporada salen de TMDB o de una búsqueda web. Si hay una **temporada nueva anunciada**, la tarjeta lo dice («✦ T4 anunciada · mar 2027»), también en series terminadas o pendientes (no en las abandonadas); con TMDB se revisa una vez por semana.
 - Nombre editable a mano desde la ficha (✎).
 - Series y películas agrupadas en secciones por año.
 - Portadas y fichas de IGDB (juegos) y TMDB (series y películas), con dónde verlas en streaming.
@@ -37,7 +37,8 @@ No lanza ni instala juegos. Todo se guarda en local, en una base SQLite dentro d
 **Asistente**
 - Un botón ✨ abajo a la izquierda (Ctrl+K) que abre una barra flotante donde escribes en lenguaje normal para añadir, actualizar, corregir, quitar o fusionar elementos ("Me pasé Celeste al 100 %", "La portada de Hades es de otro juego", "Frieren no muestra datos").
 - También recomienda: "Quiero ver algo como Backrooms" o "Recomiéndame un juego parecido a Hades" te da unos cuantos títulos parecidos con el porqué. Compara con lo que ya has terminado (y evita lo que se parece a lo que dejaste), te dice a cuál de los tuyos se parece cada uno, no repite lo que ya has visto y cada uno se apunta como pendiente con un clic. Con Google Gemini (o Ollama con búsqueda web) busca antes en internet, así acierta también con estrenos recientes.
-- Funciona con **Ollama** en tu PC (Qwen) o con **Google Gemini** en la nube (plan gratuito), a elegir en Ajustes.
+- Funciona con **Ollama** en tu PC (Qwen) o con **Google Gemini** en la nube (plan gratuito), a elegir en Ajustes. Con
+  Gemini, Ajustes muestra cuánto cupo gratuito llevas hoy y cuándo se renueva.
 
 **App**
 - Campana 🔔 arriba a la derecha con los **estrenos** de tus deseados (y de lo que tienes sin empezar), los
@@ -167,6 +168,7 @@ src-tauri/src/
   igdb.rs, tmdb.rs   fichas y portadas de juegos, series y películas
   ggdeals.rs         precios de gg.deals y comprobación de si un juego está en Steam
   ai.rs              elige el modelo: Ollama (ollama.rs) o Google Gemini (gemini.rs)
+  gemini_quota.rs    cuenta el uso de Gemini y lee los límites de los avisos de cuota de Google
   assistant.rs       la barra ✨: interpreta lo que escribes y lo aplica
   update.rs          actualizaciones desde GitHub Releases
   xlsx.rs            lector de .xlsx que también lee el color de las celdas

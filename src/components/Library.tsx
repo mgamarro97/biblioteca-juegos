@@ -13,6 +13,8 @@ import {
   allAchievements,
   nextStep,
   shortDate,
+  announcedSeason,
+  announcedLabel,
   watchedYear,
   Game,
   showsWatchOnCard,
@@ -458,6 +460,7 @@ const GameCard = memo(function GameCard({
   const isGame = kind === "juego";
   const [adding, setAdding] = useState(false);
   const [confirming, setConfirming] = useState(false);
+  const announced = kind === "serie" ? announcedSeason(g) : null;
   const step = kind === "serie" && g.status !== "completado" && g.status !== "completado_100" ? nextStep(g) : null;
   return (
     <div className="card-wrap">
@@ -532,7 +535,12 @@ const GameCard = memo(function GameCard({
           />
           {step?.kind === "uptodate" && (
             <span className="up-to-date" title="Has visto todo lo emitido">
-              Al día{step.date ? ` · nuevo cap. ${shortDate(step.date)}` : ""}
+              Al día{step.date && step.date !== announced?.airDate ? ` · nuevo cap. ${shortDate(step.date)}` : ""}
+            </span>
+          )}
+          {announced && (
+            <span className="announced" title={`Nueva temporada anunciada: temporada ${announced.number}`}>
+              <span aria-hidden="true">✦</span> {announcedLabel(announced)}
             </span>
           )}
           {showsWatchOnCard(g) && (

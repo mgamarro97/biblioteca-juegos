@@ -7,6 +7,7 @@ mod epic;
 mod episodes;
 mod error;
 mod gemini;
+mod gemini_quota;
 mod ggdeals;
 mod hltb;
 mod igdb;
@@ -77,6 +78,8 @@ const KEY_ALERTS: &str = "alerts.config";
 const KEY_ALERTS_DAY: &str = "alerts.last_day";
 /// Ya se avisó de que la X deja la app en segundo plano.
 const KEY_TRAY_HINT: &str = "alerts.tray_hint";
+/// Elementos quitados del panel de inicio ("plataforma:id", y "deseo:plataforma:id" para deseados).
+const KEY_HOME_HIDDEN: &str = "home.hidden";
 
 #[derive(Serialize)]
 #[serde(rename_all = "camelCase")]
@@ -670,6 +673,27 @@ fn set_manual_hours(
     )
 }
 
+/// Lee la lista de quitados del panel; si está dañada, se trata como vacía.
+fn parse_home_hidden(raw: Option<String>) -> Vec<String> {
+    raw.and_then(|v| serde_json::from_str(&v).ok())
+        .unwrap_or_default()
+}
+
+#[tauri::command]
+fn get_home_hidden(state: State<'_, AppState>) -> AppResult<Vec<String>> {
+    Ok(parse_home_hidden(state.db.get_setting(KEY_HOME_HIDDEN)?))
+}
+
+/// Guarda la lista entera: el panel la manda ya con el elemento añadido o quitado.
+#[tauri::command]
+fn set_home_hidden(state: State<'_, AppState>, keys: Vec<String>) -> AppResult<()> {
+    let mut keys = keys;
+    keys.sort();
+    keys.dedup();
+    let json = serde_json::to_string(&keys)?;
+    state.db.set_setting(KEY_HOME_HIDDEN, &json)
+}
+
 #[tauri::command]
 fn set_notes(
     state: State<'_, AppState>,
@@ -1168,7 +1192,7 @@ async fn sync_watch(state: State<'_, AppState>, kind: String) -> AppResult<Watch
             .db
             .list_games()?
             .into_iter()
-            .filter(|g| g.kind == kind && wants_watch(kind, g.status.as_deref()))
+            .filter(|g| g.kind == kind && wants_episodes(g.status.as_deref()))
             .filter_map(|g| {
                 let id = g
                     .meta
@@ -1182,7 +1206,8 @@ async fn sync_watch(state: State<'_, AppState>, kind: String) -> AppResult<Watch
     } else {
         Vec::new()
     };
-    // Series en curso o pendientes: también sus temporadas y capítulos, para el +1.
+    // Series (salvo abandonadas): también sus temporadas y capítulos, para el +1 y para avisar en la
+    // tarjeta de una temporada nueva anunciada, también en las ya terminadas.
     for (platform, id, tmdb_id) in series_tmdb {
         let _ = update_episodes(&state, &platform, &id, Some(tmdb_id), "", None).await;
         tokio::time::sleep(Duration::from_millis(60)).await;
@@ -1649,6 +1674,16 @@ async fn save_gemini_settings(
     Ok(models)
 }
 
+/// Uso de Gemini hoy, contado por la app, y los límites que Google ha indicado.
+#[tauri::command]
+fn gemini_usage(state: State<'_, AppState>) -> AppResult<db::GeminiUsage> {
+    let model = state
+        .db
+        .get_setting(KEY_GEMINI_MODEL)?
+        .unwrap_or_else(|| gemini::DEFAULT_MODEL.into());
+    state.db.gemini_usage(&model, db::now())
+}
+
 /// Guarda la clave de gg.deals tras probarla con un juego (Portal 2). Vacía = borrarla.
 #[tauri::command]
 async fn save_ggdeals_key(state: State<'_, AppState>, key: String) -> AppResult<()> {
@@ -1812,6 +1847,11 @@ fn clear_alerts(state: State<'_, AppState>) -> AppResult<()> {
 }
 
 /// Series que sigues: las que estás viendo, en pausa o al día.
+/// Series de las que se guarda la guía de temporadas: todas menos las abandonadas.
+fn wants_episodes(status: Option<&str>) -> bool {
+    status != Some("abandonado")
+}
+
 fn follows_series(status: Option<&str>) -> bool {
     matches!(status, Some("jugando" | "en_pausa" | "live_service"))
 }
@@ -1935,21 +1975,28 @@ async fn run_alert_check(state: &AppState) -> AppResult<Vec<alerts::NewAlert>> {
     if config.releases {
         update_wish_dates(state).await;
     }
-    if config.episodes && state.db.get_setting(KEY_TMDB)?.is_some() {
+    if state.db.get_setting(KEY_TMDB)?.is_some() {
         // Solo con TMDB: con el modelo cada serie sería una búsqueda web y saldría caro.
         let due: Vec<(String, String, i64, String)> = state
             .db
             .list_games()?
             .into_iter()
-            .filter(|g| g.kind == kinds::SERIES && follows_series(g.status.as_deref()))
+            .filter(|g| g.kind == kinds::SERIES && wants_episodes(g.status.as_deref()))
             .filter(|g| {
+                let following = config.episodes && follows_series(g.status.as_deref());
                 g.episodes.as_ref().is_none_or(|e| {
-                    // Una vez al día, o antes si ya debería haber salido el capítulo anunciado.
+                    let age = now - e.updated_at;
+                    // Las que sigues, una vez al día (o antes si ya debería haber salido el capítulo
+                    // anunciado). El resto, una vez por semana: basta para ver temporadas anunciadas.
                     let aired = e
                         .next_air_date
                         .as_deref()
                         .is_some_and(|d| d <= today.as_str());
-                    now - e.updated_at > 20 * 3600 || (aired && now - e.updated_at > 3 * 3600)
+                    if following {
+                        age > 20 * 3600 || (aired && age > 3 * 3600)
+                    } else {
+                        age > 7 * 86_400
+                    }
                 })
             })
             .filter_map(|g| {
@@ -2888,6 +2935,14 @@ pub fn run() {
                 tmdb: tmdb::Tmdb::new(),
                 alerts_lock: tokio::sync::Mutex::new(()),
             });
+            // Cada petición a Gemini se apunta para ver el uso del plan gratuito en Ajustes.
+            let handle = app.handle().clone();
+            gemini_quota::set_recorder(move |call| {
+                let _ = handle
+                    .state::<AppState>()
+                    .db
+                    .record_gemini_call(&call, db::now());
+            });
             setup_tray(app)?;
             spawn_alert_loop(app.handle().clone());
             Ok(())
@@ -2907,6 +2962,8 @@ pub fn run() {
         })
         .invoke_handler(tauri::generate_handler![
             get_settings,
+            get_home_hidden,
+            set_home_hidden,
             save_steam_settings,
             sync_steam,
             epic_login_url,
@@ -2928,6 +2985,7 @@ pub fn run() {
             set_ai_provider,
             save_gemini_settings,
             list_gemini_models,
+            gemini_usage,
             save_ggdeals_key,
             get_alerts_config,
             save_alerts_config,
@@ -2990,6 +3048,17 @@ pub fn run() {
 
 #[cfg(test)]
 mod tests {
+
+    #[test]
+    fn home_hidden_tolera_lista_vacia_o_danada() {
+        assert!(parse_home_hidden(None).is_empty());
+        assert!(parse_home_hidden(Some("no es json".into())).is_empty());
+        assert_eq!(
+            parse_home_hidden(Some(r#"["steam:1","deseo:steam:2"]"#.into())),
+            vec!["steam:1".to_string(), "deseo:steam:2".to_string()]
+        );
+    }
+
     use super::*;
 
     #[test]

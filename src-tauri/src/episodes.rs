@@ -30,6 +30,17 @@ pub struct EpisodeGuide {
     #[serde(default)]
     pub source: Option<String>,
     pub updated_at: i64,
+    /// Temporada nueva anunciada que aún no ha empezado. Las guías guardadas antes no lo traen.
+    #[serde(default)]
+    pub upcoming: Option<UpcomingSeason>,
+}
+
+#[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct UpcomingSeason {
+    pub number: i64,
+    /// Estreno (AAAA-MM-DD), si ya tiene fecha.
+    pub air_date: Option<String>,
 }
 
 fn int(v: Option<&Value>) -> Option<i64> {
@@ -78,13 +89,41 @@ pub fn parse_tmdb(body: &Value, now: i64) -> EpisodeGuide {
         .unwrap_or_default();
     seasons.sort_by_key(|s| s.number);
     let status = body.get("status").and_then(Value::as_str).unwrap_or("");
+    let ended = matches!(status, "Ended" | "Canceled");
     let next = body.get("next_episode_to_air").filter(|v| v.is_object());
+    let next_air_date = date(next.and_then(|n| n.get("air_date")));
+    // Temporada anunciada: la primera después de la última emitida. TMDB la lista en cuanto se
+    // anuncia, a menudo sin capítulos todavía (por eso no está en `seasons`). Una serie que aún no
+    // ha emitido nada no cuenta: eso es un estreno, no una temporada nueva.
+    let upcoming = match (ended, last_season) {
+        (false, Some(ls)) => body
+            .get("seasons")
+            .and_then(Value::as_array)
+            .into_iter()
+            .flatten()
+            .filter_map(|s| {
+                let number = int(s.get("season_number"))?;
+                (number > ls).then(|| (number, date(s.get("air_date"))))
+            })
+            .min_by_key(|(n, _)| *n)
+            .map(|(number, air_date)| UpcomingSeason {
+                number,
+                air_date: air_date.or_else(|| {
+                    let next_season = int(next.and_then(|n| n.get("season_number")));
+                    (next_season == Some(number))
+                        .then(|| next_air_date.clone())
+                        .flatten()
+                }),
+            }),
+        _ => None,
+    };
     EpisodeGuide {
         seasons,
-        ended: matches!(status, "Ended" | "Canceled"),
-        next_air_date: date(next.and_then(|n| n.get("air_date"))),
+        ended,
+        next_air_date,
         source: None,
         updated_at: now,
+        upcoming,
     }
 }
 
@@ -98,9 +137,11 @@ pub fn model_prompt(title: &str, year: Option<i64>, today: &str, results: Option
          y aired (capítulos ya emitidos hoy).\n\
          - ended: true si la serie ha terminado o se ha cancelado; false si sigue o está renovada.\n\
          - next_episode_date: AAAA-MM-DD del próximo capítulo si está anunciado; vacía si no.\n\
+         - upcoming_season: número de la próxima temporada si ya está anunciada oficialmente y aún no ha \
+         empezado; 0 si no hay ninguna anunciada. upcoming_date: AAAA-MM-DD de su estreno, vacía si no se sabe.\n\
          No te inventes nada: si no sabes una temporada, no la pongas.\n\
          Contesta solo con este JSON:\n\
-         {{\"seasons\": [{{\"number\": 1, \"episodes\": 10, \"aired\": 10}}], \"ended\": false, \"next_episode_date\": \"\"}}\n"
+         {{\"seasons\": [{{\"number\": 1, \"episodes\": 10, \"aired\": 10}}], \"ended\": false, \"next_episode_date\": \"\", \"upcoming_season\": 0, \"upcoming_date\": \"\"}}\n"
     );
     if let Some(r) = results {
         p.push_str("\nRESULTADOS DE BÚSQUEDA:\n");
@@ -117,9 +158,11 @@ pub fn schema() -> Value {
                 "number": {"type": "integer"}, "episodes": {"type": "integer"}, "aired": {"type": "integer"}
             }, "required": ["number", "episodes", "aired"]}},
             "ended": {"type": "boolean"},
-            "next_episode_date": {"type": "string"}
+            "next_episode_date": {"type": "string"},
+            "upcoming_season": {"type": "integer"},
+            "upcoming_date": {"type": "string"}
         },
-        "required": ["seasons", "ended", "next_episode_date"]
+        "required": ["seasons", "ended", "next_episode_date", "upcoming_season", "upcoming_date"]
     })
 }
 
@@ -155,12 +198,27 @@ pub fn parse_model(text: &str, now: i64) -> AppResult<EpisodeGuide> {
             "No encontré cuántos capítulos tiene".into(),
         ));
     }
+    let ended = v.get("ended").and_then(Value::as_bool).unwrap_or(false);
+    // Solo se cree si va justo después de la última con capítulos emitidos.
+    let last_aired = seasons
+        .iter()
+        .filter(|s| s.aired > 0)
+        .map(|s| s.number)
+        .max();
+    let upcoming = int(v.get("upcoming_season"))
+        .filter(|n| !ended && last_aired.is_some_and(|l| *n == l + 1))
+        .filter(|n| seasons.iter().all(|s| s.number != *n || s.aired == 0))
+        .map(|number| UpcomingSeason {
+            number,
+            air_date: date(v.get("upcoming_date")),
+        });
     Ok(EpisodeGuide {
         seasons,
-        ended: v.get("ended").and_then(Value::as_bool).unwrap_or(false),
+        ended,
         next_air_date: date(v.get("next_episode_date")),
         source: Some("busqueda".into()),
         updated_at: now,
+        upcoming,
     })
 }
 
@@ -239,5 +297,94 @@ mod tests {
         assert_eq!(g.seasons[1].aired, 3);
         assert_eq!(g.source.as_deref(), Some("busqueda"));
         assert!(parse_model(r#"{"seasons": []}"#, 1).is_err());
+    }
+
+    #[test]
+    fn announced_season_from_tmdb() {
+        // Temporada 4 anunciada sin capítulos todavía, con fecha de estreno.
+        let body = json!({
+            "status": "Returning Series",
+            "seasons": [
+                {"season_number": 0, "episode_count": 2},
+                {"season_number": 1, "episode_count": 10},
+                {"season_number": 2, "episode_count": 12},
+                {"season_number": 3, "episode_count": 12},
+                {"season_number": 4, "episode_count": 0, "air_date": "2027-03-05"}
+            ],
+            "last_episode_to_air": {"season_number": 3, "episode_number": 12},
+            "next_episode_to_air": null
+        });
+        let g = parse_tmdb(&body, 1);
+        assert_eq!(g.seasons.len(), 3, "sin capítulos no entra en la guía");
+        assert_eq!(
+            g.upcoming,
+            Some(UpcomingSeason {
+                number: 4,
+                air_date: Some("2027-03-05".into())
+            })
+        );
+
+        // Sin fecha en la temporada: se toma la del próximo capítulo si es de esa temporada.
+        let body = json!({
+            "status": "Returning Series",
+            "seasons": [
+                {"season_number": 1, "episode_count": 10},
+                {"season_number": 2, "episode_count": 8, "air_date": null}
+            ],
+            "last_episode_to_air": {"season_number": 1, "episode_number": 10},
+            "next_episode_to_air": {"season_number": 2, "episode_number": 1, "air_date": "2027-01-15"}
+        });
+        let up = parse_tmdb(&body, 1).upcoming.unwrap();
+        assert_eq!(up.number, 2);
+        assert_eq!(up.air_date.as_deref(), Some("2027-01-15"));
+    }
+
+    #[test]
+    fn no_announced_season_when_airing_ended_or_unreleased() {
+        // La temporada en emisión no es «nueva».
+        let airing = json!({
+            "status": "Returning Series",
+            "seasons": [{"season_number": 1, "episode_count": 8}, {"season_number": 2, "episode_count": 8}],
+            "last_episode_to_air": {"season_number": 2, "episode_number": 3},
+            "next_episode_to_air": {"season_number": 2, "episode_number": 4, "air_date": "2027-01-15"}
+        });
+        assert_eq!(parse_tmdb(&airing, 1).upcoming, None);
+        let ended = json!({
+            "status": "Canceled",
+            "seasons": [{"season_number": 1, "episode_count": 8}, {"season_number": 2, "episode_count": 0}],
+            "last_episode_to_air": {"season_number": 1, "episode_number": 8}
+        });
+        assert_eq!(parse_tmdb(&ended, 1).upcoming, None);
+        // Serie que aún no se ha estrenado: es un estreno, no una temporada nueva.
+        let unreleased = json!({
+            "status": "In Production",
+            "seasons": [{"season_number": 1, "episode_count": 0}],
+            "last_episode_to_air": null
+        });
+        assert_eq!(parse_tmdb(&unreleased, 1).upcoming, None);
+    }
+
+    #[test]
+    fn announced_season_from_model_is_checked() {
+        let ok = parse_model(
+            r#"{"seasons": [{"number": 1, "episodes": 8, "aired": 8}], "ended": false, "next_episode_date": "", "upcoming_season": 2, "upcoming_date": "2027-04"}"#,
+            1,
+        )
+        .unwrap();
+        assert_eq!(
+            ok.upcoming,
+            Some(UpcomingSeason {
+                number: 2,
+                air_date: Some("2027-04".into())
+            })
+        );
+        // Ninguna, una que no va justo después o una serie terminada: nada.
+        for answer in [
+            r#"{"seasons": [{"number": 1, "episodes": 8, "aired": 8}], "ended": false, "upcoming_season": 0}"#,
+            r#"{"seasons": [{"number": 1, "episodes": 8, "aired": 8}], "ended": false, "upcoming_season": 5}"#,
+            r#"{"seasons": [{"number": 1, "episodes": 8, "aired": 8}], "ended": true, "upcoming_season": 2}"#,
+        ] {
+            assert_eq!(parse_model(answer, 1).unwrap().upcoming, None, "{answer}");
+        }
     }
 }

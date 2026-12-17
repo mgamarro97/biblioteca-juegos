@@ -1,7 +1,7 @@
 // Modo vista previa: cuando la interfaz se abre en un navegador normal (fuera de la app),
 // los comandos se resuelven aquí con datos de ejemplo guardados en localStorage.
 // Sirve para enseñar y revisar la UI sin instalar nada.
-import type { Alert, AlertsConfig, Game, ImportPreview, ImportSummary, Kind, OllamaStatus, PriceSync, Settings, SyncResult, Tag, Wish } from "./api";
+import type { Alert, AlertsConfig, Game, GeminiUsage, ImportPreview, ImportSummary, Kind, OllamaStatus, PriceSync, Settings, SyncResult, Tag, Wish } from "./api";
 
 const kindOf = (platform: string): Kind =>
   platform.endsWith("_serie") ? "serie" : platform.endsWith("_pelicula") ? "pelicula" : "juego";
@@ -9,6 +9,8 @@ const kindOf = (platform: string): Kind =>
 export const isPreview = typeof window !== "undefined" && !("__TAURI_INTERNALS__" in window);
 
 const STORE = "biblioteca-preview-v1";
+/** Lo quitado del panel de inicio (en la app, en la base local). */
+const HOME_HIDDEN = "biblioteca-preview-home-hidden";
 
 interface State {
   games: Game[];
@@ -24,11 +26,37 @@ const SAMPLE: State = {
     sample("manual", "nier automata", "NieR: Automata", 2085, "jugando", null, []),
     sample("manual", "alan wake 2", "Alan Wake 2", 0, "sin_empezar", null, []),
     { ...sample("steam", "1903340", "Clair Obscur: Expedition 33", 1700, "jugando", null, []), lastPlayed: daysAgo(2) },
+    { ...sample("manual", "persona 5 royal", "Persona 5 Royal", 540, "jugando", null, []), console: "Switch", lastPlayed: daysAgo(5) },
     { ...sample("steam", "1086940", "Baldur's Gate 3", 4150, "jugando", null, []), lastPlayed: daysAgo(12) },
     // Series en curso con su guía, para ver el panel de inicio y el +1.
     serie("the bear", "The Bear", "jugando", 3, 4, [10, 10, 10], true, null),
     serie("severance", "Severance", "live_service", 2, 10, [9, 10], false, "2027-01-15"),
     serie("andor", "Andor", "en_pausa", 1, 9, [12, 12], true, null),
+    // Temporadas nuevas anunciadas: una terminada con fecha y una pendiente sin fecha.
+    {
+      ...serie("ted lasso", "Ted Lasso", "completado", 3, 12, [10, 12, 12], false, null),
+      completedYear: 2026,
+      episodes: { seasons: [10, 12, 12].map((n, i) => ({ number: i + 1, episodes: n, aired: n })), ended: false, nextAirDate: null, updatedAt: 0, upcoming: { number: 4, airDate: "2027-03-05" } },
+    },
+    {
+      ...serie("the studio", "The Studio", "sin_empezar", 1, 0, [10], false, null),
+      episodes: { seasons: [{ number: 1, episodes: 10, aired: 10 }], ended: false, nextAirDate: null, updatedAt: 0, upcoming: { number: 2, airDate: null } },
+    },
+    // Terminadas: con datos de dónde verla se ve en la tarjeta; sin datos, no sale el aviso.
+    {
+      ...sample("manual_serie", "death note", "Death Note", 0, "completado", 2026, []),
+      watch: {
+        tmdbId: 13916,
+        country: "ES",
+        link: null,
+        flatrate: ["Netflix", "Crunchyroll"],
+        free: [],
+        rent: [],
+        buy: [],
+        updatedAt: Math.floor(Date.now() / 1000),
+      },
+    },
+    sample("manual_serie", "frieren", "Frieren", 0, "completado", 2026, []),
   ],
   wishes: [
     {
@@ -65,6 +93,11 @@ const SAMPLE: State = {
       notes: null,
       deal: { url: "https://gg.deals/game/red-dead-redemption-2/", retail: "19.79", keyshop: "14.20", histRetail: "17.99", histKeyshop: "12.90", currency: "EUR" },
     },
+    // Deseados que salen pronto, para ver «Próximos lanzamientos» del panel de inicio.
+    futureWish("juego", "demo-fable", "Aventura de ejemplo", 6),
+    futureWish("juego", "demo-orbit", "Órbita Lejana", 23),
+    futureWish("serie", "demo-serie", "Serie de estreno", 12),
+    futureWish("juego", "demo-lejos", "Secuela muy esperada", 140),
   ],
 };
 
@@ -99,6 +132,32 @@ function sample(
 
 function daysAgo(n: number): number {
   return Math.floor(Date.now() / 1000) - n * 86400;
+}
+
+/** Fecha "AAAA-MM-DD" dentro de n días. */
+function inDays(n: number): string {
+  const d = new Date(Date.now() + n * 86400000);
+  return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, "0")}-${String(d.getDate()).padStart(2, "0")}`;
+}
+
+function futureWish(kind: Kind, id: string, title: string, days: number): Wish {
+  return {
+    kind,
+    platform: kind === "juego" ? "propio_juego" : `propio_${kind}`,
+    externalId: id,
+    title,
+    addedAt: 1700000000,
+    priority: null,
+    price: null,
+    originalPrice: null,
+    discountPct: null,
+    coverUrl: null,
+    storeUrl: null,
+    storeLabel: null,
+    console: null,
+    notes: null,
+    releaseDate: inDays(days),
+  };
 }
 
 function serie(
@@ -214,6 +273,7 @@ function save() {
 export function resetPreview() {
   try {
     localStorage.removeItem(STORE);
+    localStorage.removeItem(HOME_HIDDEN);
   } catch {
     /* nada que borrar */
   }
@@ -265,7 +325,8 @@ export async function previewInvoke<T>(cmd: string, args: Args = {}): Promise<T>
         tmdbConfigured: false,
         watchSearchConfigured: false,
         aiProvider: previewProvider,
-        geminiKeySet: false,
+        // Con Gemini elegido se simula una clave guardada, para ver el uso del plan gratuito.
+        geminiKeySet: previewProvider === "google",
         geminiModel: "gemini-3.5-flash-lite",
         ggdealsKeySet: previewGg != null,
         ggdealsLastSync: previewGg,
@@ -285,6 +346,19 @@ export async function previewInvoke<T>(cmd: string, args: Args = {}): Promise<T>
           .sort((a, b) => a.name.localeCompare(b.name, "es", { sensitivity: "base" })),
       );
     }
+    case "get_home_hidden":
+      try {
+        return r(JSON.parse(localStorage.getItem(HOME_HIDDEN) ?? "[]") as string[]);
+      } catch {
+        return r([] as string[]);
+      }
+    case "set_home_hidden":
+      try {
+        localStorage.setItem(HOME_HIDDEN, JSON.stringify(args.keys ?? []));
+      } catch {
+        /* sin almacenamiento */
+      }
+      return r(undefined);
     case "set_status":
       await update(args, (g) => (g.status = (args.status as Game["status"]) ?? null));
       return r(undefined);
@@ -346,8 +420,50 @@ export async function previewInvoke<T>(cmd: string, args: Args = {}): Promise<T>
     case "set_ai_provider":
       previewProvider = args.provider === "google" ? "google" : "ollama";
       return r(undefined);
-    case "save_gemini_settings":
+    case "gemini_usage": {
+      // Día de cuota: desde la última medianoche de California (aprox., UTC−8).
+      const now = Math.floor(Date.now() / 1000);
+      const dayStart = Math.floor((now - 8 * 3600) / 86400) * 86400 + 8 * 3600;
+      return r({
+        dayStart,
+        resetAt: dayStart + 86400,
+        models: [
+          {
+            model: "gemini-3.5-flash-lite",
+            requests: 312,
+            searches: 41,
+            tokens: 486_250,
+            lastMinute: 2,
+            dayLimit: 1000,
+            minuteLimit: 15,
+          },
+          {
+            model: "gemini-3.8-flash",
+            requests: 20,
+            searches: 3,
+            tokens: 38_900,
+            lastMinute: 0,
+            dayLimit: 20,
+            minuteLimit: null,
+          },
+        ],
+        lastHit: {
+          at: Math.max(dayStart + 60, now - 3 * 3600),
+          model: "gemini-3.8-flash",
+          quotaId: "GenerateRequestsPerDayPerProjectPerModel-FreeTier",
+          per: "day",
+          what: "requests",
+          value: 20,
+          retrySecs: 40,
+        },
+      } satisfies GeminiUsage);
+    }
     case "list_gemini_models":
+      return r([
+        { id: "gemini-3.5-flash-lite", name: "Gemini 3.5 Flash-Lite" },
+        { id: "gemini-3.8-flash", name: "Gemini 3.8 Flash" },
+      ]);
+    case "save_gemini_settings":
       return onlyInApp("Conectar Google Gemini");
     case "sync_steam":
       return onlyInApp("Sincronizar Steam") as Promise<T & SyncResult>;

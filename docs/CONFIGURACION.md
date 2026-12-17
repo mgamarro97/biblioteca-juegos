@@ -143,6 +143,12 @@ TMDB es la base de datos de cine y series. De ahí salen el póster, el año, lo
 Dónde verlo se consulta solo al añadir una serie o película, al importar el Excel (para lo nuevo) y al buscar su ficha.
 Como los catálogos cambian, en Series y Películas hay un botón **Actualizar dónde verlo** que lo refresca todo, y otro
 **Actualizar** en la ficha de cada título. La biblioteca se puede filtrar por servicio ("En Netflix"…).
+Las tarjetas muestran dónde verlo en todas las series y películas, también en las ya vistas (en esas solo si hay
+datos).
+
+Con TMDB también se sabe si una serie tiene una **temporada nueva anunciada** («✦ T4 anunciada» en la tarjeta y en la
+ficha). Se mira al pulsar Actualizar dónde verlo, al actualizar la ficha y, en segundo plano, una vez por semana en
+todas las series salvo las abandonadas. Sin TMDB, lo intenta la búsqueda web al actualizar la ficha.
 
 1. Crea una cuenta gratuita en <https://www.themoviedb.org/signup>.
 2. Ve a <https://www.themoviedb.org/settings/api> y pide una clave de tipo **Developer** (uso personal). Te pedirá una
@@ -280,6 +286,18 @@ Si no quieres instalar Ollama, la app puede usar Gemini, el modelo de Google en 
 - Se envían a Google tus mensajes y, para el asistente y el chat, la lista de títulos de esa categoría. La base de datos
   sigue solo en tu PC. En la UE, Google no usa estos datos para entrenar.
 - Si un día se agota el cupo gratuito, la app lo dice: prueba otro modelo o vuelve a Ollama con el mismo selector.
+
+#### Ver cuánto cupo gratuito llevas
+
+Debajo de la clave, **Tu uso del plan gratuito hoy** muestra las peticiones del modelo elegido, las del último minuto,
+las búsquedas en Google y el texto procesado, y a qué hora se renueva el cupo (medianoche en California: las 9:00 en
+España casi todo el año).
+
+- Google no da por su API cuánto cupo queda, así que la app cuenta lo que pide ella misma. Cuando Google rechaza una
+  petición por cuota, dice el límite (por ejemplo, 20 peticiones al día) y la app lo apunta: desde entonces verás
+  «312 de 1000» con una barra.
+- Si usas la misma clave en otro programa, la cifra exacta está en **Ver mi cuota en Google AI Studio**
+  (<https://aistudio.google.com/rate-limit>).
 
 ### Early access y filtros
 
