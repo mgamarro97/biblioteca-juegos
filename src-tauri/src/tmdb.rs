@@ -6,7 +6,7 @@
 use std::collections::HashMap;
 use std::sync::Mutex;
 
-use serde::Deserialize;
+use serde::{Deserialize, Serialize};
 
 use crate::db::GameMeta;
 use crate::error::{AppError, AppResult};
@@ -75,6 +75,79 @@ pub fn parse_search(body: &str, genres: &HashMap<i64, String>) -> AppResult<Vec<
         .collect())
 }
 
+/// Dónde ver un título en un país (datos de JustWatch servidos por TMDB).
+#[derive(Debug, Clone, Default, Serialize, Deserialize, PartialEq)]
+#[serde(rename_all = "camelCase")]
+pub struct WatchInfo {
+    pub tmdb_id: i64,
+    pub country: String,
+    /// Página de TMDB con los enlaces a cada servicio.
+    pub link: Option<String>,
+    /// Incluido en una suscripción (Netflix, Max…).
+    pub flatrate: Vec<String>,
+    /// Gratis, con o sin anuncios.
+    pub free: Vec<String>,
+    pub rent: Vec<String>,
+    pub buy: Vec<String>,
+    pub updated_at: i64,
+}
+
+#[derive(Deserialize)]
+struct ProvidersResponse {
+    #[serde(default)]
+    results: HashMap<String, CountryProviders>,
+}
+
+#[derive(Deserialize, Default)]
+struct CountryProviders {
+    link: Option<String>,
+    #[serde(default)]
+    flatrate: Vec<Provider>,
+    #[serde(default)]
+    free: Vec<Provider>,
+    #[serde(default)]
+    ads: Vec<Provider>,
+    #[serde(default)]
+    rent: Vec<Provider>,
+    #[serde(default)]
+    buy: Vec<Provider>,
+}
+
+#[derive(Deserialize)]
+struct Provider {
+    provider_name: String,
+    #[serde(default)]
+    display_priority: i64,
+}
+
+fn names(mut list: Vec<Provider>) -> Vec<String> {
+    list.sort_by_key(|p| p.display_priority);
+    let mut out: Vec<String> = Vec::new();
+    for p in list {
+        if !out.contains(&p.provider_name) {
+            out.push(p.provider_name);
+        }
+    }
+    out
+}
+
+pub fn parse_providers(body: &str, tmdb_id: i64, country: &str, now: i64) -> AppResult<WatchInfo> {
+    let mut r: ProvidersResponse = serde_json::from_str(body)?;
+    let c = r.results.remove(country).unwrap_or_default();
+    let mut free = c.free;
+    free.extend(c.ads);
+    Ok(WatchInfo {
+        tmdb_id,
+        country: country.to_owned(),
+        link: c.link,
+        flatrate: names(c.flatrate),
+        free: names(free),
+        rent: names(c.rent),
+        buy: names(c.buy),
+        updated_at: now,
+    })
+}
+
 pub struct Tmdb {
     genres: Mutex<HashMap<&'static str, HashMap<i64, String>>>,
 }
@@ -118,6 +191,22 @@ impl Tmdb {
             self.genres.lock().unwrap_or_else(|e| e.into_inner()).insert(path, map.clone());
         }
         map
+    }
+
+    pub async fn watch_providers(
+        &self,
+        http: &reqwest::Client,
+        key: &str,
+        kind: &str,
+        tmdb_id: i64,
+        country: &str,
+    ) -> AppResult<WatchInfo> {
+        let path = path_for(kind)?;
+        let res = with_auth(http.get(format!("{API}/{path}/{tmdb_id}/watch/providers")), key).send().await?;
+        if res.status().as_u16() == 401 {
+            return Err(AppError::Invalid("TMDB rechazó la clave. Revísala en Ajustes.".into()));
+        }
+        parse_providers(&res.error_for_status()?.text().await?, tmdb_id, country, crate::db::now())
     }
 
     pub async fn search(&self, http: &reqwest::Client, key: &str, kind: &str, title: &str) -> AppResult<Vec<GameMeta>> {
@@ -166,6 +255,25 @@ mod tests {
         .unwrap();
         assert_eq!(series[0].name, "Frieren");
         assert_eq!(series[0].release_year, Some(2023));
+    }
+
+    #[test]
+    fn parses_watch_providers() {
+        let body = r#"{"id":149,"results":{
+          "ES":{"link":"https://www.themoviedb.org/movie/149/watch?locale=ES",
+                "flatrate":[{"provider_name":"Filmin","display_priority":5},{"provider_name":"Netflix","display_priority":1}],
+                "ads":[{"provider_name":"Pluto TV","display_priority":9}],
+                "rent":[{"provider_name":"Apple TV","display_priority":2}],
+                "buy":[{"provider_name":"Apple TV","display_priority":2},{"provider_name":"Apple TV","display_priority":3}]},
+          "US":{"flatrate":[{"provider_name":"Hulu","display_priority":1}]}}}"#;
+        let w = parse_providers(body, 149, "ES", 10).unwrap();
+        assert_eq!(w.flatrate, vec!["Netflix", "Filmin"]);
+        assert_eq!(w.free, vec!["Pluto TV"]);
+        assert_eq!(w.rent, vec!["Apple TV"]);
+        assert_eq!(w.buy, vec!["Apple TV"]);
+        assert!(w.link.unwrap().contains("locale=ES"));
+        let none = parse_providers(r#"{"id":1,"results":{}}"#, 1, "ES", 10).unwrap();
+        assert!(none.flatrate.is_empty() && none.link.is_none());
     }
 
     #[test]

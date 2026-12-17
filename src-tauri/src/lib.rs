@@ -32,6 +32,7 @@ const KEY_STEAM_SYNC: &str = "steam.last_sync";
 const KEY_IGDB_ID: &str = "igdb.client_id";
 const KEY_IGDB_SECRET: &str = "igdb.client_secret";
 const KEY_TMDB: &str = "tmdb.key";
+const KEY_COUNTRY: &str = "watch.country";
 
 #[derive(Serialize)]
 #[serde(rename_all = "camelCase")]
@@ -206,11 +207,11 @@ async fn add_wish(
     )?;
     // Portada: IGDB o TMDB según el tipo; para juegos, si no, la tienda de Steam. Si falla no pasa nada.
     let title = title.trim();
-    let mut cover = find_meta(&state, kind, title, console.as_deref())
-        .await
-        .ok()
-        .flatten()
-        .and_then(|m| m.cover_url);
+    let meta = find_meta(&state, kind, title, console.as_deref()).await.ok().flatten();
+    if let (Some(m), true) = (&meta, kind != kinds::GAME) {
+        let _ = update_watch(&state, kind, kinds::own_platform(kind), &id, m.igdb_id).await;
+    }
+    let mut cover = meta.and_then(|m| m.cover_url);
     if cover.is_none() && kind == kinds::GAME {
         cover = covers::find_cover(&state.http, title).await.ok().flatten();
     }
@@ -249,8 +250,88 @@ async fn search_metadata(state: State<'_, AppState>, kind: String, title: String
 
 /// Guarda una ficha elegida a mano. Si el juego no tenía consola y la ficha es de una sola, se pone esa.
 #[tauri::command]
-fn apply_metadata(state: State<'_, AppState>, platform: String, external_id: String, meta: GameMeta) -> AppResult<()> {
-    save_meta(&state.db, &platform, &external_id, None, &meta)
+async fn apply_metadata(state: State<'_, AppState>, platform: String, external_id: String, meta: GameMeta) -> AppResult<()> {
+    save_meta(&state.db, &platform, &external_id, None, &meta)?;
+    let kind = kinds::kind_of(&platform);
+    if kind != kinds::GAME {
+        update_watch(&state, kind, &platform, &external_id, meta.igdb_id).await?;
+    }
+    Ok(())
+}
+
+fn country(db: &Db) -> AppResult<String> {
+    Ok(db.get_setting(KEY_COUNTRY)?.unwrap_or_else(|| "ES".into()))
+}
+
+/// Consulta en TMDB dónde ver un título y lo guarda. Sin clave de TMDB no hace nada.
+async fn update_watch(state: &AppState, kind: &str, platform: &str, external_id: &str, tmdb_id: i64) -> AppResult<bool> {
+    let Some(key) = state.db.get_setting(KEY_TMDB)? else { return Ok(false) };
+    let info = state
+        .tmdb
+        .watch_providers(&state.http, &key, kind, tmdb_id, &country(&state.db)?)
+        .await?;
+    state.db.set_watch(platform, external_id, &info)?;
+    Ok(true)
+}
+
+#[derive(Serialize)]
+#[serde(rename_all = "camelCase")]
+struct WatchSummary {
+    updated: usize,
+    /// Elementos sin ficha de TMDB: no se puede saber dónde verlos hasta buscarla.
+    without_meta: usize,
+}
+
+/// Actualiza dónde ver todas las series o películas (biblioteca y deseados).
+#[tauri::command]
+async fn sync_watch(state: State<'_, AppState>, kind: String) -> AppResult<WatchSummary> {
+    let kind = kinds::validate(&kind)?;
+    if kind == kinds::GAME {
+        return Err(AppError::Invalid("Dónde verlo solo aplica a series y películas".into()));
+    }
+    if state.db.get_setting(KEY_TMDB)?.is_none() {
+        return Err(AppError::Invalid("Conecta TMDB en Ajustes para saber dónde ver series y películas".into()));
+    }
+    let mut targets: Vec<(String, String, i64)> = Vec::new();
+    let mut summary = WatchSummary { updated: 0, without_meta: 0 };
+    for g in state.db.list_games()?.into_iter().filter(|g| g.kind == kind) {
+        match g.meta.as_ref().map(|m| m.igdb_id).or(g.watch.as_ref().map(|w| w.tmdb_id)) {
+            Some(id) => targets.push((g.platform, g.external_id, id)),
+            None => summary.without_meta += 1,
+        }
+    }
+    for w in state.db.list_wishlist()?.into_iter().filter(|w| w.kind == kind) {
+        if let Some(info) = &w.watch {
+            targets.push((w.platform, w.external_id, info.tmdb_id));
+        }
+    }
+    for (platform, id, tmdb_id) in targets {
+        if update_watch(&state, kind, &platform, &id, tmdb_id).await? {
+            summary.updated += 1;
+        }
+        tokio::time::sleep(Duration::from_millis(60)).await;
+    }
+    Ok(summary)
+}
+
+/// Actualiza dónde ver un solo elemento (botón de la ficha).
+#[tauri::command]
+async fn refresh_watch(state: State<'_, AppState>, platform: String, external_id: String) -> AppResult<()> {
+    let kind = kinds::kind_of(&platform);
+    let item = state
+        .db
+        .list_games()?
+        .into_iter()
+        .find(|g| g.platform == platform && g.external_id == external_id)
+        .ok_or_else(|| AppError::Invalid("No encuentro ese elemento".into()))?;
+    let tmdb_id = item
+        .meta
+        .map(|m| m.igdb_id)
+        .ok_or_else(|| AppError::Invalid("Primero busca su ficha para saber dónde verlo".into()))?;
+    if !update_watch(&state, kind, &platform, &external_id, tmdb_id).await? {
+        return Err(AppError::Invalid("Conecta TMDB en Ajustes".into()));
+    }
+    Ok(())
 }
 
 fn save_meta(db: &Db, platform: &str, external_id: &str, console: Option<&str>, meta: &GameMeta) -> AppResult<()> {
@@ -310,6 +391,9 @@ async fn fetch_missing_metadata(state: State<'_, AppState>, kind: String) -> App
         match igdb::pick_best(&found, &g.title, console) {
             Some(meta) => {
                 save_meta(&state.db, &g.platform, &g.external_id, g.console.as_deref(), meta)?;
+                if kind != kinds::GAME {
+                    let _ = update_watch(&state, kind, &g.platform, &g.external_id, meta.igdb_id).await;
+                }
                 summary.found += 1;
             }
             None => summary.not_found += 1,
@@ -332,6 +416,7 @@ async fn add_item(state: State<'_, AppState>, kind: String, title: String) -> Ap
     let (platform, id) = state.db.add_own_item(kind, &title)?;
     if let Ok(Some(meta)) = find_meta(&state, kind, title.trim(), None).await {
         save_meta(&state.db, &platform, &id, None, &meta)?;
+        let _ = update_watch(&state, kind, &platform, &id, meta.igdb_id).await;
     }
     Ok(())
 }
@@ -449,6 +534,8 @@ pub fn run() {
             clear_metadata,
             set_console,
             set_progress,
+            sync_watch,
+            refresh_watch,
             fetch_missing_metadata,
             remove_wish,
             fetch_missing_covers,

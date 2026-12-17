@@ -85,7 +85,31 @@ export interface Game {
   episode: number | null;
   tags: string[];
   meta: GameMeta | null;
+  watch?: WatchInfo | null;
 }
+
+export interface WatchInfo {
+  tmdbId: number;
+  country: string;
+  link: string | null;
+  flatrate: string[];
+  free: string[];
+  rent: string[];
+  buy: string[];
+  updatedAt: number;
+}
+
+/** Resumen corto de dónde ver algo: primero suscripciones, luego gratis, luego alquiler o compra. */
+export function watchSummary(w: WatchInfo | null | undefined): string | null {
+  if (!w) return null;
+  if (w.flatrate.length) return w.flatrate.slice(0, 2).join(", ") + (w.flatrate.length > 2 ? "…" : "");
+  if (w.free.length) return `Gratis en ${w.free[0]}`;
+  if (w.rent.length || w.buy.length) return `Alquiler o compra (${(w.rent[0] ?? w.buy[0])})`;
+  return "No disponible en streaming";
+}
+
+/** Servicios donde se puede ver sin pagar aparte (suscripción o gratis). */
+export const watchServices = (w: WatchInfo | null | undefined) => (w ? [...w.flatrate, ...w.free] : []);
 
 export interface GameMeta {
   igdbId: number;
@@ -113,6 +137,7 @@ export interface Wish {
   storeLabel: string | null;
   console: string | null;
   notes: string | null;
+  watch?: WatchInfo | null;
 }
 
 export interface NewWish {
@@ -237,6 +262,8 @@ export const api = {
   applyMetadata: (k: Key, meta: GameMeta) => invoke<void>("apply_metadata", { ...k, meta }),
   clearMetadata: (k: Key) => invoke<void>("clear_metadata", { ...k }),
   setConsole: (k: Key, console: string | null) => invoke<void>("set_console", { ...k, console }),
+  syncWatch: (kind: Kind) => invoke<{ updated: number; withoutMeta: number }>("sync_watch", { kind }),
+  refreshWatch: (k: Key) => invoke<void>("refresh_watch", { ...k }),
   setProgress: (k: Key, season: number | null, episode: number | null) =>
     invoke<void>("set_progress", { ...k, season, episode }),
   fetchMissingMetadata: (kind: Kind) =>

@@ -605,6 +605,7 @@ mod tests {
             episode: None,
             tags: vec![],
             meta: None,
+            watch: None,
         }
     }
 

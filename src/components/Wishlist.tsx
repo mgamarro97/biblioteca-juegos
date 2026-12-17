@@ -1,5 +1,5 @@
 import { FormEvent, useMemo, useState } from "react";
-import { api, DEFAULT_CONSOLES, errorText, Game, isOwn, Kind, openExternal, PLATFORM_LABELS, Wish } from "../api";
+import { api, DEFAULT_CONSOLES, errorText, Game, isOwn, Kind, openExternal, PLATFORM_LABELS, Wish, watchSummary } from "../api";
 import Cover from "./Cover";
 
 interface Props {
@@ -57,6 +57,10 @@ export default function Wishlist({ kind, wishes, games, onChanged, onError }: Pr
 
   const sync = () =>
     run(async () => {
+      if (!isGame) {
+        const r = await api.syncWatch(kind);
+        return `Actualizado dónde ver ${r.updated} títulos.`;
+      }
       const n = await api.syncWishlists();
       return `Deseados de Steam sincronizados: ${n}.`;
     });
@@ -96,11 +100,9 @@ export default function Wishlist({ kind, wishes, games, onChanged, onError }: Pr
           Solo con descuento
         </label>
         )}
-        {isGame && (
-          <button onClick={sync} disabled={busy}>
-            {busy ? "Un momento…" : "Sincronizar deseados"}
-          </button>
-        )}
+        <button onClick={sync} disabled={busy}>
+          {busy ? "Un momento…" : isGame ? "Sincronizar deseados" : "Actualizar dónde verlo"}
+        </button>
         <button className="primary" onClick={() => setAdding((a) => !a)} disabled={busy}>
           {adding ? "Cancelar" : "Añadir deseado"}
         </button>
@@ -182,6 +184,7 @@ export default function Wishlist({ kind, wishes, games, onChanged, onError }: Pr
                 {w.discountPct ? <span className="discount">-{w.discountPct}%</span> : null}
                 {w.originalPrice && w.discountPct ? <span className="old-price">{w.originalPrice}</span> : null}
               </span>
+              {!isGame && watchSummary(w.watch) && <span className="watch">{watchSummary(w.watch)}</span>}
               {owned.has(norm(w.title)) && <span className="status s-completado">Ya en tu biblioteca</span>}
               {w.notes && <span className="note">{w.notes}</span>}
               <span className="card-actions">

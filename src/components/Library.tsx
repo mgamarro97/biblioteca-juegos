@@ -12,6 +12,8 @@ import {
   statusesFor,
   statusLabel,
   Tag,
+  watchServices,
+  watchSummary,
 } from "../api";
 import Cover from "./Cover";
 import GameDetail from "./GameDetail";
@@ -76,6 +78,27 @@ export default function Library({ kind, games, tags, onChanged, onError }: Props
   const [tag, setTag] = useState("");
   const [year, setYear] = useState("");
   const [consoleF, setConsoleF] = useState("");
+  const [service, setService] = useState("");
+  const [syncing, setSyncing] = useState(false);
+  const [message, setMessage] = useState<string | null>(null);
+  const services = useMemo(() => [...new Set(games.flatMap((g) => watchServices(g.watch)))].sort(), [games]);
+
+  const syncWatch = async () => {
+    setSyncing(true);
+    setMessage(null);
+    try {
+      const r = await api.syncWatch(kind);
+      setMessage(
+        `Actualizado dónde ver ${r.updated} títulos.` +
+          (r.withoutMeta ? ` ${r.withoutMeta} no tienen ficha de TMDB todavía: búscala desde Ajustes o desde su ficha.` : ""),
+      );
+      await onChanged();
+    } catch (e) {
+      onError(errorText(e));
+    } finally {
+      setSyncing(false);
+    }
+  };
   const [sort, setSort] = useState<Sort>("titulo");
   const [selected, setSelected] = useState<string | null>(null);
 
@@ -96,6 +119,7 @@ export default function Library({ kind, games, tags, onChanged, onError }: Props
         (!q || g.title.toLowerCase().includes(q)) &&
         (!platform || g.platform === platform) &&
         (!consoleF || g.console === consoleF) &&
+        (!service || watchServices(g.watch).includes(service)) &&
         (!status || (status === "_none" ? g.status == null : g.status === status)) &&
         (!tag || g.tags.includes(tag)) &&
         (!year || String(g.completedYear) === year),
@@ -111,7 +135,7 @@ export default function Library({ kind, games, tags, onChanged, onError }: Props
       default:
         return list.sort(byTitle);
     }
-  }, [games, query, platform, consoleF, status, tag, year, sort]);
+  }, [games, query, platform, consoleF, service, status, tag, year, sort]);
 
   const totalMinutes = shown.reduce((s, g) => s + effectiveMinutes(g), 0);
   const current = games.find((g) => `${g.platform}:${g.externalId}` === selected) ?? null;
@@ -152,6 +176,16 @@ export default function Library({ kind, games, tags, onChanged, onError }: Props
               ))}
             </select>
           )}
+          {!isGame && services.length > 0 && (
+            <select value={service} onChange={(e) => setService(e.target.value)}>
+              <option value="">Cualquier servicio</option>
+              {services.map((sv) => (
+                <option key={sv} value={sv}>
+                  En {sv}
+                </option>
+              ))}
+            </select>
+          )}
           <select value={status} onChange={(e) => setStatus(e.target.value)}>
             <option value="">Todos los estados</option>
             <option value="_none">Sin estado</option>
@@ -183,8 +217,14 @@ export default function Library({ kind, games, tags, onChanged, onError }: Props
             <option value="anio">Orden: año de completado</option>
             {isGame && <option value="reciente">Orden: jugado recientemente</option>}
           </select>
+          {!isGame && (
+            <button onClick={syncWatch} disabled={syncing} title="Consulta en TMDB dónde ver cada título">
+              {syncing ? "Actualizando…" : "Actualizar dónde verlo"}
+            </button>
+          )}
           {addForm}
         </div>
+        {message && <div className="banner ok">{message}</div>}
         <p className="summary">
           {shown.length} {KINDS.find((k) => k.id === kind)!.label.toLowerCase()}
           {isGame && ` · ${formatHours(totalMinutes)}`}
@@ -206,6 +246,7 @@ export default function Library({ kind, games, tags, onChanged, onError }: Props
                     {isGame && <span>{formatHours(effectiveMinutes(g))}</span>}
                     {!isGame && g.meta?.releaseYear && <span>{g.meta.releaseYear}</span>}
                   </span>
+                  {!isGame && watchSummary(g.watch) && <span className="watch">{watchSummary(g.watch)}</span>}
                   {g.status && (
                     <span className={`status s-${g.status}`}>
                       {statusLabel(kind, g.status)}

@@ -12,6 +12,7 @@ import {
   Status,
   statusesFor,
   statusLabel,
+  openExternal,
   Tag,
 } from "../api";
 import Cover from "./Cover";
@@ -190,6 +191,44 @@ export default function GameDetail({ kind, game, allTags, onClose, onChanged, on
           ))}
         </select>
       </label>
+      )}
+
+      {!isGame && (
+        <div className="watch-box">
+          <div className="watch-head">
+            <strong>Dónde verla</strong>
+            <button onClick={() => run(() => api.refreshWatch(k))}>Actualizar</button>
+          </div>
+          {!game.watch && <p className="hint">Sin datos todavía. Busca su ficha y pulsa Actualizar.</p>}
+          {game.watch && (
+            <>
+              {[
+                ["Suscripción", game.watch.flatrate],
+                ["Gratis", game.watch.free],
+                ["Alquiler", game.watch.rent],
+                ["Compra", game.watch.buy],
+              ].map(([label, list]) =>
+                (list as string[]).length ? (
+                  <p key={label as string}>
+                    <span className="hint">{label as string}:</span> {(list as string[]).join(", ")}
+                  </p>
+                ) : null,
+              )}
+              {!game.watch.flatrate.length && !game.watch.free.length && !game.watch.rent.length && !game.watch.buy.length && (
+                <p className="hint">No está disponible en ningún servicio en {game.watch.country}.</p>
+              )}
+              <p className="hint small">
+                {game.watch.link && (
+                  <a href="#" onClick={(e) => (e.preventDefault(), openExternal(game.watch!.link!))}>
+                    Ver enlaces
+                  </a>
+                )}{" "}
+                Datos de JustWatch vía TMDB, actualizados el{" "}
+                {new Date(game.watch.updatedAt * 1000).toLocaleDateString("es-ES")}.
+              </p>
+            </>
+          )}
+        </div>
       )}
 
       {kind === "serie" && (

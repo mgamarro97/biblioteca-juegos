@@ -71,7 +71,12 @@ El secreto solo se muestra una vez en Twitch. Si lo pierdes, genera otro y vuelv
 
 ## 3b. Conectar TMDB
 
-TMDB es la base de datos de cine y series. De ahí salen el póster, el año, los géneros y la sinopsis, en español.
+TMDB es la base de datos de cine y series. De ahí salen el póster, el año, los géneros, la sinopsis en español y
+**dónde ver** cada título en España (suscripción, gratis, alquiler o compra; datos de JustWatch).
+
+Dónde verlo se consulta solo al añadir una serie o película, al importar el Excel (para lo nuevo) y al buscar su ficha.
+Como los catálogos cambian, en Series y Películas hay un botón **Actualizar dónde verlo** que lo refresca todo, y otro
+**Actualizar** en la ficha de cada título. La biblioteca se puede filtrar por servicio ("En Netflix"…).
 
 1. Crea una cuenta gratuita en <https://www.themoviedb.org/signup>.
 2. Ve a <https://www.themoviedb.org/settings/api> y pide una clave de tipo **Developer** (uso personal). Te pedirá una

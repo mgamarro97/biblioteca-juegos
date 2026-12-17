@@ -162,3 +162,9 @@ button.danger { border-color: #7a3a3a; color: #f0a0a0; align-self: flex-start; }
 .kind-serie .grid, .kind-pelicula .grid { grid-template-columns: repeat(auto-fill, minmax(160px, 1fr)); }
 .kind-serie .card .cover, .kind-pelicula .card .cover { aspect-ratio: 2 / 3; }
 .kind-serie .detail .cover, .kind-pelicula .detail .cover { aspect-ratio: 2 / 3; max-width: 220px; align-self: center; }
+.watch { font-size: 12px; color: #b9c7ff; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.watch-box { background: var(--panel-2); border: 1px solid var(--line); border-radius: 6px; padding: 8px 10px; }
+.watch-box p { margin: 4px 0; font-size: 13px; }
+.watch-head { display: flex; justify-content: space-between; align-items: center; }
+.watch-head button { padding: 2px 8px; font-size: 12px; }
+.hint.small { font-size: 11px; }

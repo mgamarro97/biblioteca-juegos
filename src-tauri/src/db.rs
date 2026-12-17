@@ -12,6 +12,7 @@ use rusqlite::{Connection, OptionalExtension, params};
 use serde::{Deserialize, Serialize};
 
 use crate::error::{AppError, AppResult};
+pub use crate::tmdb::WatchInfo;
 
 pub const STATUSES: &[&str] = &[
     "sin_empezar",
@@ -87,6 +88,13 @@ CREATE TABLE IF NOT EXISTS game_meta (
     platforms    TEXT,
     PRIMARY KEY (platform, external_id)
 );
+-- Dónde ver series y películas (TMDB / JustWatch), para la biblioteca y los deseados.
+CREATE TABLE IF NOT EXISTS watch (
+    platform    TEXT NOT NULL,
+    external_id TEXT NOT NULL,
+    data        TEXT NOT NULL,
+    PRIMARY KEY (platform, external_id)
+);
 CREATE TABLE IF NOT EXISTS settings (
     key   TEXT PRIMARY KEY,
     value TEXT NOT NULL
@@ -137,6 +145,7 @@ pub struct GameView {
     pub episode: Option<i64>,
     pub tags: Vec<String>,
     pub meta: Option<GameMeta>,
+    pub watch: Option<WatchInfo>,
 }
 
 /// Ficha de un juego en IGDB.
@@ -173,6 +182,7 @@ pub struct WishView {
     pub store_label: Option<String>,
     pub console: Option<String>,
     pub notes: Option<String>,
+    pub watch: Option<WatchInfo>,
 }
 
 #[derive(Debug, Serialize, PartialEq)]
@@ -210,6 +220,10 @@ fn migrate(conn: &Connection) -> AppResult<()> {
         }
     }
     Ok(())
+}
+
+fn parse_watch(v: Option<String>) -> Option<WatchInfo> {
+    v.and_then(|s| serde_json::from_str(&s).ok())
 }
 
 fn split_list(v: Option<String>) -> Vec<String> {
@@ -329,8 +343,9 @@ impl Db {
                     (SELECT group_concat(t.name, char(31)) FROM game_tags gt JOIN tags t ON t.id = gt.tag_id
                       WHERE gt.platform = g.platform AND gt.external_id = g.external_id),
                     u.console, m.igdb_id, m.name, m.cover_url, m.release_year, m.genres, m.summary, m.platforms,
-                    u.season, u.episode
+                    u.season, u.episode, w.data
              FROM games g
+             LEFT JOIN watch w ON w.platform = g.platform AND w.external_id = g.external_id
              LEFT JOIN user_data u ON u.platform = g.platform AND u.external_id = g.external_id
              LEFT JOIN game_meta m ON m.platform = g.platform AND m.external_id = g.external_id
              ORDER BY g.title COLLATE NOCASE",
@@ -358,6 +373,7 @@ impl Db {
                 console: r.get(11)?,
                 season: r.get(19)?,
                 episode: r.get(20)?,
+                watch: parse_watch(r.get(21)?),
                 meta: match r.get::<_, Option<i64>>(12)? {
                     Some(igdb_id) => Some(GameMeta {
                         igdb_id,
@@ -444,10 +460,12 @@ impl Db {
         if !crate::kinds::is_local_platform(platform) {
             return Err(AppError::Invalid("Los deseados de una tienda se quitan desde la tienda".into()));
         }
-        self.conn().execute(
+        let conn = self.conn();
+        conn.execute(
             "DELETE FROM wishlist WHERE platform = ?1 AND external_id = ?2",
             params![platform, external_id],
         )?;
+        conn.execute("DELETE FROM watch WHERE platform = ?1 AND external_id = ?2", params![platform, external_id])?;
         Ok(())
     }
 
@@ -463,7 +481,8 @@ impl Db {
         let conn = self.conn();
         let mut stmt = conn.prepare(
             "SELECT platform, external_id, title, added_at, priority, price, original_price, discount_pct, cover_url, store_url,
-                    store_label, notes, console
+                    store_label, notes, console,
+                    (SELECT data FROM watch w WHERE w.platform = wishlist.platform AND w.external_id = wishlist.external_id)
              FROM wishlist ORDER BY COALESCE(priority, 1e9), title COLLATE NOCASE",
         )?;
         let rows = stmt.query_map([], |r| {
@@ -483,6 +502,7 @@ impl Db {
                 store_label: r.get(10)?,
                 notes: r.get(11)?,
                 console: r.get(12)?,
+                watch: parse_watch(r.get(13)?),
             })
         })?;
         Ok(rows.collect::<Result<_, _>>()?)
@@ -533,7 +553,7 @@ impl Db {
     pub fn delete_game(&self, platform: &str, external_id: &str) -> AppResult<()> {
         let mut conn = self.conn();
         let tx = conn.transaction()?;
-        for table in ["games", "user_data", "game_tags", "game_meta"] {
+        for table in ["games", "user_data", "game_tags", "game_meta", "watch"] {
             tx.execute(
                 &format!("DELETE FROM {table} WHERE platform = ?1 AND external_id = ?2"),
                 params![platform, external_id],
@@ -587,6 +607,14 @@ impl Db {
             "INSERT INTO user_data (platform, external_id, season, episode) VALUES (?1, ?2, ?3, ?4)
              ON CONFLICT(platform, external_id) DO UPDATE SET season = excluded.season, episode = excluded.episode",
             params![platform, external_id, season, episode],
+        )?;
+        Ok(())
+    }
+
+    pub fn set_watch(&self, platform: &str, external_id: &str, info: &WatchInfo) -> AppResult<()> {
+        self.conn().execute(
+            "INSERT OR REPLACE INTO watch (platform, external_id, data) VALUES (?1, ?2, ?3)",
+            params![platform, external_id, serde_json::to_string(info)?],
         )?;
         Ok(())
     }
@@ -878,6 +906,14 @@ mod tests {
         assert!(db.set_progress("propio_serie", "akira", Some(-1), None).is_err());
         let s = db.list_games().unwrap().into_iter().find(|g| g.kind == "serie").unwrap();
         assert_eq!((s.season, s.episode), (Some(2), Some(5)));
+        let w = WatchInfo { tmdb_id: 7, country: "ES".into(), flatrate: vec!["Netflix".into()], ..Default::default() };
+        db.set_watch("propio_serie", "akira", &w).unwrap();
+        let s = db.list_games().unwrap().into_iter().find(|g| g.kind == "serie").unwrap();
+        assert_eq!(s.watch, Some(w.clone()));
+        let id = db.add_manual_wish("serie", "Severance", None, None, None, None).unwrap();
+        db.set_watch("propio_serie", &id, &w).unwrap();
+        assert_eq!(db.list_wishlist().unwrap()[0].watch, Some(w));
+        db.remove_manual_wish("propio_serie", &id).unwrap();
     }
 
     #[test]

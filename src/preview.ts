@@ -237,6 +237,9 @@ export async function previewInvoke<T>(cmd: string, args: Args = {}): Promise<T>
       return r(undefined);
     case "save_tmdb_settings":
       return onlyInApp("Conectar TMDB");
+    case "sync_watch":
+    case "refresh_watch":
+      return onlyInApp("Saber dónde ver series y películas (TMDB)");
     case "set_progress":
       await update(args, (g) => {
         g.season = (args.season as number | null) ?? null;

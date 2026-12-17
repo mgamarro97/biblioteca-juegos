@@ -85,6 +85,12 @@ export default function SettingsView({ onChanged, onError }: Props) {
       setPreview(null);
       let msg = `Importado: ${r.matched} juegos enlazados con tus tiendas, ${r.manual} juegos del Excel, ${r.series} series y ${r.movies} películas.`;
       if (r.keptPlatformHours) msg += ` En ${r.keptPlatformHours} se mantienen las horas de la tienda.`;
+      // Con TMDB conectado, las series y películas nuevas reciben ficha, póster y dónde verlas.
+      if (settings?.tmdbConfigured) {
+        const s = await api.fetchMissingMetadata("serie");
+        const m = await api.fetchMissingMetadata("pelicula");
+        msg += ` Fichas y dónde verlas: ${s.found + m.found} encontradas, ${s.notFound + m.notFound} sin coincidencia.`;
+      }
       return msg;
     });
 
@@ -270,7 +276,8 @@ export default function SettingsView({ onChanged, onError }: Props) {
       <section className="panel">
         <h2>Fichas y pósters de series y películas (TMDB)</h2>
         <p className="hint">
-          TMDB da póster, año, géneros y sinopsis en español. Es gratis:{" "}
+          TMDB da póster, año, géneros, sinopsis en español y dónde ver cada título en España (datos de JustWatch). Se
+          consulta al añadir una serie o película, al importar el Excel y con "Actualizar dónde verlo". Es gratis:{" "}
           <a href="#" onClick={(e) => (e.preventDefault(), openExternal("https://www.themoviedb.org/settings/api"))}>
             pide una clave aquí
           </a>{" "}
