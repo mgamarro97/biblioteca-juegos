@@ -86,21 +86,6 @@ export default function Library({ kind, games, tags, onChanged, onError, backlog
   const [message, setMessage] = useState<string | null>(null);
   const services = useMemo(() => [...new Set(games.flatMap((g) => watchServices(g.watch)))].sort(), [games]);
 
-  const [trailers, setTrailers] = useState(false);
-  const fetchTrailers = async () => {
-    setTrailers(true);
-    setMessage(null);
-    try {
-      const r = await api.fetchMissingTrailers(kind);
-      setMessage(`Tráileres: ${r.found} encontrados, ${r.notFound} sin tráiler claro.`);
-      await onChanged();
-    } catch (e) {
-      onError(errorText(e));
-    } finally {
-      setTrailers(false);
-    }
-  };
-
   const syncWatch = async () => {
     setSyncing(true);
     setMessage(null);
@@ -233,19 +218,6 @@ export default function Library({ kind, games, tags, onChanged, onError, backlog
           {!isGame && (
             <button onClick={syncWatch} disabled={syncing} title="Consulta dónde ver cada título (TMDB o búsqueda con el modelo local)">
               {syncing ? "Actualizando…" : "Actualizar dónde verlo"}
-            </button>
-          )}
-          {(backlog || !isGame) && (
-            <button
-              onClick={fetchTrailers}
-              disabled={trailers}
-              title={
-                isGame
-                  ? "Busca con el modelo local el tráiler y la fecha de salida de los juegos del backlog que aún no lo tienen"
-                  : "Busca con el modelo local el tráiler y la fecha de estreno de lo pendiente que aún no lo tiene"
-              }
-            >
-              {trailers ? "Buscando tráileres…" : "Buscar tráileres"}
             </button>
           )}
           {!backlog && addForm}

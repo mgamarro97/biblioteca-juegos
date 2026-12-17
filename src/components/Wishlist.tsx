@@ -1,5 +1,5 @@
 import { FormEvent, useMemo, useState } from "react";
-import { api, DEFAULT_CONSOLES, errorText, Game, isOwn, Kind, openExternal, PLATFORM_LABELS, refreshText, Wish, watchSummary } from "../api";
+import { api, DEFAULT_CONSOLES, errorText, Game, isOwn, Kind, openExternal, PLATFORM_LABELS, Wish, watchSummary } from "../api";
 import Cover from "./Cover";
 import { ReleaseLabel, TrailerPlayer } from "./Trailer";
 
@@ -105,18 +105,6 @@ export default function Wishlist({ kind, wishes, games, onChanged, onError }: Pr
         <button onClick={sync} disabled={busy}>
           {busy ? "Un momento…" : isGame ? "Sincronizar deseados" : "Actualizar dónde verlo"}
         </button>
-        <button
-          onClick={() =>
-            run(async () => {
-              const r = await api.fetchMissingTrailers(kind);
-              return `Tráileres: ${r.found} encontrados, ${r.notFound} sin tráiler claro.`;
-            })
-          }
-          disabled={busy}
-          title="Busca con el modelo local el tráiler y la fecha de salida de los deseados que aún no lo tienen"
-        >
-          Buscar tráileres
-        </button>
         <button className="primary" onClick={() => setAdding((a) => !a)} disabled={busy}>
           {adding ? "Cancelar" : "Añadir deseado"}
         </button>
@@ -208,15 +196,6 @@ export default function Wishlist({ kind, wishes, games, onChanged, onError }: Pr
                     ▶ Tráiler
                   </button>
                 )}
-                <button
-                  onClick={() =>
-                    run(async () => `${w.title}: ${refreshText(await api.refreshItem({ platform: w.platform, externalId: w.externalId }))}`)
-                  }
-                  disabled={busy}
-                  title="Portada, dónde verlo, tráiler y fecha de salida"
-                >
-                  Actualizar
-                </button>
                 {w.storeUrl && (
                   <button onClick={() => openExternal(w.storeUrl!)} title="Abrir en la tienda">
                     Abrir
