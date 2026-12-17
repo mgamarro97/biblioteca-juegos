@@ -11,7 +11,9 @@ import "./styles.css";
 import Toasts, { notify } from "./components/Notice";
 import AlertsBell from "./components/AlertsBell";
 
-type Tab = "biblioteca" | "backlog" | "deseados" | "ajustes";
+type Tab = "biblioteca" | "backlog" | "deseados";
+// Inicio y Ajustes son pantallas comunes a toda la app; «categoria» es la de Juegos, Series o Pelis.
+type Screen = "inicio" | "categoria" | "ajustes";
 
 const KIND_KEY = "biblioteca.kind";
 const CHAT_KEY = "biblioteca.chatOpen";
@@ -34,7 +36,21 @@ export default function App() {
   const [tabByKind, setTabByKind] = useState<Partial<Record<Kind, Tab>>>({});
   const tab = tabByKind[kind] ?? "biblioteca";
   // La app se abre en el panel de inicio; elegir una categoría lo cierra.
-  const [home, setHome] = useState(true);
+  const [screen, setScreen] = useState<Screen>("inicio");
+  const home = screen === "inicio";
+  const settings = screen === "ajustes";
+  const inKind = screen === "categoria";
+  const setHome = (on: boolean) => setScreen(on ? "inicio" : "categoria");
+  // Pantalla a la que vuelve el engranaje al cerrar Ajustes.
+  const [beforeSettings, setBeforeSettings] = useState<Screen>("inicio");
+  const toggleSettings = () => {
+    if (settings) {
+      setScreen(beforeSettings);
+    } else {
+      setBeforeSettings(screen);
+      setScreen("ajustes");
+    }
+  };
   // Ficha que abrir al llegar desde el panel de inicio.
   const [openId, setOpenId] = useState<string | null>(null);
   const setTab = (t: Tab) => {
@@ -86,7 +102,7 @@ export default function App() {
       if (!(e.ctrlKey || e.metaKey) || e.altKey || e.shiftKey) return;
       if (e.key === "0") {
         e.preventDefault();
-        setHome(true);
+        setScreen("inicio");
         return;
       }
       const k = KINDS[Number(e.key) - 1];
@@ -137,7 +153,7 @@ export default function App() {
 
   return (
     <TopbarSlot.Provider value={slot}>
-    <div className={`app ${home ? "at-home" : ""}`} data-kind={kind}>
+    <div className={`app ${home ? "at-home" : ""} ${settings ? "at-settings" : ""}`} data-kind={inKind ? kind : "comun"}>
       <header className="topbar">
         <div className="kind-tabs" role="tablist" aria-label="Categoría">
           <button role="tab" aria-selected={home} className={`k-inicio ${home ? "on" : ""}`} onClick={() => setHome(true)} title="Inicio (Ctrl+0)">
@@ -147,8 +163,8 @@ export default function App() {
             <button
               key={k.id}
               role="tab"
-              aria-selected={!home && kind === k.id}
-              className={`k-${k.id} ${!home && kind === k.id ? "on" : ""}`}
+              aria-selected={inKind && kind === k.id}
+              className={`k-${k.id} ${inKind && kind === k.id ? "on" : ""}`}
               onClick={() => setKind(k.id)}
               title={`Ctrl+${i + 1}`}
             >
@@ -161,7 +177,7 @@ export default function App() {
             {libraryLabel} <span className="count">{items.length}</span>
           </button>
           {kind === "juego" && (
-            <button className={!home && activeTab === "backlog" ? "active" : ""} onClick={() => setTab("backlog")}>
+            <button className={inKind && activeTab === "backlog" ? "active" : ""} onClick={() => setTab("backlog")}>
               Backlog <span className="count">{backlog.length}</span>
             </button>
           )}
@@ -174,8 +190,9 @@ export default function App() {
         <div className="topbar-actions" ref={setSlot} />
         <AlertsBell wishes={wishes} onNew={reload} onError={setError} />
         <button
-          className={`settings-btn ${!home && activeTab === "ajustes" ? "active" : ""}`}
-          onClick={() => setTab("ajustes")}
+          className={`settings-btn ${settings ? "active" : ""}`}
+          onClick={toggleSettings}
+          aria-pressed={settings}
           title="Ajustes"
           aria-label="Ajustes"
         >
@@ -215,7 +232,7 @@ export default function App() {
       <Toasts />
       <main>
         {home && <Dashboard games={games} wishes={wishes} onOpen={openFromHome} onChanged={reload} onError={setError} />}
-        {!home && activeTab === "biblioteca" && (
+        {inKind && activeTab === "biblioteca" && (
           <Library
             key={kind}
             kind={kind}
@@ -226,7 +243,7 @@ export default function App() {
             initialSelected={openId}
           />
         )}
-        {!home && activeTab === "backlog" && (
+        {inKind && activeTab === "backlog" && (
           <div className={`backlog-view ${chatOpen ? "with-chat" : ""}`}>
             <Library
               key="backlog"
@@ -246,7 +263,7 @@ export default function App() {
             )}
           </div>
         )}
-        {!home && activeTab === "deseados" && kind === "juego" && (
+        {inKind && activeTab === "deseados" && kind === "juego" && (
           <div className={`backlog-view ${chatOpen ? "with-chat" : ""}`}>
             <Wishlist key={kind} kind={kind} wishes={wished} games={items} onChanged={reload} onError={setError} />
             {chatOpen ? (
@@ -258,10 +275,10 @@ export default function App() {
             )}
           </div>
         )}
-        {!home && activeTab === "deseados" && kind !== "juego" && (
+        {inKind && activeTab === "deseados" && kind !== "juego" && (
           <Wishlist key={kind} kind={kind} wishes={wished} games={items} onChanged={reload} onError={setError} />
         )}
-        {!home && activeTab === "ajustes" && <SettingsView onChanged={reload} onError={setError} />}
+        {settings && <SettingsView onChanged={reload} onError={setError} />}
       </main>
     </div>
     </TopbarSlot.Provider>
