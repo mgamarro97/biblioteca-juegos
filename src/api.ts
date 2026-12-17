@@ -574,11 +574,14 @@ export const inBacklog = (g: Game) =>
  * Mostrar en la tarjeta dónde verlo: películas pendientes, y series pendientes o en curso
  * (viendo, en pausa o en emisión). Lo ya visto o abandonado no lo necesita.
  */
+/** Dónde verlo sale en todas las tarjetas de series y películas. En las ya vistas solo si hay datos:
+ * el aviso «sin datos» solo tiene sentido en lo que aún te queda por ver. */
 export function showsWatchOnCard(g: Game): boolean {
+  if (g.kind !== "pelicula" && g.kind !== "serie") return false;
+  if (g.watch) return true;
   const pending = g.status == null || g.status === "sin_empezar";
   if (g.kind === "pelicula") return pending;
-  if (g.kind === "serie") return pending || g.status === "jugando" || g.status === "en_pausa" || g.status === "live_service";
-  return false;
+  return pending || g.status === "jugando" || g.status === "en_pausa" || g.status === "live_service";
 }
 
 export function formatHours(minutes: number): string {
@@ -621,6 +624,8 @@ export const api = {
   setStatus: (k: Key, status: Status | null) => invoke<void>("set_status", { ...k, status }),
   setCompletedYear: (k: Key, year: number | null) => invoke<void>("set_completed_year", { ...k, year }),
   setManualHours: (k: Key, hours: number | null) => invoke<void>("set_manual_hours", { ...k, hours }),
+  getHomeHidden: () => invoke<string[]>("get_home_hidden"),
+  setHomeHidden: (keys: string[]) => invoke<void>("set_home_hidden", { keys }),
   setNotes: (k: Key, notes: string | null) => invoke<void>("set_notes", { ...k, notes }),
   addTag: (k: Key, tag: string) => invoke<void>("add_tag", { ...k, tag }),
   removeTag: (k: Key, tag: string) => invoke<void>("remove_tag", { ...k, tag }),
