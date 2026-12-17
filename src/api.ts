@@ -569,6 +569,8 @@ export interface SyncResult {
   wishlistError: string | null;
   achievementsError?: string | null;
   linked: number;
+  /** Juegos marcados como «Completado al 100%» por tener todos los logros (solo Steam). */
+  completed100?: number;
 }
 
 /** Horas que se muestran: las manuales mandan sobre las de la tienda. */

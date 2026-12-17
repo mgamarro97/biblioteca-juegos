@@ -855,6 +855,34 @@ impl Db {
         Ok(())
     }
 
+    /// Juegos de la tienda con todos los logros según los últimos datos leídos.
+    pub fn all_achievements_ids(&self, platform: &str) -> AppResult<Vec<String>> {
+        let conn = self.conn();
+        let mut stmt = conn.prepare(
+            "SELECT external_id FROM achievements
+             WHERE platform = ?1 AND total > 0 AND unlocked >= total",
+        )?;
+        let rows = stmt.query_map(params![platform], |r| r.get(0))?;
+        Ok(rows.collect::<Result<_, _>>()?)
+    }
+
+    /// Marca el juego como «Completado al 100%». Si no tenía año de completado, toma el de su última
+    /// partida (o el actual). Devuelve `false` si ya lo estaba o el juego no existe.
+    pub fn mark_completed_100(&self, platform: &str, external_id: &str) -> AppResult<bool> {
+        let changed = self.conn().execute(
+            "INSERT INTO user_data (platform, external_id, status, completed_year)
+             SELECT g.platform, g.external_id, 'completado_100',
+                    CAST(strftime('%Y', COALESCE(g.last_played, ?3), 'unixepoch') AS INTEGER)
+             FROM games g WHERE g.platform = ?1 AND g.external_id = ?2
+             ON CONFLICT(platform, external_id) DO UPDATE SET
+               status = 'completado_100',
+               completed_year = COALESCE(user_data.completed_year, excluded.completed_year)
+             WHERE user_data.status IS NOT 'completado_100'",
+            params![platform, external_id, now()],
+        )?;
+        Ok(changed > 0)
+    }
+
     pub fn set_hltb(
         &self,
         platform: &str,
@@ -1700,6 +1728,43 @@ mod tests {
         db.conn().execute("DELETE FROM modified", []).unwrap();
         let t = at(&db).unwrap();
         assert!((1609372800..=1609545600).contains(&t), "{t}");
+    }
+
+    #[test]
+    fn marks_completed_100_from_achievements() {
+        let db = Db::open_in_memory().unwrap();
+        let mut g = game("1", "Uno", 60);
+        g.last_played = Some(1_700_000_000); // noviembre de 2023
+        db.replace_games("steam", &[g, game("2", "Dos", 60)])
+            .unwrap();
+        db.set_achievements("steam", "1", 10, 10).unwrap();
+        db.set_achievements("steam", "2", 3, 10).unwrap();
+        assert_eq!(
+            db.all_achievements_ids("steam").unwrap(),
+            vec!["1".to_string()]
+        );
+        db.set_status("steam", "1", Some("jugando")).unwrap();
+        assert!(db.mark_completed_100("steam", "1").unwrap());
+        let uno = db
+            .list_games()
+            .unwrap()
+            .into_iter()
+            .find(|g| g.external_id == "1")
+            .unwrap();
+        assert_eq!(uno.status.as_deref(), Some("completado_100"));
+        assert_eq!(uno.completed_year, Some(2023));
+        // Ya lo estaba: no cuenta como cambio y respeta el año puesto a mano.
+        db.set_completed_year("steam", "1", Some(2024)).unwrap();
+        assert!(!db.mark_completed_100("steam", "1").unwrap());
+        let uno = db
+            .list_games()
+            .unwrap()
+            .into_iter()
+            .find(|g| g.external_id == "1")
+            .unwrap();
+        assert_eq!(uno.completed_year, Some(2024));
+        // Un juego que no existe no se crea.
+        assert!(!db.mark_completed_100("steam", "99").unwrap());
     }
 
     #[test]
