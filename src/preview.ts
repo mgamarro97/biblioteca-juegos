@@ -241,7 +241,7 @@ const hoursAgo = (h: number) => Math.floor(Date.now() / 1000) - h * 3600;
 let previewAlerts: Alert[] = [
   { id: 3, kind: "precio", itemKind: "juego", platform: "steam", externalId: "1245620", title: "Elden Ring", text: "Baja a 23,99 € (antes 39,99 €) · mínimo histórico", createdAt: hoursAgo(1), read: false },
   { id: 2, kind: "capitulo", itemKind: "serie", platform: "propio_serie", externalId: "severance", title: "Severance", text: "Capítulo nuevo: T2 E7", createdAt: hoursAgo(2), read: false },
-  { id: 1, kind: "estreno", itemKind: "pelicula", platform: "propio_pelicula", externalId: "dune 3", title: "Dune: Parte tres", text: "Se estrena hoy", createdAt: hoursAgo(30), read: true },
+  { id: 1, kind: "estreno", itemKind: "pelicula", platform: "propio_pelicula", externalId: "dune 3", title: "Dune: Parte tres", text: "Se estrena hoy", createdAt: hoursAgo(3), read: true },
 ];
 
 export async function previewInvoke<T>(cmd: string, args: Args = {}): Promise<T> {
