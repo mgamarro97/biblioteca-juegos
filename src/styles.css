@@ -512,6 +512,16 @@ details.section { padding: 12px 16px; margin-bottom: 10px; }
 .alert-body { display: flex; flex-direction: column; gap: 2px; flex: 1; min-width: 0; }
 .alert-title { font-weight: 600; }
 .alert-text { color: var(--muted); font-size: 13px; }
+/* Novedades (CHANGELOG.md) */
+.changelog-dot {
+  position: absolute; top: 4px; right: 4px; width: 8px; height: 8px; border-radius: 50%; background: var(--kind);
+}
+.changelog-panel { width: 440px; }
+.changelog-version { border-top: 1px solid var(--line); padding: 8px 0 4px; }
+.changelog-version summary { cursor: pointer; font-weight: 600; font-size: 15px; }
+.changelog-group h4 { margin: 10px 0 4px; font-size: 12px; text-transform: uppercase; letter-spacing: 0.04em; color: var(--muted); }
+.changelog-group ul { margin: 4px 0 0; padding-left: 18px; display: flex; flex-direction: column; gap: 4px; font-size: 13px; }
+.changelog-group strong { color: var(--text); }
 .alert-when { color: var(--muted); font-size: 12px; white-space: nowrap; }
 .settings label.check { flex-direction: row; align-items: center; gap: 8px; }
 .at-home .topbar nav, .at-home .topbar-actions { visibility: hidden; }

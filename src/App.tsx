@@ -10,6 +10,7 @@ import { isPreview, resetPreview } from "./preview";
 import "./styles.css";
 import Toasts, { notify } from "./components/Notice";
 import AlertsBell from "./components/AlertsBell";
+import Changelog from "./components/Changelog";
 
 type Tab = "biblioteca" | "backlog" | "deseados";
 // Inicio y Ajustes son pantallas comunes a toda la app; «categoria» es la de Juegos, Series o Pelis.
@@ -189,6 +190,7 @@ export default function App() {
         </nav>
         <div className="topbar-actions" ref={setSlot} />
         <AlertsBell wishes={wishes} onNew={reload} onError={setError} />
+        <Changelog />
         <button
           className={`settings-btn ${settings ? "active" : ""}`}
           onClick={toggleSettings}
