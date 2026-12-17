@@ -277,6 +277,8 @@ export interface AlertsConfig {
   releases: boolean;
   episodes: boolean;
   prices: boolean;
+  /** Descuento mínimo (%) sobre el precio normal para avisar de una oferta. */
+  pricePct: number;
   /** Notificación de Windows cuando la app no está delante. */
   notify: boolean;
   /** La X deja la app en segundo plano, junto al reloj. */

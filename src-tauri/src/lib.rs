@@ -2053,13 +2053,32 @@ async fn run_alert_check(state: &AppState) -> AppResult<Vec<alerts::NewAlert>> {
             .db
             .alert_seen(&w.platform, &w.external_id, alerts::PRICE)?
             .and_then(|v| v.parse::<f64>().ok());
+        // Precio normal: el de Steam sin descuento si es un deseado de Steam y, si no, el precio más alto
+        // visto en tiendas oficiales (gg.deals no da el precio sin rebajar).
+        let steam_full = w
+            .original_price
+            .as_deref()
+            .or(w.price.as_deref())
+            .and_then(alerts::parse_money);
+        let retail = p
+            .retail
+            .as_deref()
+            .and_then(|v| v.trim().parse::<f64>().ok());
+        let top_seen = state
+            .db
+            .alert_seen(&w.platform, &w.external_id, alerts::PRICE_NORMAL)?
+            .and_then(|v| v.parse::<f64>().ok());
+        let top = [retail, top_seen].into_iter().flatten().reduce(f64::max);
+        let normal = steam_full.or(top);
         if config.prices {
             found.extend(alerts::price(
                 &w.platform,
                 &w.external_id,
                 &w.title,
                 seen,
+                normal,
                 p,
+                config.price_pct,
             ));
         }
         state.db.set_alert_seen(
@@ -2068,6 +2087,14 @@ async fn run_alert_check(state: &AppState) -> AppResult<Vec<alerts::NewAlert>> {
             alerts::PRICE,
             &format!("{best:.2}"),
         )?;
+        if let Some(t) = top {
+            state.db.set_alert_seen(
+                &w.platform,
+                &w.external_id,
+                alerts::PRICE_NORMAL,
+                &format!("{t:.2}"),
+            )?;
+        }
     }
     let added = state.db.add_alerts(found)?;
     state.db.set_setting(KEY_ALERTS_DAY, &today)?;

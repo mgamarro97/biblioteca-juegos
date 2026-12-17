@@ -12,6 +12,8 @@ use crate::ggdeals::Prices;
 pub const RELEASE: &str = "estreno";
 pub const EPISODE: &str = "capitulo";
 pub const PRICE: &str = "precio";
+/// Clave de `alert_seen` con el precio más alto visto en tiendas oficiales.
+pub const PRICE_NORMAL: &str = "precio_normal";
 
 /// Qué avisos quiere el usuario. Todo encendido por defecto.
 #[derive(Debug, Clone, Copy, PartialEq, Serialize, Deserialize)]
@@ -20,6 +22,8 @@ pub struct Config {
     pub releases: bool,
     pub episodes: bool,
     pub prices: bool,
+    /// Descuento mínimo (en %) sobre el precio normal para avisar de una oferta.
+    pub price_pct: u8,
     /// Notificación de Windows cuando la app no está delante (minimizada o detrás de otra ventana).
     pub notify: bool,
     /// Al cerrar con la X, la app sigue en segundo plano con un icono junto al reloj.
@@ -32,6 +36,7 @@ impl Default for Config {
             releases: true,
             episodes: true,
             prices: true,
+            price_pct: 75,
             notify: true,
             background: true,
         }
@@ -174,27 +179,44 @@ pub fn money(v: f64, currency: Option<&str>) -> String {
     }
 }
 
-/// Bajada de precio respecto al último visto (`seen`): al menos un 5 %, o hasta el mínimo histórico.
-/// Así no avisa de bajadas de céntimos.
+/// Importe de un texto de tienda: "23,99€", "1.299,00 €", "19.99".
+pub fn parse_money(text: &str) -> Option<f64> {
+    let t: String = text
+        .chars()
+        .filter(|c| c.is_ascii_digit() || *c == ',' || *c == '.')
+        .collect();
+    let t = if t.contains(',') {
+        t.replace('.', "").replace(',', ".")
+    } else {
+        t
+    };
+    t.parse::<f64>().ok().filter(|n| n.is_finite() && *n > 0.0)
+}
+
+/// Oferta de un deseado: el mejor precio está al menos un `min_pct` % por debajo del precio normal
+/// (`normal`). No avisa si el precio ha subido desde la última vez (`seen`), y cada precio solo una vez.
 pub fn price(
     platform: &str,
     external_id: &str,
     title: &str,
     seen: Option<f64>,
+    normal: Option<f64>,
     p: &Prices,
+    min_pct: u8,
 ) -> Option<NewAlert> {
     let now = best_price(p)?;
-    let before = seen?;
-    if now >= before - 0.005 {
-        return None;
-    }
-    let at_low = historical_low(p).is_some_and(|h| now <= h + 0.005);
-    if now > before * 0.95 && !at_low {
+    let normal = normal.filter(|n| *n > 0.0)?;
+    let pct = ((1.0 - now / normal) * 100.0).round();
+    if pct < f64::from(min_pct.max(1)) || seen.is_some_and(|s| now > s + 0.005) {
         return None;
     }
     let cur = p.currency.as_deref();
-    let mut text = format!("Baja a {} (antes {})", money(now, cur), money(before, cur));
-    if at_low {
+    let mut text = format!(
+        "−{pct:.0} %: {} (precio normal {})",
+        money(now, cur),
+        money(normal, cur)
+    );
+    if historical_low(p).is_some_and(|h| now <= h + 0.005) {
         text.push_str(" · mínimo histórico");
     }
     Some(NewAlert {
@@ -318,30 +340,36 @@ mod tests {
     }
 
     #[test]
-    fn price_drops_need_five_percent_or_historical_low() {
-        let p = |seen, pr: &Prices| price("steam", "1", "Juego", seen, pr);
+    fn money_from_store_text() {
+        assert_eq!(parse_money("23,99€"), Some(23.99));
+        assert_eq!(parse_money("1.299,00 €"), Some(1299.0));
+        assert_eq!(parse_money("19.99"), Some(19.99));
+        assert_eq!(parse_money("Gratis"), None);
+    }
+
+    #[test]
+    fn price_alerts_only_for_big_discounts() {
+        let p = |seen, normal, pr: &Prices| price("steam", "1", "Juego", seen, normal, pr, 75);
         assert_eq!(best_price(&prices("19.99", "14.50", "9.99")), Some(14.5));
         assert!(
-            p(None, &prices("19.99", "14.50", "9.99")).is_none(),
-            "sin precio anterior no avisa"
+            p(None, Some(59.99), &prices("19.99", "16.00", "9.99")).is_none(),
+            "−73 %"
         );
-        assert!(p(Some(14.5), &prices("19.99", "14.50", "9.99")).is_none());
-        assert!(
-            p(Some(14.5), &prices("19.99", "14.20", "9.99")).is_none(),
-            "menos de un 5 %"
-        );
+        let a = p(None, Some(59.99), &prices("19.99", "14.99", "9.99")).unwrap();
+        assert_eq!(a.text, "−75 %: 14,99 € (precio normal 59,99 €)");
+        assert_eq!(a.key, "precio:steam:1:14.99");
+        let low = p(Some(14.99), Some(59.99), &prices("19.99", "9.99", "9.99")).unwrap();
         assert_eq!(
-            p(Some(19.99), &prices("12.99", "14.50", "9.99"))
-                .unwrap()
-                .text,
-            "Baja a 12,99 € (antes 19,99 €)"
+            low.text,
+            "−83 %: 9,99 € (precio normal 59,99 €) · mínimo histórico"
         );
-        let low = p(Some(10.2), &prices("19.99", "9.99", "9.99")).unwrap();
-        assert_eq!(low.text, "Baja a 9,99 € (antes 10,20 €) · mínimo histórico");
-        assert_eq!(low.key, "precio:steam:1:9.99");
         assert!(
-            p(Some(9.0), &prices("19.99", "9.99", "9.99")).is_none(),
-            "subida"
+            p(Some(9.99), Some(59.99), &prices("19.99", "12.00", "9.99")).is_none(),
+            "ha subido"
+        );
+        assert!(
+            p(None, None, &prices("19.99", "9.99", "9.99")).is_none(),
+            "sin precio normal"
         );
     }
 
@@ -349,6 +377,7 @@ mod tests {
     fn config_defaults_to_everything_on() {
         let c: Config = serde_json::from_str(r#"{"prices": false}"#).unwrap();
         assert!(c.releases && c.episodes && !c.prices && c.notify && c.background);
+        assert_eq!(c.price_pct, 75);
     }
 
     #[test]

@@ -39,8 +39,8 @@ No lanza ni instala juegos. Todo se guarda en local, en una base SQLite dentro d
 
 **App**
 - Campana 🔔 arriba a la derecha con los **estrenos** de tus deseados (y de lo que tienes sin empezar), los
-  **capítulos nuevos** de las series que sigues y las **bajadas de precio** de tus deseados (un 5 % o más, o al mínimo
-  histórico). Se mira al abrir la app y cada 6 horas, y si no la tienes delante sale una notificación de Windows.
+  **capítulos nuevos** de las series que sigues y las **ofertas** de tus deseados (por defecto, al menos un 75 % por debajo
+  del precio normal; se cambia en Ajustes). Se mira al abrir la app y cada 6 horas, y si no la tienes delante sale una notificación de Windows.
 - Al cerrar con la X sigue en segundo plano con un icono junto al reloj (clic derecho → Salir para cerrarla).
   Todo se puede apagar en Ajustes → Avisos.
 - Mensajes que se cierran solos a los 5 segundos o con la X, también al terminar una sincronización.

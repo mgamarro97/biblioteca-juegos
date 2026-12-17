@@ -236,10 +236,10 @@ const onlyInApp = (what: string) => Promise.reject(`${what} solo funciona en la 
 
 let previewProvider: "ollama" | "google" = "ollama";
 let previewGg: number | null = null;
-let previewAlertsConfig: AlertsConfig = { releases: true, episodes: true, prices: true, notify: true, background: true };
+let previewAlertsConfig: AlertsConfig = { releases: true, episodes: true, prices: true, pricePct: 75, notify: true, background: true };
 const hoursAgo = (h: number) => Math.floor(Date.now() / 1000) - h * 3600;
 let previewAlerts: Alert[] = [
-  { id: 3, kind: "precio", itemKind: "juego", platform: "steam", externalId: "1245620", title: "Elden Ring", text: "Baja a 23,99 € (antes 39,99 €) · mínimo histórico", createdAt: hoursAgo(1), read: false },
+  { id: 3, kind: "precio", itemKind: "juego", platform: "steam", externalId: "1245620", title: "Elden Ring", text: "−80 %: 11,99 € (precio normal 59,99 €) · mínimo histórico", createdAt: hoursAgo(1), read: false },
   { id: 2, kind: "capitulo", itemKind: "serie", platform: "propio_serie", externalId: "severance", title: "Severance", text: "Capítulo nuevo: T2 E7", createdAt: hoursAgo(2), read: false },
   { id: 1, kind: "estreno", itemKind: "pelicula", platform: "propio_pelicula", externalId: "dune 3", title: "Dune: Parte tres", text: "Se estrena hoy", createdAt: hoursAgo(3), read: true },
 ];

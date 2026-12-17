@@ -485,3 +485,4 @@ details.section { padding: 12px 16px; margin-bottom: 10px; }
 .settings label.check { flex-direction: row; align-items: center; gap: 8px; }
 .at-home .topbar nav, .at-home .topbar-actions { visibility: hidden; }
 .dash-price.near b { color: #facc15; }
+.settings label.check .pct-input { width: 64px; padding: 2px 6px; }

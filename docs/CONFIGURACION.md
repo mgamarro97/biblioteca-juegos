@@ -323,12 +323,14 @@ Al cerrar con la X la app **sigue en segundo plano** con su icono junto al reloj
   completa (día, mes y año); las fechas de los deseados de juegos se rellenan solas una vez al día.
 - **Capítulos nuevos** de las series que estás viendo, en pausa o al día. Necesita **TMDB** y que la serie tenga su
   ficha; la guía de capítulos se lee como mucho una vez al día por serie (antes si ya tocaba un capítulo anunciado).
-- **Bajadas de precio** de los juegos deseados de PC: un 5 % o más respecto a la última vez, o cuando llegan al mínimo
-  histórico. Necesita la clave de **gg.deals**; los precios se leen como mucho cada 12 horas.
+- **Ofertas** de los juegos deseados de PC: cuando el mejor precio de gg.deals está al menos un **75 %** por debajo del
+  precio normal (el porcentaje se cambia en Ajustes → Avisos). El precio normal es el de Steam sin rebaja en los
+  deseados de Steam y, en el resto, el más alto que se ha visto en tiendas oficiales. Cada precio avisa una sola vez y
+  no avisa si ha subido. Necesita la clave de **gg.deals**; los precios se leen como mucho cada 12 horas.
 
-La primera vez solo se apunta cómo está todo, para no llenar la campana: avisa de lo que cambie a partir de ahí. Cada
-aviso sale una vez; **Borrar todos** los quita sin que vuelvan. En **Ajustes → Avisos** se apaga cada tipo, la
-notificación de Windows y el segundo plano (entonces la X cierra la app).
+Con los capítulos, la primera vez solo se apunta por dónde va cada serie, para no llenar la campana: avisa de lo que
+salga a partir de ahí. Cada aviso sale una vez; **Borrar todos** los quita sin que vuelvan. En **Ajustes → Avisos**
+se apaga cada tipo, la notificación de Windows y el segundo plano (entonces la X cierra la app).
 
 ### Corregir datos con el asistente
 
