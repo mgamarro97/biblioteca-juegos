@@ -130,7 +130,7 @@ export default function Library({ kind, games, tags, onChanged, onError }: Props
   }
 
   return (
-    <div className={`library ${current ? "with-detail" : ""}`}>
+    <div className={`library kind-${kind} ${current ? "with-detail" : ""}`}>
       <section className="list">
         <div className="filters">
           <input type="search" placeholder="Buscar…" value={query} onChange={(e) => setQuery(e.target.value)} />

@@ -78,7 +78,7 @@ export default function Wishlist({ kind, wishes, games, onChanged, onError }: Pr
   };
 
   return (
-    <section className="list">
+    <section className={`list kind-${kind}`}>
       {message && <div className="banner ok">{message}</div>}
       <div className="filters">
         <input type="search" placeholder="Buscar…" value={query} onChange={(e) => setQuery(e.target.value)} />
