@@ -66,7 +66,7 @@ export default function App() {
       )}
       <main>
         {tab === "biblioteca" && <Library games={games} tags={tags} onChanged={reload} onError={setError} />}
-        {tab === "deseados" && <Wishlist wishes={wishes} />}
+        {tab === "deseados" && <Wishlist wishes={wishes} games={games} onChanged={reload} onError={setError} />}
         {tab === "ajustes" && <SettingsView onChanged={reload} onError={setError} />}
       </main>
     </div>

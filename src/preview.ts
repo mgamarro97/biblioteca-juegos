@@ -33,6 +33,8 @@ const SAMPLE: State = {
       discountPct: 60,
       coverUrl: "https://cdn.akamai.steamstatic.com/steam/apps/1245620/header.jpg",
       storeUrl: "https://store.steampowered.com/app/1245620/",
+      storeLabel: null,
+      notes: null,
     },
   ],
 };
@@ -167,6 +169,34 @@ export async function previewInvoke<T>(cmd: string, args: Args = {}): Promise<T>
       return onlyInApp("Importar el Excel") as Promise<T & ImportPreview>;
     case "apply_excel_import":
       return onlyInApp("Importar el Excel") as Promise<T & ImportSummary>;
+    case "sync_wishlists":
+      return onlyInApp("Sincronizar deseados");
+    case "add_wish": {
+      const title = String(args.title ?? "").trim();
+      if (!title) return Promise.reject("Escribe el nombre del juego");
+      const url = (args.url as string | null)?.trim() || null;
+      if (url && !/^https?:\/\//.test(url)) return Promise.reject("El enlace tiene que empezar por https://");
+      s.wishes.push({
+        platform: "manual",
+        externalId: String(Date.now()),
+        title,
+        addedAt: Math.floor(Date.now() / 1000),
+        priority: null,
+        price: null,
+        originalPrice: null,
+        discountPct: null,
+        coverUrl: null,
+        storeUrl: url,
+        storeLabel: (args.storeLabel as string | null)?.trim() || null,
+        notes: (args.notes as string | null)?.trim() || null,
+      });
+      save();
+      return r(undefined);
+    }
+    case "remove_wish":
+      s.wishes = s.wishes.filter((w) => !(w.platform === "manual" && w.externalId === args.externalId));
+      save();
+      return r(undefined);
     case "link_excel_games":
       return onlyInApp("Enlazar con las tiendas");
     case "fetch_missing_covers":

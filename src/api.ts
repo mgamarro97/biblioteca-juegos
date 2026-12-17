@@ -57,6 +57,15 @@ export interface Wish {
   discountPct: number | null;
   coverUrl: string | null;
   storeUrl: string | null;
+  storeLabel: string | null;
+  notes: string | null;
+}
+
+export interface NewWish {
+  title: string;
+  storeLabel: string | null;
+  url: string | null;
+  notes: string | null;
 }
 
 export interface Tag {
@@ -136,6 +145,9 @@ export const api = {
   removeTag: (k: Key, tag: string) => invoke<void>("remove_tag", { ...k, tag }),
   previewExcelImport: (path: string) => invoke<ImportPreview>("preview_excel_import", { path }),
   applyExcelImport: (path: string) => invoke<ImportSummary>("apply_excel_import", { path }),
+  syncWishlists: () => invoke<number>("sync_wishlists"),
+  addWish: (w: NewWish) => invoke<void>("add_wish", { ...w }),
+  removeWish: (externalId: string) => invoke<void>("remove_wish", { externalId }),
   linkExcelGames: () => invoke<number>("link_excel_games"),
   fetchMissingCovers: () => invoke<number>("fetch_missing_covers"),
 };

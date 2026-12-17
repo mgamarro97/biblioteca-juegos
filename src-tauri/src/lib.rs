@@ -161,6 +161,41 @@ fn apply_excel_import(state: State<'_, AppState>, path: String) -> AppResult<imp
     import_excel::apply(&state.db, &preview)
 }
 
+/// Sincroniza solo las listas de deseados de las tiendas conectadas.
+#[tauri::command]
+async fn sync_wishlists(state: State<'_, AppState>) -> AppResult<usize> {
+    let (Some(key), Some(id)) = (state.db.get_setting(KEY_STEAM_API)?, state.db.get_setting(KEY_STEAM_ID)?) else {
+        return Err(AppError::Invalid("Conecta Steam en Ajustes para sincronizar sus deseados".into()));
+    };
+    let items = steam::fetch_wishlist(&state.http, &key, &id).await?;
+    state.db.replace_wishlist(steam::PLATFORM, &items)
+}
+
+#[tauri::command]
+async fn add_wish(
+    state: State<'_, AppState>,
+    title: String,
+    store_label: Option<String>,
+    url: Option<String>,
+    notes: Option<String>,
+) -> AppResult<()> {
+    let id = state
+        .db
+        .add_manual_wish(&title, store_label.as_deref(), url.as_deref(), notes.as_deref())?;
+    // Portada por nombre si la hay; si falla no pasa nada.
+    if let Ok(Some(cover)) = covers::find_cover(&state.http, title.trim()).await {
+        state.db.set_wish_cover(MANUAL_WISH, &id, &cover)?;
+    }
+    Ok(())
+}
+
+#[tauri::command]
+fn remove_wish(state: State<'_, AppState>, external_id: String) -> AppResult<()> {
+    state.db.remove_manual_wish(&external_id)
+}
+
+const MANUAL_WISH: &str = "manual";
+
 /// Enlaza a mano los juegos del Excel con los de las tiendas ya sincronizadas.
 #[tauri::command]
 fn link_excel_games(state: State<'_, AppState>) -> AppResult<usize> {
@@ -220,6 +255,9 @@ pub fn run() {
             preview_excel_import,
             apply_excel_import,
             link_excel_games,
+            sync_wishlists,
+            add_wish,
+            remove_wish,
             fetch_missing_covers,
         ])
         .run(tauri::generate_context!())

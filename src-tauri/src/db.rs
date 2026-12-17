@@ -65,6 +65,9 @@ CREATE TABLE IF NOT EXISTS wishlist (
     discount_pct   INTEGER,
     cover_url      TEXT,
     store_url      TEXT,
+    -- Solo en deseados añadidos a mano: dónde lo quieres comprar y notas.
+    store_label    TEXT,
+    notes          TEXT,
     synced_at      INTEGER NOT NULL,
     PRIMARY KEY (platform, external_id)
 );
@@ -127,6 +130,8 @@ pub struct WishView {
     pub discount_pct: Option<i64>,
     pub cover_url: Option<String>,
     pub store_url: Option<String>,
+    pub store_label: Option<String>,
+    pub notes: Option<String>,
 }
 
 #[derive(Debug, Serialize, PartialEq)]
@@ -138,6 +143,28 @@ pub struct TagView {
 
 pub struct Db {
     conn: Mutex<Connection>,
+}
+
+/// Añade columnas nuevas a bases creadas con versiones anteriores.
+fn migrate(conn: &Connection) -> AppResult<()> {
+    let wanted: &[(&str, &str, &str)] = &[
+        ("wishlist", "store_label", "TEXT"),
+        ("wishlist", "notes", "TEXT"),
+        ("user_data", "notes", "TEXT"),
+        ("user_data", "completed_year", "INTEGER"),
+        ("user_data", "playtime_override_minutes", "INTEGER"),
+    ];
+    for (table, col, ty) in wanted {
+        let exists: bool = conn.query_row(
+            &format!("SELECT COUNT(*) FROM pragma_table_info('{table}') WHERE name = ?1"),
+            params![col],
+            |r| r.get::<_, i64>(0).map(|n| n > 0),
+        )?;
+        if !exists {
+            conn.execute_batch(&format!("ALTER TABLE {table} ADD COLUMN {col} {ty}"))?;
+        }
+    }
+    Ok(())
 }
 
 pub fn now() -> i64 {
@@ -160,6 +187,7 @@ impl Db {
     fn init(conn: Connection) -> AppResult<Self> {
         conn.execute_batch("PRAGMA foreign_keys = ON; PRAGMA journal_mode = WAL;")?;
         conn.execute_batch(SCHEMA)?;
+        migrate(&conn)?;
         Ok(Self { conn: Mutex::new(conn) })
     }
 
@@ -273,10 +301,58 @@ impl Db {
         Ok(rows.collect::<Result<_, _>>()?)
     }
 
+    /// Añade un deseado propio. Devuelve su id.
+    pub fn add_manual_wish(
+        &self,
+        title: &str,
+        store_label: Option<&str>,
+        url: Option<&str>,
+        notes: Option<&str>,
+    ) -> AppResult<String> {
+        let title = title.trim();
+        if title.is_empty() {
+            return Err(AppError::Invalid("Escribe el nombre del juego".into()));
+        }
+        let clean = |v: Option<&str>| v.map(str::trim).filter(|v| !v.is_empty()).map(str::to_owned);
+        let url = clean(url);
+        if let Some(u) = &url {
+            if !(u.starts_with("https://") || u.starts_with("http://")) {
+                return Err(AppError::Invalid("El enlace tiene que empezar por https://".into()));
+            }
+        }
+        let conn = self.conn();
+        let ts = now();
+        let id = format!("{ts}-{}", conn.query_row("SELECT COUNT(*) FROM wishlist", [], |r| r.get::<_, i64>(0))?);
+        conn.execute(
+            "INSERT INTO wishlist (platform, external_id, title, added_at, store_url, store_label, notes, synced_at)
+             VALUES ('manual', ?1, ?2, ?3, ?4, ?5, ?6, ?3)",
+            params![id, title, ts, url, clean(store_label), clean(notes)],
+        )?;
+        Ok(id)
+    }
+
+    /// Quita un deseado propio. Los de las tiendas se quitan desde la tienda.
+    pub fn remove_manual_wish(&self, external_id: &str) -> AppResult<()> {
+        self.conn().execute(
+            "DELETE FROM wishlist WHERE platform = 'manual' AND external_id = ?1",
+            params![external_id],
+        )?;
+        Ok(())
+    }
+
+    pub fn set_wish_cover(&self, platform: &str, external_id: &str, url: &str) -> AppResult<()> {
+        self.conn().execute(
+            "UPDATE wishlist SET cover_url = ?3 WHERE platform = ?1 AND external_id = ?2",
+            params![platform, external_id, url],
+        )?;
+        Ok(())
+    }
+
     pub fn list_wishlist(&self) -> AppResult<Vec<WishView>> {
         let conn = self.conn();
         let mut stmt = conn.prepare(
-            "SELECT platform, external_id, title, added_at, priority, price, original_price, discount_pct, cover_url, store_url
+            "SELECT platform, external_id, title, added_at, priority, price, original_price, discount_pct, cover_url, store_url,
+                    store_label, notes
              FROM wishlist ORDER BY COALESCE(priority, 1e9), title COLLATE NOCASE",
         )?;
         let rows = stmt.query_map([], |r| {
@@ -291,6 +367,8 @@ impl Db {
                 discount_pct: r.get(7)?,
                 cover_url: r.get(8)?,
                 store_url: r.get(9)?,
+                store_label: r.get(10)?,
+                notes: r.get(11)?,
             })
         })?;
         Ok(rows.collect::<Result<_, _>>()?)
@@ -559,6 +637,34 @@ mod tests {
         db.replace_wishlist("steam", &[w("2", Some(1)), w("3", None)]).unwrap();
         let ids: Vec<_> = db.list_wishlist().unwrap().into_iter().map(|w| w.external_id).collect();
         assert_eq!(ids, vec!["2", "3"]);
+    }
+
+    #[test]
+    fn manual_wishes_survive_store_sync() {
+        let db = Db::open_in_memory().unwrap();
+        let id = db.add_manual_wish("  Metroid Prime 4 ", Some("Switch"), None, Some("de salida")).unwrap();
+        assert!(db.add_manual_wish(" ", None, None, None).is_err());
+        assert!(db.add_manual_wish("X", None, Some("javascript:alert(1)"), None).is_err());
+        db.replace_wishlist("steam", &[]).unwrap();
+        let w = db.list_wishlist().unwrap();
+        assert_eq!(w.len(), 1);
+        assert_eq!(w[0].title, "Metroid Prime 4");
+        assert_eq!(w[0].store_label.as_deref(), Some("Switch"));
+        db.remove_manual_wish(&id).unwrap();
+        assert!(db.list_wishlist().unwrap().is_empty());
+    }
+
+    #[test]
+    fn migrates_old_databases() {
+        let conn = Connection::open_in_memory().unwrap();
+        conn.execute_batch(
+            "CREATE TABLE wishlist (platform TEXT NOT NULL, external_id TEXT NOT NULL, title TEXT NOT NULL, added_at INTEGER,
+               priority INTEGER, price TEXT, original_price TEXT, discount_pct INTEGER, cover_url TEXT, store_url TEXT,
+               synced_at INTEGER NOT NULL, PRIMARY KEY (platform, external_id));",
+        )
+        .unwrap();
+        let db = Db::init(conn).unwrap();
+        db.add_manual_wish("Uno", None, None, None).unwrap();
     }
 
     #[test]

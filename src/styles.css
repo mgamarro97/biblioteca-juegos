@@ -132,3 +132,9 @@ select {
 input[type="checkbox"] { -webkit-appearance: auto; appearance: auto; }
 .banner.preview { background: #2a2f45; cursor: default; color: var(--muted); font-size: 13px; }
 .banner.preview button { margin-left: 8px; padding: 2px 8px; }
+.add-wish { display: grid; grid-template-columns: repeat(auto-fit, minmax(200px, 1fr)); align-items: end; margin-bottom: 12px; }
+.add-wish label { display: flex; flex-direction: column; gap: 4px; color: var(--muted); }
+.add-wish label > input { color: var(--text); }
+.note { color: var(--muted); font-size: 12px; }
+.card-actions { display: flex; gap: 6px; margin-top: 4px; }
+.card-actions button { padding: 2px 10px; font-size: 12px; }
