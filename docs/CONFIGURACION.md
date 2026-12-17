@@ -296,6 +296,11 @@ sin fecha, con la salida pendiente o en early access se completan solos:
   Hace falta la búsqueda configurada (Gemini, o Ollama con su clave de búsqueda); se buscan hasta 10 por sincronización.
 - Cada deseado se vuelve a mirar como mucho una vez al día.
 
+Los filtros de plataforma, consola, servicio, estado y etiqueta (y el de fuentes en deseados) son listas de
+casillas que empiezan con todo marcado: desmarca lo que no quieras ver. **Marcar todo** vuelve a marcarlo todo (y
+si ya lo está, lo desmarca), y el enlace **solo** que aparece al pasar el ratón deja marcada una única opción. El
+botón muestra cuántas siguen marcadas («3/7») cuando falta alguna.
+
 El desplegable **Más filtros** de juegos y deseados tiene **Ya a la venta**, **Early access** y **Aún no disponible**.
 En juegos tiene además **Instalados**.
 

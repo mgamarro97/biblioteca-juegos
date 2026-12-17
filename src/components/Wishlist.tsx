@@ -3,7 +3,7 @@ import { api, availability, isPcWish, modifiedText, money, priceText, AVAILABILI
 import Cover from "./Cover";
 import { ReleaseLabel, TrailerPlayer } from "./Trailer";
 import { InTopbar, PlusButton } from "./Topbar";
-import MultiFilter from "./MultiFilter";
+import MultiFilter, { CheckFilter, passes } from "./MultiFilter";
 import { useIncremental } from "../hooks/useIncremental";
 import { notify } from "./Notice";
 
@@ -14,6 +14,10 @@ interface Props {
   onChanged: () => Promise<void>;
   onError: (e: string) => void;
 }
+
+/** Las fuentes propias y manuales cuentan como una sola: «Propios». */
+const OWN = "_propios";
+const source = (p: string) => (isOwn(p) || p === "manual" ? OWN : p);
 
 const norm = (t: string) =>
   t
@@ -72,7 +76,8 @@ function DealPrices({ w }: { w: Wish }) {
 
 export default function Wishlist({ kind, wishes, games, onChanged, onError }: Props) {
   const isGame = kind === "juego";
-  const [platform, setPlatform] = useState("");
+  // Fuentes desmarcadas (vacío = todas). Las propias se agrupan en «Propios».
+  const [platform, setPlatform] = useState<string[]>([]);
   const [extra, setExtra] = useState<string[]>([]);
   const avail = extra.filter((e) => e !== "descuento");
   const onlyDiscount = extra.includes("descuento");
@@ -84,7 +89,7 @@ export default function Wishlist({ kind, wishes, games, onChanged, onError }: Pr
   const [form, setForm] = useState(empty);
   const [playing, setPlaying] = useState<Wish | null>(null);
 
-  const platforms = useMemo(() => [...new Set(wishes.map((w) => w.platform))].sort(), [wishes]);
+  const platforms = useMemo(() => [...new Set(wishes.map((w) => source(w.platform)))].sort(), [wishes]);
   // Lo que solo está en el Excel es un registro de lo jugado, no prueba de que lo tengas.
   const owned = useMemo(
     () => new Set(games.filter((g) => platformsOf(g).some((p) => !isExcel(p))).map((g) => norm(g.title))),
@@ -95,7 +100,7 @@ export default function Wishlist({ kind, wishes, games, onChanged, onError }: Pr
     () =>
       wishes.filter(
         (w) =>
-          (!platform || w.platform === platform) &&
+          passes(platform, [source(w.platform)]) &&
           (!onlyDiscount || (w.discountPct ?? 0) > 0) &&
           (!q || w.title.toLowerCase().includes(q)) &&
           (avail.length === 0 || avail.includes(availability(w))),
@@ -157,14 +162,14 @@ export default function Wishlist({ kind, wishes, games, onChanged, onError }: Pr
     <section className={`list kind-${kind}`}>
       <div className="filters">
         <input type="search" placeholder="Buscar…" value={query} onChange={(e) => setQuery(e.target.value)} />
-        <select value={platform} onChange={(e) => setPlatform(e.target.value)}>
-          <option value="">Todas las fuentes</option>
-          {platforms.map((p) => (
-            <option key={p} value={p}>
-              {isOwn(p) || p === "manual" ? "Propios" : PLATFORM_LABELS[p] ?? p}
-            </option>
-          ))}
-        </select>
+        {platforms.length > 1 && (
+          <CheckFilter
+            label="Fuentes"
+            options={platforms.map((p) => [p, p === OWN ? "Propios" : PLATFORM_LABELS[p] ?? p])}
+            hidden={platform}
+            onChange={setPlatform}
+          />
+        )}
         {isGame && (
           <MultiFilter
             label="Más filtros"
