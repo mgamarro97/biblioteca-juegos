@@ -340,7 +340,7 @@ export default function SettingsView({ onChanged, onError }: Props) {
       </section>
 
       <section className="panel">
-        <h2>Steam</h2>
+        <PanelTitle title="Steam" ok={!!settings?.steamApiKeySet && !!settings?.steamId} />
         <p className="hint">
           Necesitas una clave API gratuita de Steam.{" "}
           <a
@@ -400,7 +400,7 @@ export default function SettingsView({ onChanged, onError }: Props) {
       </section>
 
       <section className="panel">
-        <h2>Epic Games</h2>
+        <PanelTitle title="Epic Games" ok={!!settings?.epicAccount} />
         {settings?.epicAccount ? (
           <>
             <p className="hint">
@@ -558,7 +558,7 @@ export default function SettingsView({ onChanged, onError }: Props) {
       </section>
 
       <section className="panel">
-        <h2>Fichas y portadas de todas las consolas (IGDB)</h2>
+        <PanelTitle title="Fichas y portadas de todas las consolas (IGDB)" ok={!!settings?.igdbConfigured} />
         <p className="hint">
           IGDB tiene portada, año, géneros y consolas de juegos de PC, PS2, PS3,
           GBA, NDS, 3DS, Switch y muchas más. Es gratis pero pide una aplicación
@@ -619,7 +619,7 @@ export default function SettingsView({ onChanged, onError }: Props) {
       </section>
 
       <section className="panel">
-        <h2>Fichas y pósters de series y películas (TMDB)</h2>
+        <PanelTitle title="Fichas y pósters de series y películas (TMDB)" ok={!!settings?.tmdbConfigured} />
         <p className="hint">
           TMDB da póster, año, géneros, sinopsis en español y dónde ver cada
           título en España (datos de JustWatch). Se consulta al añadir una serie
@@ -671,7 +671,7 @@ export default function SettingsView({ onChanged, onError }: Props) {
       </section>
 
       <section className="panel">
-        <h2>Precios (gg.deals)</h2>
+        <PanelTitle title="Precios (gg.deals)" ok={!!settings?.ggdealsKeySet} />
         <p className="hint">
           Muestra en Deseados lo más barato ahora en tiendas oficiales y en keyshops (tiendas de claves), en euros.
           Gratis:{" "}
@@ -740,7 +740,7 @@ export default function SettingsView({ onChanged, onError }: Props) {
 
       {settings?.aiProvider === "google" && (
         <section className="panel">
-          <h2>Google Gemini</h2>
+          <PanelTitle title="Google Gemini" ok={!!settings?.geminiKeySet} />
           <p className="hint">
             Gratis con tu cuenta de Google:{" "}
             <a
@@ -812,7 +812,7 @@ export default function SettingsView({ onChanged, onError }: Props) {
 
       {settings?.aiProvider !== "google" && (
         <section className="panel">
-          <h2>Ollama (en tu PC)</h2>
+          <PanelTitle title="Ollama (en tu PC)" ok={!!ollama?.reachable && !!ollama?.modelInstalled} okText="Funcionando" badText={ollama?.reachable ? "Falta el modelo" : "No responde"} />
           <p className="hint">
             Un modelo abierto que corre en tu PC con{" "}
             <a
@@ -965,5 +965,15 @@ export default function SettingsView({ onChanged, onError }: Props) {
         </div>
       </section>
     </div>
+  );
+}
+
+/** Título de un panel de conexión con un indicador verde (conectado) o rojo (sin conectar). */
+function PanelTitle({ title, ok, okText = "Conectado", badText = "Sin conectar" }: { title: string; ok: boolean; okText?: string; badText?: string }) {
+  return (
+    <h2 className="panel-title">
+      <span>{title}</span>
+      <span className={`pill ${ok ? "pill-ok" : "pill-bad"}`}>{ok ? okText : badText}</span>
+    </h2>
   );
 }
