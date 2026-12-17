@@ -3,7 +3,6 @@ import {
   api,
   lastPlayedKey,
   availability,
-  Availability,
   AVAILABILITY_FILTERS,
   effectiveMinutes,
   errorText,
@@ -26,6 +25,7 @@ import { ReleaseLabel } from "./Trailer";
 import LibraryAssistant from "./LibraryAssistant";
 import GameDetail from "./GameDetail";
 import { InTopbar, PlusButton } from "./Topbar";
+import MultiFilter from "./MultiFilter";
 import { useIncremental } from "../hooks/useIncremental";
 import { notify } from "./Notice";
 
@@ -90,7 +90,7 @@ export default function Library({
   const [platform, setPlatform] = useState("");
   const [status, setStatus] = useState("");
   const [tag, setTag] = useState("");
-  const [avail, setAvail] = useState<Availability | "">("");
+  const [avail, setAvail] = useState<string[]>([]);
   const [consoleF, setConsoleF] = useState("");
   const [service, setService] = useState("");
   const [syncing, setSyncing] = useState(false);
@@ -117,7 +117,7 @@ export default function Library({
       setSyncing(false);
     }
   };
-  const [sort, setSort] = useState<Sort>("titulo");
+  const [sort, setSort] = useState<Sort>(kind === "juego" ? "reciente" : "titulo");
   const [selected, setSelected] = useState<string | null>(null);
 
   const platforms = useMemo(
@@ -143,7 +143,7 @@ export default function Library({
         (!status ||
           (status === "_none" ? g.status == null : g.status === status)) &&
         (!tag || g.tags.includes(tag)) &&
-        (!avail || availability(g) === avail),
+        (avail.length === 0 || avail.includes(availability(g))),
     );
     const byTitle = (a: Game, b: Game) =>
       a.title.localeCompare(b.title, "es", { sensitivity: "base" });
@@ -291,18 +291,7 @@ export default function Library({
               ))}
             </select>
             {isGame && (
-              <select
-                value={avail}
-                onChange={(e) => setAvail(e.target.value as Availability | "")}
-                aria-label="Más filtros"
-              >
-                <option value="">Más filtros</option>
-                {AVAILABILITY_FILTERS.map(([id, label]) => (
-                  <option key={id} value={id}>
-                    {label}
-                  </option>
-                ))}
-              </select>
+              <MultiFilter label="Más filtros" options={AVAILABILITY_FILTERS} selected={avail} onChange={setAvail} />
             )}
             <select
               value={sort}

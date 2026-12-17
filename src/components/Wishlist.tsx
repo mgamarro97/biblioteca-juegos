@@ -1,8 +1,9 @@
 import { FormEvent, useMemo, useState } from "react";
-import { api, availability, isPcWish, modifiedText, money, priceText, Availability, AVAILABILITY_FILTERS, DEFAULT_CONSOLES, errorText, Game, isOwn, Kind, openExternal, PLATFORM_LABELS, Wish, watchSummary } from "../api";
+import { api, availability, isPcWish, modifiedText, money, priceText, AVAILABILITY_FILTERS, DEFAULT_CONSOLES, errorText, Game, isOwn, Kind, openExternal, PLATFORM_LABELS, Wish, watchSummary } from "../api";
 import Cover from "./Cover";
 import { ReleaseLabel, TrailerPlayer } from "./Trailer";
 import { InTopbar, PlusButton } from "./Topbar";
+import MultiFilter from "./MultiFilter";
 import { useIncremental } from "../hooks/useIncremental";
 import { notify } from "./Notice";
 
@@ -53,8 +54,9 @@ function DealPrices({ w }: { w: Wish }) {
 export default function Wishlist({ kind, wishes, games, onChanged, onError }: Props) {
   const isGame = kind === "juego";
   const [platform, setPlatform] = useState("");
-  const [onlyDiscount, setOnlyDiscount] = useState(false);
-  const [avail, setAvail] = useState<Availability | "">("");
+  const [extra, setExtra] = useState<string[]>([]);
+  const avail = extra.filter((e) => e !== "descuento");
+  const onlyDiscount = extra.includes("descuento");
   const [sort, setSort] = useState<"prioridad" | "modificado">("prioridad");
   const [query, setQuery] = useState("");
   const [adding, setAdding] = useState(false);
@@ -73,9 +75,9 @@ export default function Wishlist({ kind, wishes, games, onChanged, onError }: Pr
           (!platform || w.platform === platform) &&
           (!onlyDiscount || (w.discountPct ?? 0) > 0) &&
           (!q || w.title.toLowerCase().includes(q)) &&
-          (!avail || availability(w) === avail),
+          (avail.length === 0 || avail.includes(availability(w))),
       ),
-    [wishes, platform, onlyDiscount, q, avail],
+    [wishes, platform, q, extra],
   );
   const sorted = useMemo(
     () => (sort === "modificado" ? [...shown].sort((a, b) => (b.modifiedAt ?? 0) - (a.modifiedAt ?? 0)) : shown),
@@ -141,25 +143,17 @@ export default function Wishlist({ kind, wishes, games, onChanged, onError }: Pr
           ))}
         </select>
         {isGame && (
-          <select value={avail} onChange={(e) => setAvail(e.target.value as Availability | "")} aria-label="Más filtros">
-            <option value="">Más filtros</option>
-            {AVAILABILITY_FILTERS.map(([id, label]) => (
-              <option key={id} value={id}>
-                {label}
-              </option>
-            ))}
-          </select>
+          <MultiFilter
+            label="Más filtros"
+            options={[...AVAILABILITY_FILTERS, ["descuento", "Con descuento"]]}
+            selected={extra}
+            onChange={setExtra}
+          />
         )}
         <select value={sort} onChange={(e) => setSort(e.target.value as "prioridad" | "modificado")} aria-label="Orden">
           <option value="prioridad">Orden: tu prioridad</option>
           <option value="modificado">Orden: última modificación</option>
         </select>
-        {isGame && (
-        <label className="check">
-          <input type="checkbox" checked={onlyDiscount} onChange={(e) => setOnlyDiscount(e.target.checked)} />
-          Solo con descuento
-        </label>
-        )}
         <button onClick={sync} disabled={busy}>
           {busy ? "Un momento…" : isGame ? "Sincronizar deseados" : "Actualizar dónde verlo"}
         </button>
