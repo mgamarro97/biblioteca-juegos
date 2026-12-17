@@ -1,4 +1,4 @@
-import { FormEvent, useState } from "react";
+import { FormEvent, useEffect, useRef, useState } from "react";
 import { api, AssistantAction, AssistantResult, errorText, Kind, PLATFORM_LABELS } from "../api";
 
 interface Turn {
@@ -8,7 +8,18 @@ interface Turn {
   error?: string;
   /** Esperando a que el usuario confirme borrar o fusionar. */
   pending?: boolean;
+  /** Cerrado por el usuario o pasado su tiempo: ya no se enseña. */
+  hidden?: boolean;
 }
+
+/** Segundos que se queda a la vista una respuesta terminada. */
+const TOAST_SECONDS = 8;
+
+/** La respuesta ya no espera nada: ni al modelo, ni a que se aplique, ni al usuario. */
+const finished = (t: Turn) =>
+  !!t.error ||
+  !!t.results ||
+  (!!t.actions && !t.pending && !t.actions.some(asking) && t.actions.every((a) => a.error));
 
 /** Un «añadir» con títulos parecidos espera a que el usuario diga si es uno de ellos. */
 const asking = (a: AssistantAction) => a.action === "add" && !a.error && (a.candidates?.length ?? 0) > 0;
@@ -33,25 +44,69 @@ const PLACEHOLDERS: Record<Kind, string> = {
   pelicula: "¿Qué has visto o quieres ver? Cuéntamelo y lo apunto…",
 };
 
+const OPEN_TEXT: Record<Kind, string> = {
+  juego: "✨ Cuéntame qué has jugado",
+  serie: "✨ Cuéntame qué has visto",
+  pelicula: "✨ Cuéntame qué has visto",
+};
+
 const EXAMPLES: Record<Kind, string> = {
   juego:
     "Por ejemplo: «Me pasé Celeste en Switch al 100%, unas 30 horas», «He dejado Hades II en pausa» o, si algo está mal, «La portada de Hades es de otro juego» o «Hollow Knight Silksong salió el 4 de septiembre de 2025».",
   serie:
-    "Por ejemplo: «Voy por el capítulo 3 de la segunda de Severance», «Ya terminé Andor» o «El nombre bueno es The Bear».",
+    "Por ejemplo: «Voy por el capítulo 3 de la segunda de Severance», «Ya terminé Andor» o «Frieren no muestra datos».",
   pelicula: "Por ejemplo: «Quiero ver Dune parte dos» o «Anoche vi Akira».",
 };
 
-/** Chat con el modelo local para añadir, cambiar, borrar o fusionar títulos con un mensaje. */
+/**
+ * Chat con el modelo local para añadir, cambiar, borrar o fusionar títulos con un mensaje.
+ * Flota abajo para no empujar la lista: cerrado es un botón en la esquina; abierto, una barra con
+ * las respuestas como avisos encima que se van solos (Ctrl+K abre y cierra, Esc cierra).
+ */
 export default function LibraryAssistant({
   kind,
   onChanged,
+  raised = false,
 }: {
   kind: Kind;
   onChanged: () => Promise<void>;
+  /** Subir el botón: en Backlog la esquina ya la ocupa el chat «¿A qué juego?». */
+  raised?: boolean;
 }) {
   const [input, setInput] = useState("");
   const [busy, setBusy] = useState(false);
   const [turns, setTurns] = useState<Turn[]>([]);
+  const [open, setOpen] = useState(false);
+  const field = useRef<HTMLInputElement>(null);
+
+  useEffect(() => {
+    const onKey = (e: KeyboardEvent) => {
+      if ((e.ctrlKey || e.metaKey) && !e.altKey && !e.shiftKey && e.key.toLowerCase() === "k") {
+        e.preventDefault();
+        setOpen((o) => !o);
+      } else if (e.key === "Escape" && field.current?.closest(".assistant-float")) {
+        // Esc cierra la barra aunque el campo esté desactivado mientras piensa.
+        setOpen(false);
+      }
+    };
+    window.addEventListener("keydown", onKey);
+    return () => window.removeEventListener("keydown", onKey);
+  }, []);
+
+  useEffect(() => {
+    if (open) field.current?.focus();
+  }, [open, busy]);
+
+  // Las respuestas terminadas se van solas; las que esperan algo del usuario se quedan.
+  useEffect(() => {
+    const done = turns.map((t, i) => [t, i] as const).filter(([t]) => !t.hidden && finished(t));
+    if (!done.length) return;
+    const timer = setTimeout(
+      () => setTurns((all) => all.map((x, j) => (done.some(([, i]) => i === j) ? { ...x, hidden: true } : x))),
+      TOAST_SECONDS * 1000,
+    );
+    return () => clearTimeout(timer);
+  }, [turns]);
 
   const update = (i: number, t: Partial<Turn>) =>
     setTurns((all) => all.map((x, j) => (j === i ? { ...x, ...t } : x)));
@@ -110,42 +165,27 @@ export default function LibraryAssistant({
     if (!actions.some(asking)) void proceed(i, actions);
   };
 
+  const visible = turns.map((t, i) => [t, i] as const).filter(([t]) => !t.hidden);
+
   return (
-    <div className="assistant">
-      <form className="assistant-input" onSubmit={send}>
-        <span className="assistant-icon" aria-hidden>
-          ✨
-        </span>
-        <input
-          value={input}
-          onChange={(e) => setInput(e.target.value)}
-          placeholder={PLACEHOLDERS[kind]}
-          disabled={busy}
-        />
-        <button
-          className="primary"
-          type="submit"
-          disabled={busy || !input.trim()}
-        >
-          {busy ? "Pensando…" : "Enviar"}
+    <div className={`assistant ${raised ? "raised" : ""}`}>
+      {!open && (
+        <button className="chat-open assistant-fab" onClick={() => setOpen(true)} title="Ctrl+K">
+          {OPEN_TEXT[kind]}
         </button>
-        {turns.length > 0 && (
-          <button
-            type="button"
-            onClick={() => setTurns([])}
-            disabled={busy}
-            title="Limpiar la conversación"
-          >
-            Limpiar
-          </button>
-        )}
-      </form>
-      {turns.length === 0 && <p className="hint small">{EXAMPLES[kind]}</p>}
-      {turns.length > 0 && (
-        <div className="assistant-log">
-          {turns.map((t, i) => (
+      )}
+      {(open || visible.length > 0) && (
+        <div className="assistant-float">
+          {open && visible.length === 0 && <p className="hint small assistant-examples">{EXAMPLES[kind]}</p>}
+          {visible.length > 0 && (
+            <div className="assistant-log">
+              {visible.map(([t, i]) => (
             <div key={i} className="assistant-turn">
+              <button className="toast-close" onClick={() => update(i, { hidden: true })} title="Cerrar" aria-label="Cerrar">
+                ×
+              </button>
               <div className="bubble user">{t.message}</div>
+              {!t.actions && !t.error && <div className="bubble assistant thinking">⏳ Pensando qué hacer…</div>}
               {t.actions && t.actions.length === 0 && (
                 <div className="bubble assistant">
                   No he entendido ninguna acción. Prueba a decirlo de otra
@@ -224,15 +264,38 @@ export default function LibraryAssistant({
                     !t.actions.some(asking) &&
                     t.actions.some((a) => !a.error) && (
                       <p className="hint">
-                        Aplicando… al añadir busca ficha, portada, tráiler y
-                        fecha, puede tardar.
+                        ⏳ Aplicando… buscar ficha, portada, tráiler y fecha
+                        puede tardar. Este aviso se queda hasta que termine.
                       </p>
                     )}
                 </div>
               )}
               {t.error && <div className="bubble error">{t.error}</div>}
             </div>
-          ))}
+              ))}
+            </div>
+          )}
+          {open && (
+            <form className="assistant-input" onSubmit={send}>
+              <span className="assistant-icon" aria-hidden>
+                ✨
+              </span>
+              <input
+                ref={field}
+                value={input}
+                onChange={(e) => setInput(e.target.value)}
+                placeholder={PLACEHOLDERS[kind]}
+                disabled={busy}
+              />
+              <kbd className="hint small">Ctrl K</kbd>
+              <button className="primary" type="submit" disabled={busy || !input.trim()}>
+                {busy ? "Pensando…" : "Enviar"}
+              </button>
+              <button type="button" className="toast-close" onClick={() => setOpen(false)} title="Cerrar (Esc)" aria-label="Cerrar">
+                ×
+              </button>
+            </form>
+          )}
         </div>
       )}
     </div>

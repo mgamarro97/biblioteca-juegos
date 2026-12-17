@@ -146,6 +146,37 @@ pub fn pick_best<'a>(
     same_name.into_iter().next()
 }
 
+/// Para cuando el usuario pide arreglar una ficha: primero la coincidencia exacta; si no, la más
+/// parecida («Frieren» en «Frieren: Más allá del final del viaje»); y si se buscó por el nombre
+/// oficial (`trust_first`), el primer resultado, que es el más popular.
+pub fn pick_lenient<'a>(
+    candidates: &'a [GameMeta],
+    title: &str,
+    console: Option<&str>,
+    trust_first: bool,
+) -> Option<&'a GameMeta> {
+    if let Some(c) = pick_best(candidates, title, console) {
+        return Some(c);
+    }
+    let score = |c: &GameMeta| {
+        std::iter::once(&c.name)
+            .chain(&c.aliases)
+            .map(|n| crate::assistant::similarity(title, n))
+            .fold(0.0, f64::max)
+    };
+    candidates
+        .iter()
+        .map(|c| (score(c), c))
+        .filter(|(s, _)| *s >= 0.6)
+        // A igual parecido, el primero (más popular).
+        .fold(None, |best: Option<(f64, &GameMeta)>, (s, c)| match best {
+            Some((bs, _)) if bs >= s => best,
+            _ => Some((s, c)),
+        })
+        .map(|(_, c)| c)
+        .or_else(|| candidates.first().filter(|_| trust_first))
+}
+
 pub struct Igdb {
     token: Mutex<Option<(String, Instant)>>,
 }
@@ -296,5 +327,44 @@ mod tests {
             console_from_igdb(Some("Switch 2"), Some("Nintendo Switch 2")),
             None
         );
+    }
+
+    #[test]
+    fn lenient_pick_for_fixes() {
+        let meta = |id: i64, name: &str| GameMeta {
+            igdb_id: id,
+            name: name.into(),
+            cover_url: None,
+            release_year: None,
+            release_date: None,
+            genres: vec![],
+            summary: None,
+            platforms: vec![],
+            aliases: vec![],
+        };
+        let found = vec![
+            meta(1, "Frieren: Más allá del final del viaje"),
+            meta(2, "Otra cosa"),
+        ];
+        assert!(pick_best(&found, "Frieren", None).is_none());
+        assert_eq!(
+            pick_lenient(&found, "Frieren", None, false)
+                .unwrap()
+                .igdb_id,
+            1
+        );
+        // El nombre oficial en inglés no se parece al de TMDB en español: vale el primero.
+        let found = vec![
+            meta(7, "La atelier de los sombreros de brujo"),
+            meta(8, "Otra"),
+        ];
+        assert!(pick_lenient(&found, "Witch Hat Atelier", None, false).is_none());
+        assert_eq!(
+            pick_lenient(&found, "Witch Hat Atelier", None, true)
+                .unwrap()
+                .igdb_id,
+            7
+        );
+        assert!(pick_lenient(&[], "Witch Hat Atelier", None, true).is_none());
     }
 }
