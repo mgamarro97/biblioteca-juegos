@@ -58,6 +58,10 @@ npm run tauri build    # crea el instalador en src-tauri/target/release/bundle
 3. En la app, ve a **Ajustes (⚙) → Steam**, pega la clave y el perfil y pulsa **Guardar**.
 4. Pulsa **Sincronizar biblioteca y deseados**.
 
+Al sincronizar también se leen los logros de los juegos que has jugado desde la última vez. Si un juego tiene
+todos los logros, queda como **Completado al 100%** (con el año de la última partida si no tenía año). Solo se
+marca al llegar al 100%: si después le cambias el estado a mano, se respeta.
+
 Si Steam no devuelve juegos o deseados, revisa la privacidad de tu perfil en
 <https://steamcommunity.com/my/edit/settings>: "Detalles de juegos" debe estar en Público. Con la clave de tu propia
 cuenta normalmente no hace falta, pero la lista de deseados sí lo necesita a veces.

@@ -53,7 +53,7 @@ No lanza ni instala juegos. Todo se guarda en local, en una base SQLite dentro d
 
 | Fuente | Biblioteca | Horas | Deseados |
 |---|---|---|---|
-| Steam | ✅ | ✅ | ✅ (con precio y descuento) |
+| Steam | ✅ | ✅ (+ logros) | ✅ (con precio y descuento) |
 | Epic Games | ✅ | ✅ | — |
 | PlayStation (PS4/PS5) | ✅ | ✅ (+ trofeos) | — |
 | Xbox | ✅ | ✅ (+ logros) | — |
@@ -93,7 +93,8 @@ npm run tauri build    # crear el instalador
 2. En **Ajustes** (icono ⚙ arriba a la derecha), pega la clave y tu perfil (SteamID64, URL del perfil o tu nombre de URL personalizada).
 3. Pulsa **Sincronizar biblioteca y deseados**.
 
-La clave se guarda solo en la base local. Las horas de Steam son el total de la cuenta.
+La clave se guarda solo en la base local. Las horas de Steam son el total de la cuenta. Al sincronizar se leen
+los logros: los juegos con todos pasan solos a **Completado al 100%**.
 
 ## Epic Games
 

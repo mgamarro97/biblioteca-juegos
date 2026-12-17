@@ -224,6 +224,8 @@ export default function SettingsView({ onChanged, onError }: Props) {
       const r = await api.syncSteam();
       let msg = `Steam sincronizado: ${r.games} juegos y ${r.wishlist} deseados.`;
       if (r.linked) msg += ` ${r.linked} juegos del Excel enlazados con Steam.`;
+      if (r.completed100)
+        msg += ` ${r.completed100 === 1 ? "1 juego marcado" : `${r.completed100} juegos marcados`} como completado al 100% (todos los logros).`;
       if (r.wishlistError)
         msg += ` No se pudo leer la lista de deseados: ${r.wishlistError}`;
       if (r.achievementsError) msg += ` ${r.achievementsError}`;
