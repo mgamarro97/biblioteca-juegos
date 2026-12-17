@@ -3,6 +3,8 @@
 //! Cada vez que se suben cambios, GitHub Actions compila el instalador y publica una versión
 //! "v0.1.N". La app compara su versión con la última, descarga el instalador y lo lanza en modo
 //! actualización (/P /UPDATE /R): se instala encima, conserva los datos y vuelve a abrir la app.
+//! Antes de lanzarlo la app termina en seco; si se quedara cerrándose, el instalador la
+//! encontraría abierta y se quedaría esperando.
 //! El repositorio es público: no hace falta ninguna clave.
 
 use std::time::Duration;
@@ -127,17 +129,43 @@ pub async fn download(
             "Lo descargado no es un instalador.".into(),
         ));
     }
-    let path = std::env::temp_dir().join(format!("biblioteca-juegos-{version}-setup.exe"));
+    let path = std::env::temp_dir().join(installer_name(version, crate::db::now() as u64));
     std::fs::write(&path, &bytes)
         .map_err(|e| AppError::Invalid(format!("No puedo guardar el instalador: {e}")))?;
     Ok(path)
 }
 
-/// Lanza el instalador en modo actualización: sin preguntas, encima de la versión actual, y abre la app al acabar.
+/// Nombre del instalador descargado. Lleva la hora para no chocar con el de un intento anterior
+/// que siga abierto (Windows no deja sobrescribir un .exe en uso).
+fn installer_name(version: &str, stamp: u64) -> String {
+    format!("media-tracker-{version}-{stamp}-setup.exe")
+}
+
+/// Lanza el instalador en modo actualización: sin preguntas (/P), encima de la versión actual
+/// (/UPDATE) y abriendo la app al acabar (/R).
+///
+/// Se lanza desligado de la app (otro grupo de procesos, sin consola y fuera de su «job»), como
+/// hace el actualizador oficial de Tauri: así el instalador no depende de la app que se va a cerrar.
 pub fn launch_installer(path: &std::path::Path) -> AppResult<()> {
-    std::process::Command::new(path)
-        .args(["/P", "/UPDATE", "/R"])
-        .spawn()
+    let mut cmd = std::process::Command::new(path);
+    cmd.args(["/P", "/UPDATE", "/R"])
+        .stdin(std::process::Stdio::null())
+        .stdout(std::process::Stdio::null())
+        .stderr(std::process::Stdio::null());
+    #[cfg(windows)]
+    {
+        use std::os::windows::process::CommandExt;
+        const DETACHED_PROCESS: u32 = 0x0000_0008;
+        const CREATE_NEW_PROCESS_GROUP: u32 = 0x0000_0200;
+        const CREATE_BREAKAWAY_FROM_JOB: u32 = 0x0100_0000;
+        cmd.creation_flags(DETACHED_PROCESS | CREATE_NEW_PROCESS_GROUP | CREATE_BREAKAWAY_FROM_JOB);
+        if cmd.spawn().is_ok() {
+            return Ok(());
+        }
+        // Si la app está en un «job» que no deja salir procesos, se lanza sin esa opción.
+        cmd.creation_flags(DETACHED_PROCESS | CREATE_NEW_PROCESS_GROUP);
+    }
+    cmd.spawn()
         .map_err(|e| AppError::Invalid(format!("No puedo abrir el instalador: {e}")))?;
     Ok(())
 }
@@ -167,6 +195,15 @@ mod tests {
         assert_eq!(i.latest, "0.1.5");
         assert_eq!(i.installer_url.as_deref(), Some("https://api/2"));
         assert_eq!(i.notes.as_deref(), Some("Asistente"));
+    }
+
+    #[test]
+    fn installer_name_changes_each_time() {
+        assert_eq!(
+            installer_name("0.3.40", 1_700_000_000),
+            "media-tracker-0.3.40-1700000000-setup.exe"
+        );
+        assert_ne!(installer_name("0.3.40", 1), installer_name("0.3.40", 2));
     }
 
     #[test]
