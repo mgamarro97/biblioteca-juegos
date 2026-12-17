@@ -377,8 +377,6 @@ function RemoveMenu({
   );
 }
 
-const QUICK_TIMES = [30, 60, 120];
-
 function PlayingCard({
   g,
   menu,
@@ -436,14 +434,7 @@ function PlayingCard({
       </div>
       {menu === "tiempo" && (
         <Popover anchor={actions} onClose={close}>
-          <span className="dash-pop-title">Sumar tiempo</span>
-          <div className="dash-pop-chips">
-            {QUICK_TIMES.map((m) => (
-              <button key={m} disabled={saving} onClick={() => addTime(m)}>
-                +{m < 60 ? `${m} min` : `${m / 60} h`}
-              </button>
-            ))}
-          </div>
+          <span className="dash-pop-title">Sumar horas</span>
           <form
             className="dash-pop-custom"
             onSubmit={(e) => {

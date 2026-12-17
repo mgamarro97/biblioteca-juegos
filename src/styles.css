@@ -517,8 +517,6 @@ details.section { padding: 12px 16px; margin-bottom: 10px; }
 .dash-pop > button { text-align: left; background: none; border: none; padding: 6px 8px; border-radius: 6px; }
 .dash-pop > button:hover { background: var(--panel-2); }
 .dash-pop-title { font-size: 12px; color: var(--muted); padding: 0 2px; }
-.dash-pop-chips { display: flex; gap: 6px; }
-.dash-pop-chips button { flex: 1; padding: 4px 6px; font-size: 13px; }
 .dash-pop-custom { display: flex; gap: 6px; }
 .dash-pop-custom input { flex: 1; min-width: 0; }
 .dash-restore { margin: 8px 0 0 13px; font-size: 12px; color: var(--muted); flex: none; }
