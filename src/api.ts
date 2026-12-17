@@ -69,6 +69,8 @@ export const PLATFORM_LABELS: Record<string, string> = {
 };
 
 export const isOwn = (platform: string) => platform.startsWith("propio_");
+/** Plataforma de las hojas del Excel (ni tienda ni añadido a mano). */
+export const isExcel = (platform: string) => platform.startsWith("manual");
 export const isLocal = (platform: string) => isOwn(platform) || platform.startsWith("manual");
 
 export interface Hltb {

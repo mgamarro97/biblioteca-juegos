@@ -249,6 +249,36 @@ struct GenerateResponse {
 struct Candidate {
     content: Option<Content>,
     finish_reason: Option<String>,
+    #[serde(default)]
+    grounding_metadata: Option<GroundingMetadata>,
+}
+
+/// Las páginas que ha consultado la búsqueda de Google. Sus `uri` son redirecciones de Google
+/// que llevan a la página real; el `title` suele ser el dominio ("youtube.com").
+#[derive(Deserialize)]
+#[serde(rename_all = "camelCase")]
+struct GroundingMetadata {
+    #[serde(default)]
+    grounding_chunks: Vec<GroundingChunk>,
+}
+
+#[derive(Deserialize)]
+struct GroundingChunk {
+    web: Option<WebSource>,
+}
+
+#[derive(Deserialize)]
+struct WebSource {
+    #[serde(default)]
+    uri: String,
+    #[serde(default)]
+    title: String,
+}
+
+/// Respuesta de Gemini: el texto y las fuentes de la búsqueda (título, dirección).
+struct Answer {
+    text: String,
+    sources: Vec<(String, String)>,
 }
 
 #[derive(Deserialize)]
@@ -265,12 +295,20 @@ struct Part {
     thought: Option<bool>,
 }
 
-fn answer_text(r: GenerateResponse) -> AppResult<String> {
+fn answer(r: GenerateResponse) -> AppResult<Answer> {
     let Some(c) = r.candidates.into_iter().next() else {
         return Err(AppError::Invalid(
             "Gemini no ha devuelto respuesta (puede que la haya bloqueado).".into(),
         ));
     };
+    let sources = c
+        .grounding_metadata
+        .map(|g| g.grounding_chunks)
+        .unwrap_or_default()
+        .into_iter()
+        .filter_map(|ch| ch.web)
+        .map(|w| (w.title, w.uri))
+        .collect();
     let text: String = c
         .content
         .map(|c| c.parts)
@@ -285,7 +323,10 @@ fn answer_text(r: GenerateResponse) -> AppResult<String> {
             "Gemini ha devuelto una respuesta vacía ({why})."
         )));
     }
-    Ok(text.trim().to_owned())
+    Ok(Answer {
+        text: text.trim().to_owned(),
+        sources,
+    })
 }
 
 /// Una llamada a Gemini. Devuelve el texto de la respuesta.
@@ -295,6 +336,16 @@ pub async fn generate(
     model: &str,
     req: &Request<'_>,
 ) -> AppResult<String> {
+    generate_full(http, key, model, req).await.map(|a| a.text)
+}
+
+/// Como `generate`, pero también con las fuentes de la búsqueda de Google.
+async fn generate_full(
+    http: &reqwest::Client,
+    key: &str,
+    model: &str,
+    req: &Request<'_>,
+) -> AppResult<Answer> {
     let url = format!("{}/v1beta/models/{model}:generateContent", api());
     // Google ha cambiado cómo se pide el JSON: primero el formato de siempre y, si lo rechaza, el nuevo.
     let attempts: &[bool] = if req.schema.is_some() {
@@ -338,7 +389,7 @@ pub async fn generate(
             )));
         }
         let r: GenerateResponse = check(resp).await?.json().await?;
-        return answer_text(r);
+        return answer(r);
     }
     Err(AppError::Invalid(format!(
         "Gemini rechazó la petición: {}",
@@ -475,12 +526,10 @@ pub async fn find_watch(
 }
 
 /// Comprueba que un vídeo de YouTube existe (oEmbed responde 200 solo si es público).
-async fn youtube_exists(http: &reqwest::Client, id: &str) -> bool {
-    let base = std::env::var("YOUTUBE_OEMBED_URL")
-        .unwrap_or_else(|_| "https://www.youtube.com/oembed".into());
+async fn youtube_exists(http: &reqwest::Client, oembed: &str, id: &str) -> bool {
     let video = ollama::youtube_url(id);
     match http
-        .get(base)
+        .get(oembed)
         .query(&[("url", video.as_str()), ("format", "json")])
         .timeout(Duration::from_secs(15))
         .send()
@@ -489,6 +538,78 @@ async fn youtube_exists(http: &reqwest::Client, id: &str) -> bool {
         Ok(r) => r.status().is_success(),
         Err(_) => false,
     }
+}
+
+/// Vídeos de YouTube que aparecen en el texto de la respuesta, en orden y sin repetir.
+fn youtube_ids_in(text: &str) -> Vec<String> {
+    let mut ids: Vec<String> = Vec::new();
+    for word in text.split(|c: char| c.is_whitespace() || "\"'<>()[]{},".contains(c)) {
+        if !word.contains("youtu") {
+            continue;
+        }
+        if let Some(id) = ollama::youtube_id(word).filter(|id| !ids.contains(id)) {
+            ids.push(id);
+        }
+    }
+    ids
+}
+
+/// Sigue una redirección de la búsqueda de Google y devuelve a dónde lleva (sin descargar la página).
+async fn resolve_redirect(uri: &str) -> Option<String> {
+    let no_redirect = reqwest::Client::builder()
+        .user_agent("media-tracker/0.1")
+        .redirect(reqwest::redirect::Policy::none())
+        .timeout(Duration::from_secs(15))
+        .build()
+        .ok()?;
+    let resp = no_redirect.get(uri).send().await.ok()?;
+    resp.headers()
+        .get(reqwest::header::LOCATION)?
+        .to_str()
+        .ok()
+        .map(str::to_owned)
+}
+
+/// Elige el tráiler: primero el enlace que da el modelo y, si no existe en YouTube (a menudo se lo
+/// inventa), los vídeos de YouTube que de verdad ha encontrado la búsqueda de Google.
+async fn pick_trailer(
+    http: &reqwest::Client,
+    oembed: &str,
+    from_json: Option<String>,
+    answer: &Answer,
+) -> Option<String> {
+    let mut ids: Vec<String> = from_json.into_iter().collect();
+    for id in youtube_ids_in(&answer.text) {
+        if !ids.contains(&id) {
+            ids.push(id);
+        }
+    }
+    for id in ids.iter().take(3) {
+        if youtube_exists(http, oembed, id).await {
+            return Some(ollama::youtube_url(id));
+        }
+    }
+    // Fuentes de la búsqueda que son vídeos de YouTube (pocas, para no hacer muchas peticiones).
+    let youtube_sources = answer
+        .sources
+        .iter()
+        .filter(|(title, uri)| {
+            title.to_lowercase().contains("youtube") || ollama::youtube_id(uri).is_some()
+        })
+        .take(4);
+    for (_, uri) in youtube_sources {
+        let target = match ollama::youtube_id(uri) {
+            Some(_) => Some(uri.clone()),
+            None => resolve_redirect(uri).await,
+        };
+        let Some(id) = target.as_deref().and_then(ollama::youtube_id) else {
+            continue;
+        };
+        if !ids.contains(&id) && youtube_exists(http, oembed, &id).await {
+            return Some(ollama::youtube_url(&id));
+        }
+    }
+    None
 }
 
 /// Tráiler de YouTube y fecha de salida, buscando en Google. El enlace se comprueba en
@@ -526,16 +647,16 @@ pub async fn find_trailer(
         temperature: Some(0.0),
         ..Default::default()
     };
-    let text = generate(http, key, model, &req).await?;
-    let v = extract_json(&text).unwrap_or(Value::Null);
+    let answer = generate_full(http, key, model, &req).await?;
+    let v = extract_json(&answer.text).unwrap_or(Value::Null);
     let id = v
         .get("youtube_url")
         .and_then(|u| u.as_str())
         .and_then(ollama::youtube_id);
-    let url = match id {
-        Some(id) if youtube_exists(http, &id).await => Some(ollama::youtube_url(&id)),
-        _ => None,
-    };
+    // Para probar contra un servidor simulado.
+    let oembed = std::env::var("YOUTUBE_OEMBED_URL")
+        .unwrap_or_else(|_| "https://www.youtube.com/oembed".into());
+    let url = pick_trailer(http, &oembed, id, &answer).await;
     let release_date = v
         .get("release_date")
         .and_then(|d| d.as_str())
@@ -630,14 +751,79 @@ mod tests {
             r#"{"candidates":[{"content":{"parts":[{"text":"pensando…","thought":true},{"text":"Hola"},{"text":" Mario"}]},"finishReason":"STOP"}]}"#,
         )
         .unwrap();
-        assert_eq!(answer_text(r).unwrap(), "Hola Mario");
+        assert_eq!(answer(r).unwrap().text, "Hola Mario");
         let empty: GenerateResponse =
             serde_json::from_str(r#"{"candidates":[{"finishReason":"SAFETY"}]}"#).unwrap();
-        assert!(
-            answer_text(empty)
-                .unwrap_err()
-                .to_string()
-                .contains("SAFETY")
+        assert!(answer(empty).err().unwrap().to_string().contains("SAFETY"));
+    }
+
+    #[test]
+    fn grounding_sources_and_ids_in_text() {
+        let r: GenerateResponse = serde_json::from_str(
+            r#"{"candidates":[{"content":{"parts":[{"text":"{\"youtube_url\": \"https://youtu.be/AAAAAAAAAAA\"} También: https://www.youtube.com/watch?v=BBBBBBBBBBB."}]},
+               "groundingMetadata":{"groundingChunks":[
+                 {"web":{"uri":"https://vertexaisearch.cloud.google.com/grounding-api-redirect/xyz","title":"youtube.com"}},
+                 {"web":{"uri":"https://vertexaisearch.cloud.google.com/grounding-api-redirect/abc","title":"store.steampowered.com"}}]}}]}"#,
+        )
+        .unwrap();
+        let a = answer(r).unwrap();
+        assert_eq!(a.sources.len(), 2);
+        assert_eq!(a.sources[0].0, "youtube.com");
+        assert_eq!(youtube_ids_in(&a.text), ["AAAAAAAAAAA", "BBBBBBBBBBB"]);
+        assert!(youtube_ids_in("https://example.com/embed/CCCCCCCCCCC").is_empty());
+    }
+
+    /// Servidor mínimo: la redirección de Google lleva a un vídeo real y oEmbed solo conoce ese.
+    fn fake_google_and_youtube() -> String {
+        use std::io::{Read, Write};
+        let listener = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
+        let base = format!("http://{}", listener.local_addr().unwrap());
+        std::thread::spawn(move || {
+            for stream in listener.incoming() {
+                let mut stream = stream.unwrap();
+                let mut buf = [0u8; 4096];
+                let n = stream.read(&mut buf).unwrap_or(0);
+                let req = String::from_utf8_lossy(&buf[..n]);
+                let line = req.lines().next().unwrap_or_default().to_owned();
+                let resp = if line.contains("/redirect") {
+                    "HTTP/1.1 302 Found\r\nLocation: https://www.youtube.com/watch?v=RealTrailer\r\nContent-Length: 0\r\nConnection: close\r\n\r\n".to_owned()
+                } else if line.contains("/oembed") && line.contains("RealTrailer") {
+                    "HTTP/1.1 200 OK\r\nContent-Length: 2\r\nConnection: close\r\n\r\n{}".to_owned()
+                } else {
+                    "HTTP/1.1 404 Not Found\r\nContent-Length: 0\r\nConnection: close\r\n\r\n"
+                        .to_owned()
+                };
+                let _ = stream.write_all(resp.as_bytes());
+            }
+        });
+        base
+    }
+
+    #[tokio::test]
+    async fn trailer_falls_back_to_search_sources() {
+        let base = fake_google_and_youtube();
+        let http = reqwest::Client::new();
+        let oembed = format!("{base}/oembed");
+        let answer = Answer {
+            text: r#"{"youtube_url": "https://www.youtube.com/watch?v=Inventado01"}"#.into(),
+            sources: vec![
+                ("steam".into(), format!("{base}/otra")),
+                ("youtube.com".into(), format!("{base}/redirect")),
+            ],
+        };
+        let url = pick_trailer(&http, &oembed, Some("Inventado01".into()), &answer).await;
+        assert_eq!(
+            url.as_deref(),
+            Some("https://www.youtube.com/watch?v=RealTrailer")
+        );
+        // Sin fuentes de YouTube y con un enlace inventado, no se guarda nada.
+        let none = Answer {
+            text: String::new(),
+            sources: vec![],
+        };
+        assert_eq!(
+            pick_trailer(&http, &oembed, Some("Inventado01".into()), &none).await,
+            None
         );
     }
 

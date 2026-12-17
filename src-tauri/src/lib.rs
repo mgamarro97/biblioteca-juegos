@@ -2487,6 +2487,8 @@ pub fn run() {
             let http = reqwest::Client::builder()
                 .user_agent("media-tracker/0.1")
                 .timeout(Duration::from_secs(30))
+                // rustls para todo; native-tls solo lo usa Nintendo como reserva.
+                .use_rustls_tls()
                 .build()?;
             app.manage(AppState {
                 db,
