@@ -63,6 +63,68 @@ impl Engine {
         }
     }
 
+    /// Como `complete_json`, pero buscando antes en la web si se puede: Gemini con la búsqueda de
+    /// Google; Ollama con su búsqueda web (los resultados van en el prompt). Sin búsqueda, como siempre.
+    /// `shape` es un ejemplo del JSON esperado: con la búsqueda de Gemini no se puede pedir esquema.
+    pub async fn complete_json_searching(
+        &self,
+        http: &reqwest::Client,
+        prompt: &str,
+        query: &str,
+        shape: &str,
+        schema: Value,
+    ) -> AppResult<String> {
+        match self {
+            Engine::Gemini { key, model } => {
+                let ask = format!(
+                    "{prompt}\nBusca en Google lo que necesites para acertar (de qué va, qué recomienda la gente \
+                     que lo vio, títulos recientes). Contesta solo con un JSON con esta forma, sin nada más:\n{shape}"
+                );
+                let req = gemini::Request {
+                    messages: vec![("user", &ask)],
+                    search: true,
+                    temperature: Some(0.4),
+                    ..Default::default()
+                };
+                let text = gemini::generate(http, key, model, &req).await?;
+                Ok(gemini::extract_json(&text)
+                    .map(|v| v.to_string())
+                    .unwrap_or(text))
+            }
+            Engine::Ollama {
+                search_key: Some(k),
+                ..
+            } => {
+                // Si la búsqueda falla, se recomienda igual con lo que sepa el modelo.
+                let results = ollama::web_search(http, k, query).await.unwrap_or_default();
+                let ctx: String = results
+                    .iter()
+                    .take(6)
+                    .map(|r| {
+                        format!(
+                            "- {} — {}\n",
+                            r.title,
+                            r.content
+                                .chars()
+                                .take(500)
+                                .collect::<String>()
+                                .replace('\n', " ")
+                        )
+                    })
+                    .collect();
+                let ask = if ctx.is_empty() {
+                    prompt.to_owned()
+                } else {
+                    format!(
+                        "{prompt}\nRESULTADOS DE UNA BÚSQUEDA EN LA WEB (úsalos si ayudan):\n{ctx}"
+                    )
+                };
+                self.complete_json(http, &ask, schema).await
+            }
+            Engine::Ollama { .. } => self.complete_json(http, prompt, schema).await,
+        }
+    }
+
     fn no_search() -> AppError {
         AppError::Invalid(
             "Para buscar en la web conecta la búsqueda de Ollama o usa Google Gemini en Ajustes → Modelo de IA".into(),

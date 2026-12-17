@@ -523,8 +523,11 @@ export async function previewInvoke<T>(cmd: string, args: Args = {}): Promise<T>
           ],
         };
         const pending = s.games.find((g) => g.kind === args.kind && g.status === "sin_empezar");
-        const recs = (samples[String(args.kind)] ?? []).filter(([t]) => t.toLowerCase() !== ref).map(([title, year, reason]) => ({ title, year, reason, owned: null as unknown }));
-        if (pending) recs.splice(1, 0, { title: pending.title, year: null as unknown as number, reason: "lo tienes pendiente y encaja", owned: { platform: pending.platform, externalId: pending.externalId, title: pending.title } });
+        const done = s.games.find((g) => g.kind === args.kind && g.status === "completado");
+        const recs = (samples[String(args.kind)] ?? [])
+          .filter(([t]) => t.toLowerCase() !== ref)
+          .map(([title, year, reason], i) => ({ title, year, reason, because: i === 0 && done ? done.title : null, owned: null as unknown }));
+        if (pending) recs.splice(1, 0, { title: pending.title, year: null as unknown as number, reason: "lo tienes pendiente y encaja", because: null, owned: { platform: pending.platform, externalId: pending.externalId, title: pending.title } });
         return r([
           {
             action: "recommend",

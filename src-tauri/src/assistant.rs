@@ -87,6 +87,9 @@ pub struct Recommendation {
     pub title: String,
     pub year: Option<i64>,
     pub reason: String,
+    /// Título que ya ha visto o jugado (y no dejó) al que más se parece, tal cual está en la biblioteca.
+    #[serde(default)]
+    pub because: Option<String>,
     pub owned: Option<ItemRef>,
 }
 
@@ -345,6 +348,32 @@ fn done(g: &GameView) -> bool {
     ) || g.completed_year.is_some()
 }
 
+/// Una línea de la lista de vistos: título, año, cómo acabó y etiquetas, para que el modelo
+/// pueda comparar con sus gustos.
+fn seen_line(g: &GameView) -> String {
+    let mut out = g.title.clone();
+    if let Some(y) = g.meta.as_ref().and_then(|m| m.release_year) {
+        out.push_str(&format!(" ({y})"));
+    }
+    let how = match g.status.as_deref() {
+        Some("abandonado") => "LO DEJÓ, no le gustó",
+        Some("completado_100") => "completado al 100%",
+        Some("jugando" | "en_pausa" | "live_service") => "en curso",
+        _ => "terminado",
+    };
+    out.push_str(&format!(" [{how}]"));
+    if g.kind == kinds::GAME {
+        let minutes = g.playtime_override_minutes.unwrap_or(g.playtime_minutes);
+        if minutes >= 60 {
+            out.push_str(&format!(" {} h", minutes / 60));
+        }
+    }
+    if !g.tags.is_empty() {
+        out.push_str(&format!(" #{}", g.tags.join(" #")));
+    }
+    out
+}
+
 fn recommend_prompt(kind: &str, reference: &str, request: &str, library: &[GameView]) -> String {
     let (what, seen_word) = kind_words(kind);
     let mine: Vec<&GameView> = library.iter().filter(|g| g.kind == kind).collect();
@@ -377,17 +406,19 @@ fn recommend_prompt(kind: &str, reference: &str, request: &str, library: &[GameV
     if !request.is_empty() {
         p.push_str(&format!("Lo que pide: {request}\n"));
     }
-    p.push_str(
-        "Para cada uno: title (nombre oficial con el que se conoce en España), year (año de estreno o salida, 0 si no lo sabes) \
-         y reason (por qué encaja, en una frase corta de menos de 15 palabras). \
+    p.push_str(&format!(
+        "Compara con lo que ya ha {seen_word} (lista YA VISTOS): busca lo que tienen en común los que terminó y \
+         evita lo que se parece a los que DEJÓ. \
+         Para cada recomendación: title (nombre oficial con el que se conoce en España), year (año de estreno o \
+         salida, 0 si no lo sabes), reason (por qué encaja, en una frase corta de menos de 15 palabras) y because \
+         (el título de YA VISTOS que terminó y al que más se parece, escrito tal cual aparece en la lista, o \"\" si \
+         ninguno se parece). \
          No repitas el título de referencia ni recomiendes nada de la lista YA VISTOS. \
-         Puedes recomendar títulos de la lista PENDIENTES si encajan bien.\n\n",
-    );
-    let seen: Vec<&str> = mine
-        .iter()
-        .filter(|g| done(g))
-        .map(|g| g.title.as_str())
-        .collect();
+         Puedes recomendar títulos de la lista PENDIENTES si encajan bien.\n\n"
+    ));
+    // Lo más reciente primero: dice más de sus gustos de ahora.
+    let mut seen: Vec<&&GameView> = mine.iter().filter(|g| done(g)).collect();
+    seen.sort_by_key(|g| std::cmp::Reverse(g.completed_year.or(g.excel_year).unwrap_or(0)));
     let pending: Vec<&str> = mine
         .iter()
         .filter(|g| !done(g))
@@ -395,8 +426,8 @@ fn recommend_prompt(kind: &str, reference: &str, request: &str, library: &[GameV
         .collect();
     if !seen.is_empty() {
         p.push_str(&format!("YA VISTOS ({seen_word}):\n"));
-        for t in seen.iter().take(400) {
-            p.push_str(t);
+        for g in seen.iter().take(300) {
+            p.push_str(&seen_line(g));
             p.push('\n');
         }
     }
@@ -430,6 +461,7 @@ async fn recommend(
                         "title": { "type": "string" },
                         "year": { "type": "integer" },
                         "reason": { "type": "string" },
+                        "because": { "type": "string" },
                     },
                     "required": ["title", "reason"],
                 }
@@ -437,10 +469,19 @@ async fn recommend(
         },
         "required": ["recommendations"],
     });
+    let (what, _) = kind_words(kind);
+    let query = if reference.is_empty() {
+        format!("mejores {what} recomendadas {request}")
+    } else {
+        format!("{what} parecidas a {reference} {request}")
+    };
+    let shape = r#"{"recommendations": [{"title": "", "year": 0, "reason": "", "because": ""}]}"#;
     let text = engine
-        .complete_json(
+        .complete_json_searching(
             http,
             &recommend_prompt(kind, reference, request, library),
+            query.trim(),
+            shape,
             schema,
         )
         .await?;
@@ -461,6 +502,8 @@ struct RawRecommendation {
     year: i64,
     #[serde(default)]
     reason: String,
+    #[serde(default)]
+    because: String,
 }
 
 /// Limpia la respuesta del modelo: fuera la referencia, lo ya visto y lo repetido; marca lo que ya
@@ -494,10 +537,18 @@ fn parse_recommendations(
         if owned.is_some_and(done) {
             continue;
         }
+        // Solo vale si de verdad lo ha terminado: si no, el modelo se lo ha inventado.
+        let because_key = normalize_title(&r.because);
+        let because = library
+            .iter()
+            .filter(|g| g.kind == kind && done(g) && g.status.as_deref() != Some("abandonado"))
+            .find(|g| !because_key.is_empty() && normalize_title(&g.title) == because_key)
+            .map(|g| g.title.clone());
         out.push(Recommendation {
             title,
             year: (r.year > 1800).then_some(r.year),
             reason: r.reason.trim().to_owned(),
+            because,
             owned: owned.map(item_ref),
         });
         if out.len() == RECOMMENDATIONS {
@@ -1123,9 +1174,9 @@ mod tests {
         let text = r#"{"recommendations": [
             {"title": "Backrooms", "year": 2026, "reason": "la misma"},
             {"title": "The Blair Witch Project", "year": 1999, "reason": "metraje encontrado"},
-            {"title": "Skinamarink", "year": 2022, "reason": "terror liminal y casero"},
+            {"title": "Skinamarink", "year": 2022, "reason": "terror liminal y casero", "because": "the blair witch project"},
             {"title": "Skinamarink", "year": 2022, "reason": "repetida"},
-            {"title": "Ich seh, Ich seh", "year": 0, "reason": "inquietante"},
+            {"title": "Ich seh, Ich seh", "year": 0, "reason": "inquietante", "because": "Una que no está"},
             {"title": "", "reason": "vacía"}
         ]}"#;
         let r = parse_recommendations(kinds::MOVIE, "backrooms", text, &l);
@@ -1134,6 +1185,8 @@ mod tests {
         assert_eq!(r[0].owned.as_ref().unwrap().title, "Skinamarink");
         assert_eq!(r[0].year, Some(2022));
         assert_eq!(r[1].owned, None);
+        assert_eq!(r[0].because.as_deref(), Some("The Blair Witch Project"));
+        assert_eq!(r[1].because, None);
         assert_eq!(r[1].year, None);
         assert!(parse_recommendations(kinds::MOVIE, "", "no es json", &l).is_empty());
     }
@@ -1142,13 +1195,18 @@ mod tests {
     fn recommend_prompt_lists_seen_and_pending() {
         let mut seen = g("propio_pelicula", "Alien");
         seen.status = Some("completado".into());
-        let l = vec![seen, g("propio_pelicula", "Nope")];
+        seen.tags = vec!["terror".into()];
+        let mut dropped = g("propio_pelicula", "Smile");
+        dropped.status = Some("abandonado".into());
+        let l = vec![seen, dropped, g("propio_pelicula", "Nope")];
         let p = recommend_prompt(kinds::MOVIE, "Backrooms", "de miedo", &l);
         assert!(p.contains("parecido a «Backrooms»"));
         assert!(p.contains("Lo que pide: de miedo"));
         let (seen_part, pending_part) = p.split_once("\nPENDIENTES:").unwrap();
         assert!(seen_part.contains("Alien") && !seen_part.contains("Nope"));
         assert!(pending_part.contains("Nope"));
+        assert!(seen_part.contains("Alien [terminado] #terror"));
+        assert!(seen_part.contains("Smile [LO DEJÓ"));
     }
 
     #[test]

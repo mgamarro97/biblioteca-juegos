@@ -280,6 +280,12 @@ export default function LibraryAssistant({
                                       <span className="rec-title">{rec.title}</span>
                                       {rec.year && <span className="hint"> ({rec.year})</span>}
                                       {rec.reason && <span className="hint"> — {rec.reason}</span>}
+                                      {rec.because && (
+                                        <span className="hint">
+                                          {" "}
+                                          · como «{rec.because}», que ya {kind === "juego" ? "jugaste" : "viste"}
+                                        </span>
+                                      )}
                                       {state && state !== "busy" && state !== "ok" && (
                                         <span className="hint"> — no se ha podido apuntar: {state}</span>
                                       )}

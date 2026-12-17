@@ -420,6 +420,8 @@ export interface AssistantRecommendation {
   title: string;
   year: number | null;
   reason: string;
+  /** Título que ya terminó al que más se parece. */
+  because?: string | null;
   owned: { platform: string; externalId: string; title: string } | null;
 }
 
