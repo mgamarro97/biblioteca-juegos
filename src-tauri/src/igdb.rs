@@ -9,7 +9,7 @@ use std::time::{Duration, Instant};
 
 use serde::Deserialize;
 
-use crate::db::GameMeta;
+use crate::db::{GameMeta, Video};
 use crate::error::{AppError, AppResult};
 use crate::import_excel::normalize_title;
 
@@ -54,6 +54,46 @@ struct ApiGame {
     platforms: Vec<ApiPlatform>,
     #[serde(default)]
     alternative_names: Vec<ApiNamed>,
+    #[serde(default)]
+    videos: Vec<ApiVideo>,
+}
+
+#[derive(Deserialize)]
+struct ApiVideo {
+    video_id: Option<String>,
+    name: Option<String>,
+}
+
+/// Campos que se piden de cada juego.
+const FIELDS: &str = "name,cover.image_id,first_release_date,genres.name,summary,platforms.abbreviation,platforms.name,alternative_names.name,videos.video_id,videos.name";
+
+/// Vídeos de YouTube de la ficha, con los tráileres primero (IGDB los da en orden de alta,
+/// mezclados con gameplays y entrevistas). Sin repetidos.
+fn videos_from(api: Vec<ApiVideo>) -> Vec<Video> {
+    let mut out: Vec<Video> = Vec::new();
+    for v in api {
+        let Some(id) = v
+            .video_id
+            .map(|i| i.trim().to_owned())
+            .filter(|i| !i.is_empty())
+        else {
+            continue;
+        };
+        if out.iter().all(|o| o.id != id) {
+            out.push(Video {
+                id,
+                name: v.name.filter(|n| !n.trim().is_empty()),
+            });
+        }
+    }
+    let is_trailer = |v: &Video| {
+        v.name
+            .as_deref()
+            .is_some_and(|n| n.to_lowercase().contains("trailer"))
+    };
+    // `sort_by_key` es estable: dentro de cada grupo se respeta el orden de IGDB.
+    out.sort_by_key(|v| !is_trailer(v));
+    out
 }
 
 #[derive(Deserialize)]
@@ -117,6 +157,8 @@ pub fn parse_games(body: &str) -> AppResult<Vec<GameMeta>> {
                     .into_iter()
                     .filter_map(|n| n.name)
                     .collect(),
+                // Se han pedido: aunque no haya ninguno, ya están leídos.
+                videos: Some(videos_from(g.videos)),
             }
         })
         .collect())
@@ -231,12 +273,36 @@ impl Igdb {
         secret: &str,
         title: &str,
     ) -> AppResult<Vec<GameMeta>> {
-        let token = self.token(http, client_id, secret).await?;
         let term: String = title.chars().filter(|c| *c != '"' && *c != '\\').collect();
-        let body = format!(
-            "search \"{}\"; fields name,cover.image_id,first_release_date,genres.name,summary,platforms.abbreviation,platforms.name,alternative_names.name; limit 20;",
-            term.trim()
-        );
+        let body = format!("search \"{}\"; fields {FIELDS}; limit 20;", term.trim());
+        self.query(http, client_id, secret, body).await
+    }
+
+    /// Vídeos de una ficha ya elegida, para las guardadas antes de que la app los leyera.
+    pub async fn videos(
+        &self,
+        http: &reqwest::Client,
+        client_id: &str,
+        secret: &str,
+        igdb_id: i64,
+    ) -> AppResult<Vec<Video>> {
+        let body = format!("fields name,videos.video_id,videos.name; where id = {igdb_id};");
+        let games = self.query(http, client_id, secret, body).await?;
+        Ok(games
+            .into_iter()
+            .next()
+            .and_then(|g| g.videos)
+            .unwrap_or_default())
+    }
+
+    async fn query(
+        &self,
+        http: &reqwest::Client,
+        client_id: &str,
+        secret: &str,
+        body: String,
+    ) -> AppResult<Vec<GameMeta>> {
+        let token = self.token(http, client_id, secret).await?;
         let res = http
             .post("https://api.igdb.com/v4/games")
             .header("Client-ID", client_id)
@@ -266,7 +332,9 @@ mod tests {
     const BODY: &str = r#"[
       {"id":1,"name":"Golden Sun","cover":{"id":9,"image_id":"co2abc"},"first_release_date":996624000,
        "genres":[{"id":12,"name":"Role-playing (RPG)"}],"summary":"Isaac...",
-       "platforms":[{"id":24,"abbreviation":"GBA","name":"Game Boy Advance"},{"id":41,"abbreviation":"WiiU","name":"Wii U"}]},
+       "platforms":[{"id":24,"abbreviation":"GBA","name":"Game Boy Advance"},{"id":41,"abbreviation":"WiiU","name":"Wii U"}],
+       "videos":[{"id":70,"name":"Gameplay","video_id":"gp111"},{"id":71,"name":"Launch Trailer","video_id":"tr222"},
+                 {"id":72,"name":"Gameplay repetido","video_id":"gp111"},{"id":73,"video_id":"sin333"},{"id":74,"name":"Reveal trailer","video_id":"tr444"}]},
       {"id":2,"name":"Golden Sun: The Lost Age","platforms":[{"id":24,"abbreviation":"GBA","name":"Game Boy Advance"}]},
       {"id":3,"name":"Golden Sun","platforms":[{"id":5,"abbreviation":"Wii","name":"Wii"}]},
       {"id":6,"name":"Pokémon Brilliant Diamond","alternative_names":[{"id":1,"name":"Pokémon Diamante Brillante"}],"platforms":[{"id":130,"abbreviation":"Switch","name":"Nintendo Switch"}]},
@@ -294,6 +362,25 @@ mod tests {
             "Wii U no es una consola de la app"
         );
         assert!(games[2].platforms.is_empty());
+    }
+
+    #[test]
+    fn parses_videos_with_trailers_first() {
+        let games = parse_games(BODY).unwrap();
+        let ids: Vec<&str> = games[0]
+            .videos
+            .as_ref()
+            .unwrap()
+            .iter()
+            .map(|v| v.id.as_str())
+            .collect();
+        assert_eq!(ids, vec!["tr222", "tr444", "gp111", "sin333"]);
+        assert_eq!(
+            games[0].videos.as_ref().unwrap()[0].name.as_deref(),
+            Some("Launch Trailer")
+        );
+        // Sin vídeos en IGDB: leídos, pero vacíos.
+        assert_eq!(games[1].videos, Some(vec![]));
     }
 
     #[test]
@@ -341,6 +428,7 @@ mod tests {
             summary: None,
             platforms: vec![],
             aliases: vec![],
+            videos: None,
         };
         let found = vec![
             meta(1, "Frieren: Más allá del final del viaje"),

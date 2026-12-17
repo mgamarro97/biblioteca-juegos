@@ -452,6 +452,7 @@ export default function GameDetail({ kind, game, allTags, onClose, onChanged, on
         externalId={game.externalId}
         title={game.title}
         trailerUrl={game.trailerUrl}
+        videos={game.meta?.videos ?? []}
         releaseDate={game.releaseDate}
         onChanged={onChanged}
         onError={onError}

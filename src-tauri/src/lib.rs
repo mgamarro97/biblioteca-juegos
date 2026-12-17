@@ -2343,6 +2343,26 @@ async fn refresh(state: &AppState, platform: &str, external_id: &str) -> AppResu
             ),
             Err(e) => report.missing.push(format!("ficha ({e})")),
         }
+    } else if kind == kinds::GAME
+        && !item.is_wish
+        && let Some(m) = meta.as_mut()
+        && let Some((id, secret)) = igdb_credentials(&state.db)?
+    {
+        // Ficha elegida antes: se vuelven a leer sus vídeos (puede haber tráileres nuevos).
+        match state
+            .igdb
+            .videos(&state.http, &id, &secret, m.igdb_id)
+            .await
+        {
+            Ok(videos) => {
+                if !videos.is_empty() {
+                    report.updated.push("vídeos de IGDB".into());
+                }
+                m.videos = Some(videos);
+                state.db.set_meta(&platform, &external_id, m)?;
+            }
+            Err(e) => report.missing.push(format!("vídeos de IGDB ({e})")),
+        }
     }
 
     // 2. Portada: la de la ficha; en juegos sin ficha, la de la tienda de Steam.

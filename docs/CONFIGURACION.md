@@ -252,6 +252,9 @@ enlace con **Editar**.
   (si no las tiene), dónde verlo (series y películas), el tráiler y la fecha de salida. Cada parte va por su lado:
   si una falla, las demás se guardan, y debajo del botón se ve qué se ha conseguido y qué no.
 - La miniatura del tráiler abre el visor (Esc para cerrar); **Abrir en YouTube** lo abre en el navegador.
+- En los juegos con ficha de IGDB salen también los vídeos de esa ficha (tráileres primero, luego gameplays y
+  demás). Si hay más de uno se ven en carrusel: flechas a los lados, puntos debajo, y en el visor ← y → pasan de
+  vídeo. No hace falta el modelo de IA. Para fichas elegidas antes de esta versión, pulsa **Actualizar todo**.
 - La fecha de salida sale en todas las tarjetas y fichas. Si la ficha de IGDB o TMDB tiene la fecha exacta, manda
   sobre la de la búsqueda; si solo tiene el año, se usa el año.
 - Las fechas futuras se resaltan ("Sale en marzo de 2027", "Se estrena el …").
