@@ -445,9 +445,6 @@ details.section { padding: 12px 16px; margin-bottom: 10px; }
 .dash-badge.new { color: #facc15; }
 .dash-badge.low { color: #4ade80; }
 .dash-badge.near { color: #facc15; }
-/* El +1 de las series ocupa el sitio de la etiqueta al pasar el ratón. */
-.dash-row .plus-one { top: 50%; transform: translateY(-50%); }
-.dash-row .card-wrap:hover .dash-badge { visibility: hidden; }
 .dash-price b { font-size: 15px; color: #4ade80; }
 .dash-price small { color: var(--muted); }
 .dash-link { font-size: 12px; color: var(--accent); cursor: pointer; align-self: flex-start; }
@@ -501,3 +498,28 @@ details.section { padding: 12px 16px; margin-bottom: 10px; }
 .at-home .topbar nav, .at-home .topbar-actions { visibility: hidden; }
 .dash-price.near b { color: #facc15; }
 .settings label.check .pct-input { width: 64px; padding: 2px 6px; }
+.alert-item.link { cursor: pointer; }
+.alert-item.link:hover .alert-title { color: var(--accent); }
+
+/* Panel de inicio: botones que aparecen al pasar el ratón y sus menús. */
+.dash-row .card-wrap { position: relative; }
+.dash-actions { position: absolute; top: 50%; right: 8px; transform: translateY(-50%); z-index: 2; display: flex; gap: 4px; opacity: 0; transition: opacity .12s; }
+.dash-row .card-wrap:hover .dash-actions, .dash-row .card-wrap.menu-open .dash-actions, .dash-actions:focus-within { opacity: 1; }
+.dash-row .card-wrap:hover .dash-badge, .dash-row .card-wrap.menu-open .dash-badge { visibility: hidden; }
+.dash-actions button, .card-wrap > .dash-x { padding: 3px 9px; border-radius: 999px; font-size: 12px; font-weight: 700; background: var(--panel-2); box-shadow: 0 2px 8px rgba(0, 0, 0, .4); }
+.dash-actions .dash-plus { background: var(--accent); color: #fff; border-color: var(--accent); }
+.dash-x { color: var(--muted); }
+.dash-x:hover { color: var(--text); }
+/* El ✕ de los deseados va solo, sin menú. */
+.card-wrap > .dash-x { position: absolute; top: 50%; right: 8px; transform: translateY(-50%); z-index: 2; opacity: 0; }
+.dash-row .card-wrap:hover > .dash-x, .card-wrap > .dash-x:focus-visible { opacity: 1; }
+.dash-pop { position: fixed; z-index: 50; display: flex; flex-direction: column; gap: 4px; padding: 8px; min-width: 210px; border: 1px solid var(--line); border-radius: 10px; background: var(--panel); box-shadow: 0 8px 24px rgba(0, 0, 0, .5); }
+.dash-pop > button { text-align: left; background: none; border: none; padding: 6px 8px; border-radius: 6px; }
+.dash-pop > button:hover { background: var(--panel-2); }
+.dash-pop-title { font-size: 12px; color: var(--muted); padding: 0 2px; }
+.dash-pop-chips { display: flex; gap: 6px; }
+.dash-pop-chips button { flex: 1; padding: 4px 6px; font-size: 13px; }
+.dash-pop-custom { display: flex; gap: 6px; }
+.dash-pop-custom input { flex: 1; min-width: 0; }
+.dash-restore { margin: 8px 0 0 13px; font-size: 12px; color: var(--muted); flex: none; }
+.dash-restore button.link { background: none; border: none; padding: 0; color: var(--accent); font-size: inherit; }

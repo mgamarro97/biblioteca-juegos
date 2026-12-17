@@ -1,10 +1,11 @@
-import { useState } from "react";
+import { useCallback, useEffect, useLayoutEffect, useRef, useState } from "react";
 import {
   api,
   effectiveMinutes,
   errorText,
   formatHours,
   Game,
+  isLocal,
   Kind,
   lastPlayedKey,
   money,
@@ -13,7 +14,7 @@ import {
   progressLabel,
   shortDate,
   sourceLabel,
-  statusLabel,
+  Status,
   Wish,
 } from "../api";
 import Cover from "./Cover";
@@ -35,6 +36,19 @@ interface Props {
 }
 
 const keyOf = (g: { platform: string; externalId: string }) => `${g.platform}:${g.externalId}`;
+/** Clave de un deseado en la lista de quitados (un deseado y un juego pueden compartir id). */
+const wishKey = (w: Wish) => `deseo:${keyOf(w)}`;
+
+/** Página de gg.deals del deseado; sin enlace guardado, su búsqueda por título. */
+export function ggDealsUrl(w: Pick<Wish, "title" | "deal">): string {
+  return w.deal?.url || `https://gg.deals/search/?title=${encodeURIComponent(w.title)}`;
+}
+
+/**
+ * Se puede sumar tiempo a mano solo si las horas no llegan de una tienda: en Steam, Epic o consolas
+ * las horas manuales sustituirían a las sincronizadas y dejarían de subir solas.
+ */
+export const canAddTime = (g: Game) => isLocal(g.platform) && !(g.sources && g.sources.length > 1);
 
 /** Capítulos ya emitidos que faltan por ver según la guía; null si no hay guía. */
 export function pendingEpisodes(g: Game): number | null {
@@ -83,29 +97,87 @@ function daysUntil(date: string): number {
 }
 
 export default function Dashboard({ games, wishes, onOpen, onChanged, onError }: Props) {
-  const playing = games
+  // Lo quitado del panel se guarda en la base local; hasta que llega, no se oculta nada.
+  const [hidden, setHidden] = useState<Set<string>>(new Set());
+  useEffect(() => {
+    api
+      .getHomeHidden()
+      .then((keys) => setHidden(new Set(keys)))
+      .catch((e) => onError(errorText(e)));
+  }, [onError]);
+  const saveHidden = useCallback(
+    async (next: Set<string>) => {
+      setHidden(next);
+      try {
+        await api.setHomeHidden([...next]);
+      } catch (e) {
+        onError(errorText(e));
+      }
+    },
+    [onError],
+  );
+  const hide = (key: string) => saveHidden(new Set(hidden).add(key));
+
+  // Solo un menú abierto a la vez: «clave:tipo».
+  const [menu, setMenu] = useState<string | null>(null);
+
+  const setStatus = async (g: Game, status: Status, text: string) => {
+    try {
+      await api.setStatus({ platform: g.platform, externalId: g.externalId }, status);
+      notify("ok", `«${g.title}» ${text}.`);
+      await onChanged();
+    } catch (e) {
+      onError(errorText(e));
+    }
+  };
+
+  const playingAll = games
     .filter((g) => g.kind === "juego" && g.status === "jugando")
     .sort((a, b) => lastPlayedKey(b) - lastPlayedKey(a));
+  const playing = playingAll.filter((g) => !hidden.has(keyOf(g)));
 
-  const watching = games.filter(
-    (g) => g.kind === "serie" && (g.status === "jugando" || g.status === "live_service" || g.status === "en_pausa"),
-  );
+  // En pausa no cuenta: pausar una serie es la forma de sacarla del panel.
+  const watching = games.filter((g) => g.kind === "serie" && (g.status === "jugando" || g.status === "live_service"));
   // Solo cuentan como «capítulo nuevo» las series con guía: sin ella no sabemos si hay algo emitido.
-  const toWatch = watching
+  const toWatchAll = watching
     .map((g) => ({ g, pending: pendingEpisodes(g) }))
     .filter((x): x is { g: Game; pending: number } => (x.pending ?? 0) > 0)
-    .sort((a, b) => Number(a.g.status === "en_pausa") - Number(b.g.status === "en_pausa") || lastPlayedKey(b.g) - lastPlayedKey(a.g));
+    .sort((a, b) => lastPlayedKey(b.g) - lastPlayedKey(a.g));
+  const toWatch = toWatchAll.filter((x) => !hidden.has(keyOf(x.g)));
   const comingSoon = watching
+    .filter((g) => !hidden.has(keyOf(g)))
     .map((g) => ({ g, step: nextStep(g) }))
     .filter((x) => x.step.kind === "uptodate" && x.step.date && daysUntil(x.step.date) >= 0 && daysUntil(x.step.date) <= 60)
     .sort((a, b) => (a.step.kind === "uptodate" && b.step.kind === "uptodate" ? (a.step.date ?? "").localeCompare(b.step.date ?? "") : 0));
 
-  const deals = wishes
+  const dealsAll = wishes
     .filter((w) => w.kind === "juego")
     .map((w) => ({ w, deal: bestDeal(w) }))
     .filter((x): x is { w: Wish; deal: NonNullable<ReturnType<typeof bestDeal>> } => !!x.deal)
     .sort((a, b) => Number(a.deal.level === "near") - Number(b.deal.level === "near") || (a.w.priority ?? 99) - (b.w.priority ?? 99));
+  const deals = dealsAll.filter((x) => !hidden.has(wishKey(x.w)));
   const anyDealData = wishes.some((w) => w.deal);
+
+  /** «2 quitados · Volver a mostrar»: devuelve al panel los de esa columna. */
+  const restore = (keys: string[]) => {
+    const gone = keys.filter((k) => hidden.has(k));
+    if (!gone.length) return null;
+    return (
+      <p className="dash-restore">
+        {gone.length === 1 ? "1 quitado del panel" : `${gone.length} quitados del panel`} ·{" "}
+        <button
+          className="link"
+          onClick={() => {
+            const next = new Set(hidden);
+            gone.forEach((k) => next.delete(k));
+            saveHidden(next);
+          }}
+        >
+          Volver a mostrar
+        </button>
+      </p>
+    );
+  };
 
   return (
     <div className="dashboard">
@@ -119,10 +191,21 @@ export default function Dashboard({ games, wishes, onOpen, onChanged, onError }:
         ) : (
           <div className="dash-row wide">
             {playing.map((g) => (
-              <PlayingCard key={keyOf(g)} g={g} onOpen={() => onOpen({ kind: "juego", tab: "biblioteca", id: keyOf(g) })} />
+              <PlayingCard
+                key={keyOf(g)}
+                g={g}
+                menu={menu?.startsWith(`${keyOf(g)}|`) ? menu.slice(keyOf(g).length + 1) : null}
+                setMenu={(m) => setMenu(m ? `${keyOf(g)}|${m}` : null)}
+                onOpen={() => onOpen({ kind: "juego", tab: "biblioteca", id: keyOf(g) })}
+                onHide={() => hide(keyOf(g))}
+                onStatus={(s, text) => setStatus(g, s, text)}
+                onChanged={onChanged}
+                onError={onError}
+              />
             ))}
           </div>
         )}
+        {restore(playingAll.map(keyOf))}
       </section>
 
       <section className="dash-section k-serie">
@@ -141,7 +224,11 @@ export default function Dashboard({ games, wishes, onOpen, onChanged, onError }:
                 key={keyOf(g)}
                 g={g}
                 pending={pending}
+                menuOpen={menu === `${keyOf(g)}|quitar`}
+                setMenuOpen={(open) => setMenu(open ? `${keyOf(g)}|quitar` : null)}
                 onOpen={() => onOpen({ kind: "serie", tab: "biblioteca", id: keyOf(g) })}
+                onHide={() => hide(keyOf(g))}
+                onStatus={(s, text) => setStatus(g, s, text)}
                 onChanged={onChanged}
                 onError={onError}
               />
@@ -158,6 +245,7 @@ export default function Dashboard({ games, wishes, onOpen, onChanged, onError }:
             ))}
           </div>
         )}
+        {restore(watching.map(keyOf))}
       </section>
 
       <section className="dash-section k-deal">
@@ -174,101 +262,278 @@ export default function Dashboard({ games, wishes, onOpen, onChanged, onError }:
         ) : (
           <div className="dash-row wide">
             {deals.map(({ w, deal }) => (
-              <button key={keyOf(w)} className="dash-card" onClick={() => onOpen({ kind: "juego", tab: "deseados" })}>
-                <Cover url={w.coverUrl} title={w.title} />
-                <span className={`dash-badge ${deal.level}`}>{deal.level === "low" ? "Mínimo histórico" : "Cerca del mínimo"}</span>
-                <div className="dash-body">
-                  <span className="title" title={w.title}>{w.title}</span>
-                  <span className={`dash-price ${deal.level}`}>
-                    <b>{money(deal.price, w.deal?.currency)}</b> <small>en {deal.where}</small>
-                  </span>
-                  {w.deal?.url && (
-                    <span
-                      className="dash-link"
-                      role="link"
-                      onClick={(e) => {
-                        e.stopPropagation();
-                        openExternal(w.deal!.url!);
-                      }}
-                    >
-                      Ver en gg.deals ↗
+              <div key={keyOf(w)} className="card-wrap">
+                <button className="dash-x" title="Quitar del panel (sigue en Deseados)" aria-label="Quitar del panel" onClick={() => hide(wishKey(w))}>
+                  ✕
+                </button>
+                <button className="dash-card" title="Abrir en gg.deals" onClick={() => openExternal(ggDealsUrl(w))}>
+                  <Cover url={w.coverUrl} title={w.title} />
+                  <span className={`dash-badge ${deal.level}`}>{deal.level === "low" ? "Mínimo histórico" : "Cerca del mínimo"}</span>
+                  <div className="dash-body">
+                    <span className="title" title={w.title}>{w.title}</span>
+                    <span className={`dash-price ${deal.level}`}>
+                      <b>{money(deal.price, w.deal?.currency)}</b> <small>en {deal.where}</small>
                     </span>
-                  )}
-                </div>
-              </button>
+                    <span className="dash-link">Ver en gg.deals ↗</span>
+                  </div>
+                </button>
+              </div>
             ))}
           </div>
         )}
+        {restore(dealsAll.map((x) => wishKey(x.w)))}
       </section>
     </div>
   );
 }
 
-function PlayingCard({ g, onOpen }: { g: Game; onOpen: () => void }) {
+/**
+ * Menú flotante junto a los botones de la fila. Va con posición fija para que la columna, que se
+ * desplaza, no lo recorte. Se cierra al pulsar fuera, con Escape o al desplazar.
+ */
+function Popover({
+  anchor,
+  onClose,
+  children,
+}: {
+  anchor: React.RefObject<HTMLElement | null>;
+  onClose: () => void;
+  children: React.ReactNode;
+}) {
+  const ref = useRef<HTMLDivElement>(null);
+  const [pos, setPos] = useState<{ top: number; right: number } | null>(null);
+  useLayoutEffect(() => {
+    const r = anchor.current?.getBoundingClientRect();
+    if (r) setPos({ top: r.bottom + 6, right: window.innerWidth - r.right });
+  }, [anchor]);
+  useEffect(() => {
+    const down = (e: MouseEvent) => {
+      const t = e.target as Node;
+      if (!ref.current?.contains(t) && !anchor.current?.contains(t)) onClose();
+    };
+    const key = (e: KeyboardEvent) => e.key === "Escape" && onClose();
+    const scroll = (e: Event) => !ref.current?.contains(e.target as Node) && onClose();
+    document.addEventListener("mousedown", down);
+    document.addEventListener("keydown", key);
+    document.addEventListener("scroll", scroll, true);
+    return () => {
+      document.removeEventListener("mousedown", down);
+      document.removeEventListener("keydown", key);
+      document.removeEventListener("scroll", scroll, true);
+    };
+  }, [anchor, onClose]);
+  // Si no cabe debajo, se abre hacia arriba.
+  useLayoutEffect(() => {
+    const el = ref.current;
+    const r = anchor.current?.getBoundingClientRect();
+    if (!el || !r || !pos) return;
+    if (pos.top + el.offsetHeight > window.innerHeight - 8 && r.top - el.offsetHeight - 6 > 0) {
+      setPos({ ...pos, top: r.top - el.offsetHeight - 6 });
+    }
+  }, [anchor, pos]);
+  return (
+    <div className="dash-pop panel" ref={ref} role="menu" style={pos ? { top: pos.top, right: pos.right } : { visibility: "hidden" }}>
+      {children}
+    </div>
+  );
+}
+
+/** Opciones para sacar algo del panel: cambiar su estado o solo ocultarlo aquí. */
+function RemoveMenu({
+  anchor,
+  kind,
+  onHide,
+  onStatus,
+  onClose,
+}: {
+  anchor: React.RefObject<HTMLElement | null>;
+  kind: Kind;
+  onHide: () => void;
+  onStatus: (s: Status, text: string) => void;
+  onClose: () => void;
+}) {
+  const pick = (f: () => void) => () => {
+    onClose();
+    f();
+  };
+  const serie = kind === "serie";
+  return (
+    <Popover anchor={anchor} onClose={onClose}>
+      <button role="menuitem" onClick={pick(() => onStatus("en_pausa", "en pausa"))}>
+        ⏸ Poner en pausa
+      </button>
+      <button role="menuitem" onClick={pick(() => onStatus("abandonado", serie ? "abandonada" : "abandonado"))}>
+        🚫 {serie ? "La he dejado" : "Lo he dejado"} (abandonad{serie ? "a" : "o"})
+      </button>
+      {!serie && (
+        <button role="menuitem" onClick={pick(() => onStatus("completado", "completado"))}>
+          ✓ Lo he terminado
+        </button>
+      )}
+      <button role="menuitem" onClick={pick(onHide)}>
+        👁 Solo quitar del panel
+      </button>
+    </Popover>
+  );
+}
+
+const QUICK_TIMES = [30, 60, 120];
+
+function PlayingCard({
+  g,
+  menu,
+  setMenu,
+  onOpen,
+  onHide,
+  onStatus,
+  onChanged,
+  onError,
+}: {
+  g: Game;
+  menu: string | null;
+  setMenu: (m: "tiempo" | "quitar" | null) => void;
+  onOpen: () => void;
+  onHide: () => void;
+  onStatus: (s: Status, text: string) => void;
+  onChanged: () => Promise<void> | void;
+  onError: (e: string) => void;
+}) {
   const minutes = effectiveMinutes(g);
   const last = since(g.lastPlayed);
+  const [custom, setCustom] = useState("");
+  const [saving, setSaving] = useState(false);
+  const close = useCallback(() => setMenu(null), [setMenu]);
+  const actions = useRef<HTMLDivElement>(null);
+  const addTime = async (add: number) => {
+    if (!(add > 0)) return;
+    setSaving(true);
+    try {
+      const total = minutes + add;
+      await api.setManualHours({ platform: g.platform, externalId: g.externalId }, total / 60);
+      notify("ok", `«${g.title}»: ${formatHours(total)} en total.`);
+      setCustom("");
+      close();
+      await onChanged();
+    } catch (e) {
+      onError(errorText(e));
+    } finally {
+      setSaving(false);
+    }
+  };
+  // «1,5» o «1.5» horas.
+  const customMinutes = Math.round(parseFloat(custom.replace(",", ".")) * 60);
   return (
-    <button className="dash-card" onClick={onOpen}>
-      <Cover url={g.coverUrl} title={g.title} />
-      <div className="dash-body">
-        <span className="title" title={g.title}>{g.title}</span>
-        <span className="meta">
-          {sourceLabel(g)} · {formatHours(minutes)}
-          {last ? ` · ${last}` : ""}
-        </span>
+    <div className={`card-wrap ${menu ? "menu-open" : ""}`}>
+      <div className="dash-actions" ref={actions}>
+        {canAddTime(g) ? (
+          <button title="Sumar tiempo de juego" aria-label="Sumar tiempo de juego" onClick={() => setMenu(menu === "tiempo" ? null : "tiempo")}>
+            +⏱
+          </button>
+        ) : null}
+        <button className="dash-x" title="Quitar del panel" aria-label="Quitar del panel" onClick={() => setMenu(menu === "quitar" ? null : "quitar")}>
+          ✕
+        </button>
       </div>
-    </button>
+      {menu === "tiempo" && (
+        <Popover anchor={actions} onClose={close}>
+          <span className="dash-pop-title">Sumar tiempo</span>
+          <div className="dash-pop-chips">
+            {QUICK_TIMES.map((m) => (
+              <button key={m} disabled={saving} onClick={() => addTime(m)}>
+                +{m < 60 ? `${m} min` : `${m / 60} h`}
+              </button>
+            ))}
+          </div>
+          <form
+            className="dash-pop-custom"
+            onSubmit={(e) => {
+              e.preventDefault();
+              addTime(customMinutes);
+            }}
+          >
+            <input autoFocus inputMode="decimal" placeholder="Horas (1,5)" value={custom} onChange={(e) => setCustom(e.target.value)} />
+            <button className="primary" disabled={saving || !(customMinutes > 0)}>
+              Sumar
+            </button>
+          </form>
+        </Popover>
+      )}
+      {menu === "quitar" && <RemoveMenu anchor={actions} kind="juego" onHide={onHide} onStatus={onStatus} onClose={close} />}
+      <button className="dash-card" onClick={onOpen}>
+        <Cover url={g.coverUrl} title={g.title} />
+        <div className="dash-body">
+          <span className="title" title={g.title}>{g.title}</span>
+          <span className="meta">
+            {sourceLabel(g)} · {formatHours(minutes)}
+            {last ? ` · ${last}` : ""}
+          </span>
+        </div>
+      </button>
+    </div>
   );
 }
 
 function SeriesCard({
   g,
   pending,
+  menuOpen,
+  setMenuOpen,
   onOpen,
+  onHide,
+  onStatus,
   onChanged,
   onError,
 }: {
   g: Game;
   pending: number;
+  menuOpen: boolean;
+  setMenuOpen: (open: boolean) => void;
   onOpen: () => void;
+  onHide: () => void;
+  onStatus: (s: Status, text: string) => void;
   onChanged: () => Promise<void> | void;
   onError: (e: string) => void;
 }) {
   const [busy, setBusy] = useState(false);
   const step = nextStep(g);
   const next = step.kind === "next" ? `T${step.season} · Cap. ${step.episode}` : null;
+  const close = useCallback(() => setMenuOpen(false), [setMenuOpen]);
+  const actions = useRef<HTMLDivElement>(null);
   return (
-    <div className="card-wrap">
-      {step.kind === "next" && (
-        <button
-          className="plus-one"
-          title={`Marcar visto: temporada ${step.season}, capítulo ${step.episode}`}
-          aria-label="Sumar un capítulo"
-          disabled={busy}
-          onClick={async () => {
-            setBusy(true);
-            try {
-              await api.setProgress({ platform: g.platform, externalId: g.externalId }, step.season, step.episode);
-              if (pending === 1) notify("ok", `Al día con «${g.title}».`);
-              await onChanged();
-            } catch (e) {
-              onError(errorText(e));
-            }
-            setBusy(false);
-          }}
-        >
-          +1
+    <div className={`card-wrap ${menuOpen ? "menu-open" : ""}`}>
+      <div className="dash-actions" ref={actions}>
+        {step.kind === "next" && (
+          <button
+            className="dash-plus"
+            title={`Marcar visto: temporada ${step.season}, capítulo ${step.episode}`}
+            aria-label="Sumar un capítulo"
+            disabled={busy}
+            onClick={async () => {
+              setBusy(true);
+              try {
+                await api.setProgress({ platform: g.platform, externalId: g.externalId }, step.season, step.episode);
+                if (pending === 1) notify("ok", `Al día con «${g.title}».`);
+                await onChanged();
+              } catch (e) {
+                onError(errorText(e));
+              }
+              setBusy(false);
+            }}
+          >
+            +1
+          </button>
+        )}
+        <button className="dash-x" title="Quitar del panel" aria-label="Quitar del panel" onClick={() => setMenuOpen(!menuOpen)}>
+          ✕
         </button>
-      )}
+      </div>
+      {menuOpen && <RemoveMenu anchor={actions} kind="serie" onHide={onHide} onStatus={onStatus} onClose={close} />}
       <button className="dash-card" onClick={onOpen}>
         <Cover url={g.coverUrl} title={g.title} />
         <span className="dash-badge new">{pending === 1 ? "1 capítulo" : `${pending} capítulos`}</span>
         <div className="dash-body">
           <span className="title" title={g.title}>{g.title}</span>
-          <span className="meta">
-            {progressLabel(g) ? `Vas por ${progressLabel(g)}` : "Sin empezar"}
-            {g.status === "en_pausa" ? ` · ${statusLabel("serie", "en_pausa")}` : ""}
-          </span>
+          <span className="meta">{progressLabel(g) ? `Vas por ${progressLabel(g)}` : "Sin empezar"}</span>
           {next && <span className="dash-next">Siguiente: {next}</span>}
         </div>
       </button>

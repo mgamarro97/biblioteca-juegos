@@ -172,7 +172,7 @@ export default function App() {
           )}
         </nav>
         <div className="topbar-actions" ref={setSlot} />
-        <AlertsBell onNew={reload} onError={setError} />
+        <AlertsBell wishes={wishes} onNew={reload} onError={setError} />
         <button
           className={`settings-btn ${!home && activeTab === "ajustes" ? "active" : ""}`}
           onClick={() => setTab("ajustes")}

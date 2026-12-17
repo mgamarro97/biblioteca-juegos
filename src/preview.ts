@@ -9,6 +9,8 @@ const kindOf = (platform: string): Kind =>
 export const isPreview = typeof window !== "undefined" && !("__TAURI_INTERNALS__" in window);
 
 const STORE = "biblioteca-preview-v1";
+/** Lo quitado del panel de inicio (en la app, en la base local). */
+const HOME_HIDDEN = "biblioteca-preview-home-hidden";
 
 interface State {
   games: Game[];
@@ -24,6 +26,7 @@ const SAMPLE: State = {
     sample("manual", "nier automata", "NieR: Automata", 2085, "jugando", null, []),
     sample("manual", "alan wake 2", "Alan Wake 2", 0, "sin_empezar", null, []),
     { ...sample("steam", "1903340", "Clair Obscur: Expedition 33", 1700, "jugando", null, []), lastPlayed: daysAgo(2) },
+    { ...sample("manual", "persona 5 royal", "Persona 5 Royal", 540, "jugando", null, []), console: "Switch", lastPlayed: daysAgo(5) },
     { ...sample("steam", "1086940", "Baldur's Gate 3", 4150, "jugando", null, []), lastPlayed: daysAgo(12) },
     // Series en curso con su guía, para ver el panel de inicio y el +1.
     serie("the bear", "The Bear", "jugando", 3, 4, [10, 10, 10], true, null),
@@ -214,6 +217,7 @@ function save() {
 export function resetPreview() {
   try {
     localStorage.removeItem(STORE);
+    localStorage.removeItem(HOME_HIDDEN);
   } catch {
     /* nada que borrar */
   }
@@ -285,6 +289,19 @@ export async function previewInvoke<T>(cmd: string, args: Args = {}): Promise<T>
           .sort((a, b) => a.name.localeCompare(b.name, "es", { sensitivity: "base" })),
       );
     }
+    case "get_home_hidden":
+      try {
+        return r(JSON.parse(localStorage.getItem(HOME_HIDDEN) ?? "[]") as string[]);
+      } catch {
+        return r([] as string[]);
+      }
+    case "set_home_hidden":
+      try {
+        localStorage.setItem(HOME_HIDDEN, JSON.stringify(args.keys ?? []));
+      } catch {
+        /* sin almacenamiento */
+      }
+      return r(undefined);
     case "set_status":
       await update(args, (g) => (g.status = (args.status as Game["status"]) ?? null));
       return r(undefined);
