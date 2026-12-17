@@ -90,6 +90,9 @@ pub struct WatchInfo {
     pub rent: Vec<String>,
     pub buy: Vec<String>,
     pub updated_at: i64,
+    /// None: datos de TMDB. "busqueda": sacado por el modelo local de una búsqueda web.
+    #[serde(default)]
+    pub source: Option<String>,
 }
 
 #[derive(Deserialize)]
@@ -145,6 +148,7 @@ pub fn parse_providers(body: &str, tmdb_id: i64, country: &str, now: i64) -> App
         rent: names(c.rent),
         buy: names(c.buy),
         updated_at: now,
+        source: None,
     })
 }
 

@@ -22,6 +22,7 @@ export default function SettingsView({ onChanged, onError }: Props) {
   const [ollama, setOllama] = useState<OllamaStatus | null>(null);
   const [ollamaUrl, setOllamaUrl] = useState("");
   const [ollamaModel, setOllamaModel] = useState("");
+  const [searchKey, setSearchKey] = useState("");
 
   const load = async () => {
     const s = await api.getSettings();
@@ -53,6 +54,14 @@ export default function SettingsView({ onChanged, onError }: Props) {
       const o = await api.saveOllamaSettings(ollamaUrl, ollamaModel);
       setOllama(o);
       return ollamaText(o);
+    });
+
+  const saveSearchKey = () =>
+    task("ollama-search", async () => {
+      await api.saveOllamaSearchKey(searchKey);
+      const cleared = !searchKey.trim();
+      setSearchKey("");
+      return cleared ? "Búsqueda web desactivada." : "Búsqueda web de Ollama conectada.";
     });
 
   const pullOllama = () =>
@@ -122,6 +131,11 @@ export default function SettingsView({ onChanged, onError }: Props) {
         const s = await api.fetchMissingMetadata("serie");
         const m = await api.fetchMissingMetadata("pelicula");
         msg += ` Fichas y dónde verlas: ${s.found + m.found} encontradas, ${s.notFound + m.notFound} sin coincidencia.`;
+      } else if (settings?.watchSearchConfigured) {
+        // Sin TMDB, el modelo local busca dónde ver lo pendiente o en curso.
+        const s = await api.syncWatch("serie");
+        const m = await api.syncWatch("pelicula");
+        msg += ` Dónde verlas, buscado con el modelo local: ${s.updated + m.updated} títulos.`;
       }
       return msg;
     });
@@ -365,6 +379,26 @@ export default function SettingsView({ onChanged, onError }: Props) {
             disabled={!!busy || !ollama?.reachable || ollama.modelInstalled}
           >
             {busy === "ollama-pull" ? "Descargando… puede tardar varios minutos" : "Descargar modelo"}
+          </button>
+        </div>
+        <p className="hint">
+          <strong>Dónde ver series y películas con el modelo local.</strong> Con la búsqueda web de Ollama, el modelo busca
+          dónde ver cada película pendiente y cada serie pendiente o en curso, y resume los resultados. Se usa al añadir,
+          al importar el Excel y con "Actualizar dónde verlo" cuando no hay TMDB o el título no tiene ficha. Es gratis
+          con una cuenta de Ollama:{" "}
+          <a href="#" onClick={(e) => (e.preventDefault(), openExternal("https://ollama.com/settings/keys"))}>
+            crea una clave aquí
+          </a>
+          . Solo se envía el título que se busca.
+          {settings?.watchSearchConfigured && " La búsqueda web ya está conectada."}
+        </p>
+        <label>
+          Clave de búsqueda web de Ollama
+          <input type="password" value={searchKey} onChange={(e) => setSearchKey(e.target.value)} autoComplete="off" />
+        </label>
+        <div className="actions">
+          <button onClick={saveSearchKey} disabled={!!busy || (!searchKey.trim() && !settings?.watchSearchConfigured)}>
+            {busy === "ollama-search" ? "Comprobando…" : searchKey.trim() || !settings?.watchSearchConfigured ? "Guardar y comprobar" : "Quitar clave"}
           </button>
         </div>
       </section>

@@ -97,6 +97,8 @@ export interface WatchInfo {
   rent: string[];
   buy: string[];
   updatedAt: number;
+  /** null: TMDB. "busqueda": sacado por el modelo local de una búsqueda web. */
+  source?: string | null;
 }
 
 /** Resumen corto de dónde ver algo: primero suscripciones, luego gratis, luego alquiler o compra. */
@@ -160,6 +162,7 @@ export interface Settings {
   steamLastSync: number | null;
   igdbConfigured: boolean;
   tmdbConfigured: boolean;
+  watchSearchConfigured: boolean;
   consoles: string[];
 }
 
@@ -303,6 +306,7 @@ export const api = {
   ollamaStatus: () => invoke<OllamaStatus>("ollama_status"),
   saveOllamaSettings: (url: string, model: string) => invoke<OllamaStatus>("save_ollama_settings", { url, model }),
   pullOllamaModel: () => invoke<OllamaStatus>("pull_ollama_model"),
+  saveOllamaSearchKey: (key: string) => invoke<void>("save_ollama_search_key", { key }),
   backlogChat: (messages: ChatMessage[]) => invoke<string>("backlog_chat", { messages }),
 };
 

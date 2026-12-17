@@ -9,6 +9,7 @@ use serde::{Deserialize, Serialize};
 use serde_json::json;
 
 use crate::db::GameView;
+use crate::tmdb::WatchInfo;
 use crate::error::{AppError, AppResult};
 use crate::kinds;
 
@@ -128,7 +129,6 @@ pub async fn chat(
     system: &str,
     history: &[ChatMessage],
 ) -> AppResult<String> {
-    let url = base(url);
     let mut messages = vec![ChatMessage { role: "system".into(), content: system.to_owned() }];
     messages.extend(
         history
@@ -138,13 +138,19 @@ pub async fn chat(
     );
     // Sin "modo razonamiento": contesta mucho antes y para esto no hace falta.
     // Ollama corta por defecto el contexto a unos pocos miles de tokens; el backlog entero no cabría.
-    let mut body = json!({
+    let body = json!({
         "model": model,
         "messages": messages,
         "stream": false,
         "think": false,
         "options": { "num_ctx": 16384 },
     });
+    post_chat(http, url, model, body).await
+}
+
+/// Llama a /api/chat y devuelve el texto de la respuesta.
+async fn post_chat(http: &reqwest::Client, url: &str, model: &str, mut body: serde_json::Value) -> AppResult<String> {
+    let url = base(url);
     for attempt in 0..2 {
         let resp = http
             .post(format!("{url}/api/chat"))
@@ -152,7 +158,13 @@ pub async fn chat(
             .json(&body)
             .send()
             .await
-            .map_err(|e| if e.is_timeout() { AppError::Invalid("El modelo ha tardado demasiado en contestar.".into()) } else { unreachable(&url) })?;
+            .map_err(|e| {
+                if e.is_timeout() {
+                    AppError::Invalid("El modelo ha tardado demasiado en contestar.".into())
+                } else {
+                    unreachable(&url)
+                }
+            })?;
         if resp.status().is_success() {
             let r: ChatResponse = resp.json().await?;
             return Ok(strip_thinking(&r.message.content));
@@ -162,7 +174,9 @@ pub async fn chat(
         let msg = serde_json::from_str::<ErrorBody>(&text).map(|e| e.error).unwrap_or(text);
         // Modelos sin razonamiento rechazan el parámetro "think": se repite sin él.
         if attempt == 0 && msg.contains("think") {
-            body.as_object_mut().map(|o| o.remove("think"));
+            if let Some(o) = body.as_object_mut() {
+                o.remove("think");
+            }
             continue;
         }
         if code.as_u16() == 404 {
@@ -182,6 +196,154 @@ fn strip_thinking(text: &str) -> String {
         return answer.trim().to_owned();
     }
     t.to_owned()
+}
+
+const WEB_SEARCH: &str = "https://ollama.com/api/web_search";
+pub const SEARCH_SOURCE: &str = "busqueda";
+
+#[derive(Debug, Deserialize)]
+pub struct SearchResult {
+    #[serde(default)]
+    pub title: String,
+    #[serde(default)]
+    pub url: String,
+    #[serde(default)]
+    pub content: String,
+}
+
+#[derive(Deserialize)]
+struct SearchResponse {
+    #[serde(default)]
+    results: Vec<SearchResult>,
+}
+
+/// Búsqueda web de Ollama (gratis con una cuenta de ollama.com y su clave).
+pub async fn web_search(http: &reqwest::Client, api_key: &str, query: &str) -> AppResult<Vec<SearchResult>> {
+    // Para probar contra un servidor simulado.
+    let endpoint = std::env::var("OLLAMA_WEB_SEARCH_URL").unwrap_or_else(|_| WEB_SEARCH.into());
+    let resp = http
+        .post(endpoint)
+        .bearer_auth(api_key)
+        .timeout(Duration::from_secs(30))
+        .json(&json!({ "query": query, "max_results": 6 }))
+        .send()
+        .await?;
+    if resp.status() == reqwest::StatusCode::UNAUTHORIZED || resp.status() == reqwest::StatusCode::FORBIDDEN {
+        return Err(AppError::Invalid(
+            "Ollama rechazó la clave de búsqueda. Crea otra en ollama.com/settings/keys.".into(),
+        ));
+    }
+    let r: SearchResponse = resp.error_for_status()?.json().await?;
+    Ok(r.results)
+}
+
+/// Lo que el modelo extrae de los resultados de búsqueda.
+#[derive(Debug, Default, Deserialize, PartialEq)]
+pub struct Providers {
+    #[serde(default)]
+    pub flatrate: Vec<String>,
+    #[serde(default)]
+    pub free: Vec<String>,
+    #[serde(default)]
+    pub rent: Vec<String>,
+    #[serde(default)]
+    pub buy: Vec<String>,
+}
+
+fn country_name(code: &str) -> &str {
+    match code {
+        "ES" => "España",
+        "MX" => "México",
+        "AR" => "Argentina",
+        "US" => "Estados Unidos",
+        other => other,
+    }
+}
+
+pub fn watch_query(kind: &str, title: &str, year: Option<i64>, country: &str) -> String {
+    let what = if kind == kinds::SERIES { "serie" } else { "película" };
+    let year = year.map(|y| format!(" ({y})")).unwrap_or_default();
+    format!("dónde ver {what} {title}{year} streaming {}", country_name(country))
+}
+
+fn watch_prompt(kind: &str, title: &str, year: Option<i64>, country: &str, results: &[SearchResult]) -> String {
+    let what = if kind == kinds::SERIES { "la serie" } else { "la película" };
+    let year = year.map(|y| format!(" ({y})")).unwrap_or_default();
+    let mut p = format!(
+        "Con estos resultados de búsqueda, di en qué servicios se puede ver {what} «{title}»{year} en {}. \
+         Usa solo lo que digan los resultados; si no lo dicen, deja la lista vacía. Usa nombres cortos de \
+         servicio (Netflix, Prime Video, Disney+, Max, Movistar Plus+, Filmin, SkyShowtime, Apple TV, \
+         Google Play, Rakuten TV, Pluto TV…). \
+         flatrate = incluida en una suscripción; free = gratis; rent = alquiler; buy = compra.\n\n",
+        country_name(country)
+    );
+    for r in results {
+        let snippet: String = r.content.chars().take(700).collect();
+        p.push_str(&format!("### {}\n{}\n{}\n\n", r.title, r.url, snippet));
+    }
+    p
+}
+
+fn clean(list: Vec<String>) -> Vec<String> {
+    let mut out: Vec<String> = Vec::new();
+    for s in list.into_iter().map(|s| s.trim().to_owned()).filter(|s| !s.is_empty() && s.len() < 40) {
+        if !out.iter().any(|o| o.eq_ignore_ascii_case(&s)) {
+            out.push(s);
+        }
+    }
+    out
+}
+
+/// Busca en la web dónde ver un título y deja que el modelo local lo resuma.
+#[allow(clippy::too_many_arguments)]
+pub async fn find_watch(
+    http: &reqwest::Client,
+    url: &str,
+    model: &str,
+    api_key: &str,
+    kind: &str,
+    title: &str,
+    year: Option<i64>,
+    country: &str,
+    now: i64,
+) -> AppResult<WatchInfo> {
+    let results = web_search(http, api_key, &watch_query(kind, title, year, country)).await?;
+    let link = results
+        .iter()
+        .find(|r| r.url.contains("justwatch.com"))
+        .or(results.first())
+        .map(|r| r.url.clone());
+    let providers = if results.is_empty() {
+        Providers::default()
+    } else {
+        let list = json!({ "type": "array", "items": { "type": "string" } });
+        let schema = json!({
+            "type": "object",
+            "properties": { "flatrate": list, "free": list, "rent": list, "buy": list },
+            "required": ["flatrate", "free", "rent", "buy"],
+        });
+        let body = json!({
+            "model": model,
+            "messages": [{ "role": "user", "content": watch_prompt(kind, title, year, country, &results) }],
+            "stream": false,
+            "think": false,
+            "format": schema,
+            "options": { "temperature": 0, "num_ctx": 8192 },
+        });
+        let text = post_chat(http, url, model, body).await?;
+        serde_json::from_str::<Providers>(text.trim()).unwrap_or_default()
+    };
+    Ok(WatchInfo {
+        tmdb_id: 0,
+        country: country.to_owned(),
+        link,
+        flatrate: clean(providers.flatrate),
+        free: clean(providers.free),
+        rent: clean(providers.rent),
+        buy: clean(providers.buy),
+        updated_at: now,
+        source: Some(SEARCH_SOURCE.into()),
+    })
 }
 
 fn effective_minutes(g: &GameView) -> i64 {
@@ -315,6 +477,21 @@ mod tests {
     }
 
     #[test]
+    fn watch_query_and_clean() {
+        assert_eq!(
+            watch_query(kinds::MOVIE, "Highlander", Some(1986), "ES"),
+            "dónde ver película Highlander (1986) streaming España"
+        );
+        assert_eq!(
+            clean(vec![" Netflix ".into(), "netflix".into(), "".into(), "Prime Video".into()]),
+            vec!["Netflix".to_string(), "Prime Video".to_string()]
+        );
+        let p: Providers = serde_json::from_str(r#"{"flatrate":["Max"],"free":[],"rent":["Apple TV"],"buy":[]}"#).unwrap();
+        assert_eq!(p.flatrate, vec!["Max"]);
+        assert_eq!(p.rent, vec!["Apple TV"]);
+    }
+
+    #[test]
     fn thinking_is_removed() {
         assert_eq!(strip_thinking("<think>hmm</think>\n\nJuega a X"), "Juega a X");
         assert_eq!(strip_thinking(" Hola "), "Hola");
@@ -345,5 +522,8 @@ mod live {
         .unwrap();
         println!("{reply}");
         assert!(!reply.is_empty());
+        let info = find_watch(&http, &url, &model, "clave", kinds::MOVIE, "Highlander", Some(1986), "ES", 1).await.unwrap();
+        println!("{info:?}");
+        assert_eq!(info.source.as_deref(), Some(SEARCH_SOURCE));
     }
 }

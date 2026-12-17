@@ -36,6 +36,7 @@ const KEY_TMDB: &str = "tmdb.key";
 const KEY_COUNTRY: &str = "watch.country";
 const KEY_OLLAMA_URL: &str = "ollama.url";
 const KEY_OLLAMA_MODEL: &str = "ollama.model";
+const KEY_OLLAMA_SEARCH: &str = "ollama.search_key";
 
 #[derive(Serialize)]
 #[serde(rename_all = "camelCase")]
@@ -45,6 +46,8 @@ struct Settings {
     steam_last_sync: Option<i64>,
     igdb_configured: bool,
     tmdb_configured: bool,
+    /// Clave de búsqueda web de Ollama: el modelo local puede buscar dónde ver.
+    watch_search_configured: bool,
     consoles: Vec<&'static str>,
 }
 
@@ -56,6 +59,7 @@ fn get_settings(state: State<'_, AppState>) -> AppResult<Settings> {
         steam_last_sync: state.db.get_setting(KEY_STEAM_SYNC)?.and_then(|v| v.parse().ok()),
         igdb_configured: igdb_credentials(&state.db)?.is_some(),
         tmdb_configured: state.db.get_setting(KEY_TMDB)?.is_some(),
+        watch_search_configured: state.db.get_setting(KEY_OLLAMA_SEARCH)?.is_some(),
         consoles: igdb::CONSOLES.iter().map(|c| c.0).collect(),
     })
 }
@@ -211,8 +215,10 @@ async fn add_wish(
     // Portada: IGDB o TMDB según el tipo; para juegos, si no, la tienda de Steam. Si falla no pasa nada.
     let title = title.trim();
     let meta = find_meta(&state, kind, title, console.as_deref()).await.ok().flatten();
-    if let (Some(m), true) = (&meta, kind != kinds::GAME) {
-        let _ = update_watch(&state, kind, kinds::own_platform(kind), &id, m.igdb_id).await;
+    if kind != kinds::GAME {
+        let tmdb_id = meta.as_ref().map(|m| m.igdb_id);
+        let year = meta.as_ref().and_then(|m| m.release_year);
+        let _ = update_watch(&state, kind, kinds::own_platform(kind), &id, tmdb_id, title, year).await;
     }
     let mut cover = meta.and_then(|m| m.cover_url);
     if cover.is_none() && kind == kinds::GAME {
@@ -257,7 +263,7 @@ async fn apply_metadata(state: State<'_, AppState>, platform: String, external_i
     save_meta(&state.db, &platform, &external_id, None, &meta)?;
     let kind = kinds::kind_of(&platform);
     if kind != kinds::GAME {
-        update_watch(&state, kind, &platform, &external_id, meta.igdb_id).await?;
+        update_watch(&state, kind, &platform, &external_id, Some(meta.igdb_id), &meta.name, meta.release_year).await?;
     }
     Ok(())
 }
@@ -266,15 +272,38 @@ fn country(db: &Db) -> AppResult<String> {
     Ok(db.get_setting(KEY_COUNTRY)?.unwrap_or_else(|| "ES".into()))
 }
 
-/// Consulta en TMDB dónde ver un título y lo guarda. Sin clave de TMDB no hace nada.
-async fn update_watch(state: &AppState, kind: &str, platform: &str, external_id: &str, tmdb_id: i64) -> AppResult<bool> {
-    let Some(key) = state.db.get_setting(KEY_TMDB)? else { return Ok(false) };
-    let info = state
-        .tmdb
-        .watch_providers(&state.http, &key, kind, tmdb_id, &country(&state.db)?)
-        .await?;
+/// Dónde ver un título, y lo guarda. Con clave de TMDB y ficha, usa TMDB (datos exactos de JustWatch).
+/// Si no, y hay clave de búsqueda de Ollama, el modelo local lo saca de una búsqueda web.
+/// Devuelve false si no hay ninguna de las dos.
+async fn update_watch(
+    state: &AppState,
+    kind: &str,
+    platform: &str,
+    external_id: &str,
+    tmdb_id: Option<i64>,
+    title: &str,
+    year: Option<i64>,
+) -> AppResult<bool> {
+    let country = country(&state.db)?;
+    if let (Some(key), Some(id)) = (state.db.get_setting(KEY_TMDB)?, tmdb_id.filter(|id| *id > 0)) {
+        let info = state.tmdb.watch_providers(&state.http, &key, kind, id, &country).await?;
+        state.db.set_watch(platform, external_id, &info)?;
+        return Ok(true);
+    }
+    let Some(search_key) = state.db.get_setting(KEY_OLLAMA_SEARCH)? else { return Ok(false) };
+    let (url, model) = ollama_config(&state.db)?;
+    let info = ollama::find_watch(&state.http, &url, &model, &search_key, kind, title, year, &country, db::now()).await?;
     state.db.set_watch(platform, external_id, &info)?;
     Ok(true)
+}
+
+/// Películas pendientes, y series pendientes o en curso: lo que interesa saber dónde ver.
+fn wants_watch(kind: &str, status: Option<&str>) -> bool {
+    match status {
+        None | Some("sin_empezar") => true,
+        Some("jugando" | "en_pausa" | "live_service") => kind == kinds::SERIES,
+        _ => false,
+    }
 }
 
 #[derive(Serialize)]
@@ -292,25 +321,47 @@ async fn sync_watch(state: State<'_, AppState>, kind: String) -> AppResult<Watch
     if kind == kinds::GAME {
         return Err(AppError::Invalid("Dónde verlo solo aplica a series y películas".into()));
     }
-    if state.db.get_setting(KEY_TMDB)?.is_none() {
-        return Err(AppError::Invalid("Conecta TMDB en Ajustes para saber dónde ver series y películas".into()));
+    let tmdb = state.db.get_setting(KEY_TMDB)?.is_some();
+    let search = state.db.get_setting(KEY_OLLAMA_SEARCH)?.is_some();
+    if !tmdb && !search {
+        return Err(AppError::Invalid(
+            "Para saber dónde ver, conecta TMDB o la búsqueda web de Ollama en Ajustes".into(),
+        ));
     }
-    let mut targets: Vec<(String, String, i64)> = Vec::new();
+    struct Target {
+        platform: String,
+        id: String,
+        tmdb_id: Option<i64>,
+        title: String,
+        year: Option<i64>,
+    }
+    let mut targets: Vec<Target> = Vec::new();
     let mut summary = WatchSummary { updated: 0, without_meta: 0 };
     for g in state.db.list_games()?.into_iter().filter(|g| g.kind == kind) {
-        match g.meta.as_ref().map(|m| m.igdb_id).or(g.watch.as_ref().map(|w| w.tmdb_id)) {
-            Some(id) => targets.push((g.platform, g.external_id, id)),
-            None => summary.without_meta += 1,
+        let tmdb_id = g.meta.as_ref().map(|m| m.igdb_id).or(g.watch.as_ref().map(|w| w.tmdb_id)).filter(|id| *id > 0);
+        let year = g.meta.as_ref().and_then(|m| m.release_year);
+        if tmdb && tmdb_id.is_some() {
+            targets.push(Target { platform: g.platform, id: g.external_id, tmdb_id, title: g.title, year });
+        } else if search && wants_watch(kind, g.status.as_deref()) {
+            // La búsqueda con el modelo es más lenta: solo lo pendiente o en curso.
+            targets.push(Target { platform: g.platform, id: g.external_id, tmdb_id: None, title: g.title, year });
+        } else if tmdb_id.is_none() && wants_watch(kind, g.status.as_deref()) {
+            summary.without_meta += 1;
         }
     }
     for w in state.db.list_wishlist()?.into_iter().filter(|w| w.kind == kind) {
-        if let Some(info) = &w.watch {
-            targets.push((w.platform, w.external_id, info.tmdb_id));
+        let tmdb_id = w.watch.as_ref().map(|i| i.tmdb_id).filter(|id| *id > 0);
+        if (tmdb && tmdb_id.is_some()) || search {
+            targets.push(Target { platform: w.platform, id: w.external_id, tmdb_id, title: w.title, year: None });
         }
     }
-    for (platform, id, tmdb_id) in targets {
-        if update_watch(&state, kind, &platform, &id, tmdb_id).await? {
-            summary.updated += 1;
+    for t in targets {
+        match update_watch(&state, kind, &t.platform, &t.id, t.tmdb_id, &t.title, t.year).await {
+            Ok(true) => summary.updated += 1,
+            Ok(false) => {}
+            // Un fallo de Ollama (no abierto, sin modelo) se repetiría en todos: se corta aquí.
+            Err(e) if t.tmdb_id.is_none() => return Err(e),
+            Err(_) => {}
         }
         tokio::time::sleep(Duration::from_millis(60)).await;
     }
@@ -327,12 +378,14 @@ async fn refresh_watch(state: State<'_, AppState>, platform: String, external_id
         .into_iter()
         .find(|g| g.platform == platform && g.external_id == external_id)
         .ok_or_else(|| AppError::Invalid("No encuentro ese elemento".into()))?;
-    let tmdb_id = item
-        .meta
-        .map(|m| m.igdb_id)
-        .ok_or_else(|| AppError::Invalid("Primero busca su ficha para saber dónde verlo".into()))?;
-    if !update_watch(&state, kind, &platform, &external_id, tmdb_id).await? {
-        return Err(AppError::Invalid("Conecta TMDB en Ajustes".into()));
+    let tmdb_id = item.meta.as_ref().map(|m| m.igdb_id);
+    let year = item.meta.as_ref().and_then(|m| m.release_year);
+    if !update_watch(&state, kind, &platform, &external_id, tmdb_id, &item.title, year).await? {
+        return Err(AppError::Invalid(if state.db.get_setting(KEY_TMDB)?.is_some() {
+            "Primero busca su ficha para saber dónde verlo, o conecta la búsqueda web de Ollama en Ajustes".into()
+        } else {
+            "Conecta TMDB o la búsqueda web de Ollama en Ajustes".into()
+        }));
     }
     Ok(())
 }
@@ -395,7 +448,7 @@ async fn fetch_missing_metadata(state: State<'_, AppState>, kind: String) -> App
             Some(meta) => {
                 save_meta(&state.db, &g.platform, &g.external_id, g.console.as_deref(), meta)?;
                 if kind != kinds::GAME {
-                    let _ = update_watch(&state, kind, &g.platform, &g.external_id, meta.igdb_id).await;
+                    let _ = update_watch(&state, kind, &g.platform, &g.external_id, Some(meta.igdb_id), &g.title, meta.release_year).await;
                 }
                 summary.found += 1;
             }
@@ -417,9 +470,14 @@ fn remove_wish(state: State<'_, AppState>, platform: String, external_id: String
 async fn add_item(state: State<'_, AppState>, kind: String, title: String) -> AppResult<()> {
     let kind = kinds::validate(&kind)?;
     let (platform, id) = state.db.add_own_item(kind, &title)?;
-    if let Ok(Some(meta)) = find_meta(&state, kind, title.trim(), None).await {
-        save_meta(&state.db, &platform, &id, None, &meta)?;
-        let _ = update_watch(&state, kind, &platform, &id, meta.igdb_id).await;
+    let meta = find_meta(&state, kind, title.trim(), None).await.ok().flatten();
+    if let Some(meta) = &meta {
+        save_meta(&state.db, &platform, &id, None, meta)?;
+    }
+    if kind != kinds::GAME {
+        let tmdb_id = meta.as_ref().map(|m| m.igdb_id);
+        let year = meta.as_ref().and_then(|m| m.release_year);
+        let _ = update_watch(&state, kind, &platform, &id, tmdb_id, title.trim(), year).await;
     }
     Ok(())
 }
@@ -528,6 +586,17 @@ async fn pull_ollama_model(state: State<'_, AppState>) -> AppResult<ollama::Stat
     Ok(ollama::status(&state.http, &url, &model).await)
 }
 
+/// Guarda la clave de búsqueda web de Ollama tras probarla. Vacía la borra.
+#[tauri::command]
+async fn save_ollama_search_key(state: State<'_, AppState>, key: String) -> AppResult<()> {
+    let key = key.trim();
+    if key.is_empty() {
+        return state.db.delete_setting(KEY_OLLAMA_SEARCH);
+    }
+    ollama::web_search(&state.http, key, "Akira película").await?;
+    state.db.set_setting(KEY_OLLAMA_SEARCH, key)
+}
+
 /// Una vuelta del chat del backlog: recibe la conversación y devuelve la respuesta.
 #[tauri::command]
 async fn backlog_chat(state: State<'_, AppState>, messages: Vec<ollama::ChatMessage>) -> AppResult<String> {
@@ -588,7 +657,23 @@ pub fn run() {
             save_ollama_settings,
             pull_ollama_model,
             backlog_chat,
+            save_ollama_search_key,
         ])
         .run(tauri::generate_context!())
         .expect("error al arrancar la aplicación");
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn watch_targets() {
+        assert!(wants_watch(kinds::MOVIE, None));
+        assert!(wants_watch(kinds::MOVIE, Some("sin_empezar")));
+        assert!(!wants_watch(kinds::MOVIE, Some("completado")));
+        assert!(wants_watch(kinds::SERIES, Some("jugando")));
+        assert!(wants_watch(kinds::SERIES, Some("live_service")));
+        assert!(!wants_watch(kinds::SERIES, Some("abandonado")));
+    }
 }

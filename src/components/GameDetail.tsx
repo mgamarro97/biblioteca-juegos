@@ -199,7 +199,7 @@ export default function GameDetail({ kind, game, allTags, onClose, onChanged, on
             <strong>Dónde verla</strong>
             <button onClick={() => run(() => api.refreshWatch(k))}>Actualizar</button>
           </div>
-          {!game.watch && <p className="hint">Sin datos todavía. Busca su ficha y pulsa Actualizar.</p>}
+          {!game.watch && <p className="hint">Sin datos todavía. Pulsa Actualizar.</p>}
           {game.watch && (
             <>
               {[
@@ -223,7 +223,9 @@ export default function GameDetail({ kind, game, allTags, onClose, onChanged, on
                     Ver enlaces
                   </a>
                 )}{" "}
-                Datos de JustWatch vía TMDB, actualizados el{" "}
+                {game.watch.source === "busqueda"
+                  ? "Según una búsqueda web resumida por el modelo local, el"
+                  : "Datos de JustWatch vía TMDB, actualizados el"}{" "}
                 {new Date(game.watch.updatedAt * 1000).toLocaleDateString("es-ES")}.
               </p>
             </>

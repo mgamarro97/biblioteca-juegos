@@ -93,7 +93,7 @@ export default function Library({ kind, games, tags, onChanged, onError, backlog
       const r = await api.syncWatch(kind);
       setMessage(
         `Actualizado dónde ver ${r.updated} títulos.` +
-          (r.withoutMeta ? ` ${r.withoutMeta} no tienen ficha de TMDB todavía: búscala desde Ajustes o desde su ficha.` : ""),
+          (r.withoutMeta ? ` ${r.withoutMeta} pendientes no tienen ficha de TMDB todavía: búscala desde Ajustes o desde su ficha.` : ""),
       );
       await onChanged();
     } catch (e) {
@@ -125,7 +125,7 @@ export default function Library({ kind, games, tags, onChanged, onError, backlog
         (!service || watchServices(g.watch).includes(service)) &&
         (!status || (status === "_none" ? g.status == null : g.status === status)) &&
         (!tag || g.tags.includes(tag)) &&
-        (!year || String(g.completedYear) === year),
+        (isGame || !year || String(g.completedYear) === year),
     );
     const byTitle = (a: Game, b: Game) => a.title.localeCompare(b.title, "es", { sensitivity: "base" });
     switch (sort) {
@@ -206,14 +206,17 @@ export default function Library({ kind, games, tags, onChanged, onError, backlog
               </option>
             ))}
           </select>
-          <select value={year} onChange={(e) => setYear(e.target.value)}>
-            <option value="">Cualquier año</option>
-            {years.map((y) => (
-              <option key={y} value={y}>
-                Terminado en {y}
-              </option>
-            ))}
-          </select>
+          {/* En juegos no se filtra por año. */}
+          {!isGame && (
+            <select value={year} onChange={(e) => setYear(e.target.value)}>
+              <option value="">Cualquier año</option>
+              {years.map((y) => (
+                <option key={y} value={y}>
+                  Terminado en {y}
+                </option>
+              ))}
+            </select>
+          )}
           <select value={tag} onChange={(e) => setTag(e.target.value)}>
             <option value="">Todas las etiquetas</option>
             {kindTags.map((t) => (
@@ -229,7 +232,7 @@ export default function Library({ kind, games, tags, onChanged, onError, backlog
             {isGame && <option value="reciente">Orden: jugado recientemente</option>}
           </select>
           {!isGame && (
-            <button onClick={syncWatch} disabled={syncing} title="Consulta en TMDB dónde ver cada título">
+            <button onClick={syncWatch} disabled={syncing} title="Consulta dónde ver cada título (TMDB o búsqueda con el modelo local)">
               {syncing ? "Actualizando…" : "Actualizar dónde verlo"}
             </button>
           )}

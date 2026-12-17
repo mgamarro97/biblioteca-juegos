@@ -11,7 +11,7 @@ de tu ordenador: se guardan en la base de datos local de la app.
 | [3b. Conectar TMDB](#3b-conectar-tmdb) | Pósters y fichas de series y películas | Muy recomendable |
 | [4. Importar tu Excel](#4-importar-tu-excel) | Historial de juegos, series y películas | No |
 | [5. Buscar fichas y portadas](#5-buscar-fichas-y-portadas) | Portadas de los juegos del Excel | No |
-| [6. Chat del backlog con Ollama](#6-chat-del-backlog-con-ollama) | Que te ayude a elegir a qué jugar | No |
+| [6. Chat del backlog con Ollama](#6-chat-del-backlog-con-ollama) | Elegir a qué jugar y dónde ver series y películas | No |
 
 ## 1. Instalar la app
 
@@ -148,6 +148,19 @@ El modelo por defecto es `qwen3.5:9b`, que va bien con una gráfica de 8 GB o co
 escribe `qwen3.5:4b` en **Modelo**, guarda y descárgalo. Puedes usar cualquier otro modelo que tengas en Ollama.
 La primera respuesta tarda más porque Ollama tiene que cargar el modelo en memoria.
 
+### Dónde ver series y películas con el modelo local
+
+El mismo modelo puede averiguar dónde ver tus películas pendientes y tus series pendientes o en curso. Hace una
+búsqueda web rápida con la búsqueda de Ollama y resume los resultados en suscripción, gratis, alquiler y compra.
+
+1. Crea una cuenta gratuita en <https://ollama.com> y genera una clave en <https://ollama.com/settings/keys>.
+2. Pégala en **Ajustes → Chat del backlog → Clave de búsqueda web de Ollama** y pulsa **Guardar y comprobar**.
+
+Se usa al añadir una serie o película, al importar el Excel y con **Actualizar dónde verlo**, siempre que no haya
+TMDB o el título no tenga ficha de TMDB. Si tienes las dos cosas, TMDB manda porque sus datos son exactos. Solo se
+envía a ollama.com el título que se busca. Al ser un resumen de una búsqueda, puede equivocarse: la ficha enlaza
+al resultado para comprobarlo.
+
 ## Dónde se guardan tus datos
 
 Todo está en `%APPDATA%\com.mgamarro.bibliotecajuegos\biblioteca.sqlite3`, con tus claves de Steam e IGDB. Para
@@ -166,3 +179,4 @@ hacer una copia de seguridad, cierra la app y copia ese fichero. Para empezar de
 | Un juego no tiene portada | Ábrelo y usa "Buscar ficha y portada" con otro nombre. |
 | "No encuentro Ollama" en el chat | Abre Ollama (icono de la llama en la bandeja) o reinstálalo; revisa la dirección en Ajustes. |
 | El chat tarda mucho o va muy lento | Prueba un modelo más pequeño, como `qwen3.5:4b`. |
+| "Ollama rechazó la clave de búsqueda" | Crea otra clave en <https://ollama.com/settings/keys> y guárdala de nuevo. |

@@ -140,6 +140,7 @@ export async function previewInvoke<T>(cmd: string, args: Args = {}): Promise<T>
         steamLastSync: null,
         igdbConfigured: false,
         tmdbConfigured: false,
+        watchSearchConfigured: false,
         consoles: ["PC", "PS2", "PS3", "GBA", "NDS", "3DS", "Switch"],
       } satisfies Settings);
     case "list_games":
@@ -273,6 +274,8 @@ export async function previewInvoke<T>(cmd: string, args: Args = {}): Promise<T>
         modelInstalled: true,
         models: ["qwen3.5:9b"],
       } satisfies OllamaStatus);
+    case "save_ollama_search_key":
+      return onlyInApp("La búsqueda web de Ollama");
     case "backlog_chat": {
       // Sin modelo en el navegador: respuesta de ejemplo con tres juegos del backlog.
       await new Promise((ok) => setTimeout(ok, 900));
