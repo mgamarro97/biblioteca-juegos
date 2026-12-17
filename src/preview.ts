@@ -1,7 +1,7 @@
 // Modo vista previa: cuando la interfaz se abre en un navegador normal (fuera de la app),
 // los comandos se resuelven aquí con datos de ejemplo guardados en localStorage.
 // Sirve para enseñar y revisar la UI sin instalar nada.
-import type { Game, ImportPreview, ImportSummary, Kind, OllamaStatus, Settings, SyncResult, Tag, Wish } from "./api";
+import type { Game, ImportPreview, ImportSummary, Kind, OllamaStatus, PriceSync, Settings, SyncResult, Tag, Wish } from "./api";
 
 const kindOf = (platform: string): Kind =>
   platform.endsWith("_serie") ? "serie" : platform.endsWith("_pelicula") ? "pelicula" : "juego";
@@ -98,6 +98,38 @@ async function load(): Promise<State> {
   // Datos guardados por versiones anteriores de la vista previa: sin tipo.
   state.games.forEach((g) => (g.kind ??= kindOf(g.platform)));
   state.wishes.forEach((w) => (w.kind ??= kindOf(w.platform)));
+  // Guía de capítulos inventada para probar el +1 (en la app sale de TMDB o de una búsqueda).
+  state.games
+    .filter((g) => g.kind === "serie" && !g.episodes)
+    .forEach((g) => {
+      const h = [...g.title].reduce((a, c) => (a * 31 + c.charCodeAt(0)) >>> 0, 7);
+      const n = Math.max(g.season ?? 1, 1) + (h % 2);
+      const ended = h % 3 === 0;
+      g.episodes = {
+        seasons: Array.from({ length: n }, (_, i) => {
+          const episodes = 6 + ((h >> i) % 5);
+          const aired = ended || i < n - 1 ? episodes : Math.max(1, episodes - 2);
+          return { number: i + 1, episodes, aired };
+        }),
+        ended,
+        nextAirDate: ended ? null : "2027-01-15",
+        updatedAt: 0,
+      };
+    });
+  // Un par de juegos que también están en PlayStation o Switch, para ver la suma de horas.
+  state.games
+    .filter((g) => g.kind === "juego" && g.playtimeMinutes > 600 && !g.sources?.length)
+    .slice(0, 2)
+    .forEach((g, i) => {
+      // Los ejemplos vienen del Excel: se hacen pasar por juegos de Steam.
+      if (g.platform.startsWith("manual")) g.platform = "steam";
+      const other = { platform: i === 0 ? "psn" : "nintendo", externalId: `demo-${i}`, title: g.title, playtimeMinutes: 1260 + i * 400, lastPlayed: g.lastPlayed };
+      g.sources = [
+        { platform: g.platform, externalId: g.externalId, title: g.title, playtimeMinutes: g.playtimeMinutes, lastPlayed: g.lastPlayed },
+        other,
+      ].sort((a, b) => b.playtimeMinutes - a.playtimeMinutes);
+      g.playtimeMinutes += other.playtimeMinutes;
+    });
   return state;
 }
 
@@ -123,11 +155,17 @@ type Args = Record<string, unknown>;
 async function update(args: Args, f: (g: Game) => void) {
   const s = await load();
   const g = s.games.find((x) => x.platform === args.platform && x.externalId === args.externalId);
-  if (g) f(g);
+  if (g) {
+    f(g);
+    g.modifiedAt = Math.floor(Date.now() / 1000);
+  }
   save();
 }
 
 const onlyInApp = (what: string) => Promise.reject(`${what} solo funciona en la app instalada. Esto es una vista previa.`);
+
+let previewProvider: "ollama" | "google" = "ollama";
+let previewGg: number | null = null;
 
 export async function previewInvoke<T>(cmd: string, args: Args = {}): Promise<T> {
   const s = await load();
@@ -138,9 +176,22 @@ export async function previewInvoke<T>(cmd: string, args: Args = {}): Promise<T>
         steamApiKeySet: false,
         steamId: null,
         steamLastSync: null,
+        epicAccount: null,
+        epicLastSync: null,
+        psnConnected: false,
+        psnLastSync: null,
+        nintendoConnected: false,
+        nintendoLastSync: null,
+        xboxAccount: null,
+        xboxLastSync: null,
         igdbConfigured: false,
         tmdbConfigured: false,
         watchSearchConfigured: false,
+        aiProvider: previewProvider,
+        geminiKeySet: false,
+        geminiModel: "gemini-3.5-flash-lite",
+        ggdealsKeySet: previewGg != null,
+        ggdealsLastSync: previewGg,
         appVersion: "vista previa",
         consoles: ["PC", "PS2", "PS3", "GBA", "NDS", "3DS", "Switch"],
       } satisfies Settings);
@@ -185,6 +236,34 @@ export async function previewInvoke<T>(cmd: string, args: Args = {}): Promise<T>
       return r(undefined);
     case "save_steam_settings":
       return onlyInApp("Conectar Steam");
+    case "epic_login_url":
+      return r("https://www.epicgames.com/id/login");
+    case "connect_epic":
+      return onlyInApp("Conectar Epic");
+    case "disconnect_epic":
+      return onlyInApp("Desconectar Epic");
+    case "sync_epic":
+      return onlyInApp("Sincronizar Epic") as Promise<T & SyncResult>;
+    case "nintendo_login_url":
+      return r("https://accounts.nintendo.com/");
+    case "xbox_start_login":
+    case "connect_psn":
+    case "connect_nintendo":
+    case "connect_xbox":
+      return onlyInApp("Conectar consolas");
+    case "disconnect_psn":
+    case "disconnect_nintendo":
+    case "disconnect_xbox":
+    case "sync_psn":
+    case "sync_nintendo":
+    case "sync_xbox":
+      return onlyInApp("Sincronizar consolas");
+    case "set_ai_provider":
+      previewProvider = args.provider === "google" ? "google" : "ollama";
+      return r(undefined);
+    case "save_gemini_settings":
+    case "list_gemini_models":
+      return onlyInApp("Conectar Google Gemini");
     case "sync_steam":
       return onlyInApp("Sincronizar Steam") as Promise<T & SyncResult>;
     case "preview_excel_import":
@@ -193,6 +272,36 @@ export async function previewInvoke<T>(cmd: string, args: Args = {}): Promise<T>
       return onlyInApp("Importar el Excel") as Promise<T & ImportSummary>;
     case "sync_wishlists":
       return onlyInApp("Sincronizar deseados");
+    case "save_ggdeals_key":
+      previewGg = String(args.key ?? "").trim() ? Math.floor(Date.now() / 1000) : null;
+      return r(undefined);
+    case "sync_prices": {
+      // Precios inventados a partir del título: en la app vienen de gg.deals.
+      await new Promise((ok) => setTimeout(ok, 600));
+      let found = 0;
+      let notOnSteam = 0;
+      for (const w of s.wishes) {
+        if (w.kind !== "juego" || (w.console && w.console.toLowerCase() !== "pc")) continue;
+        const h = [...w.title].reduce((a, c) => (a * 31 + c.charCodeAt(0)) >>> 0, 7);
+        w.onSteam = w.platform === "steam" ? true : h % 2 !== 0;
+        if (!w.onSteam) notOnSteam++;
+        if (previewGg == null) continue;
+        const retail = 10 + (h % 50) + 0.99;
+        const key = retail * (0.55 + (h % 30) / 100);
+        w.deal = {
+          url: `https://gg.deals/game/${w.title.toLowerCase().replace(/[^a-z0-9]+/g, "-").replace(/^-|-$/g, "")}/`,
+          retail: retail.toFixed(2),
+          keyshop: key.toFixed(2),
+          histRetail: (retail * 0.6).toFixed(2),
+          histKeyshop: (key * 0.8).toFixed(2),
+          currency: "EUR",
+        };
+        found++;
+      }
+      if (previewGg != null) previewGg = Math.floor(Date.now() / 1000);
+      save();
+      return r({ found, missing: 0, notOnSteam, keySet: previewGg != null } satisfies PriceSync);
+    }
     case "add_wish": {
       const title = String(args.title ?? "").trim();
       if (!title) return Promise.reject("Escribe el nombre del juego");
@@ -233,6 +342,13 @@ export async function previewInvoke<T>(cmd: string, args: Args = {}): Promise<T>
       save();
       return r(undefined);
     }
+    case "rename_item":
+      await update(args, (g) => (g.title = String(args.title)));
+      return r(undefined);
+    case "list_hidden":
+      return r([]);
+    case "restore_item":
+      return r(undefined);
     case "delete_item":
       s.games = s.games.filter((g) => !(g.platform === args.platform && g.externalId === args.externalId));
       save();
@@ -298,15 +414,25 @@ export async function previewInvoke<T>(cmd: string, args: Args = {}): Promise<T>
     case "save_ollama_search_key":
       return onlyInApp("La búsqueda web de Ollama");
     case "backlog_chat": {
-      // Sin modelo en el navegador: respuesta de ejemplo con tres juegos del backlog.
+      // Sin modelo en el navegador: respuesta de ejemplo.
       await new Promise((ok) => setTimeout(ok, 900));
+      const note = "(Vista previa: respuesta de ejemplo. En la app contesta el modelo que elijas en Ajustes.)\n\n";
+      if (args.mode === "deseados") {
+        const wants = s.wishes.filter((w) => w.kind === "juego");
+        const picks = [...wants].sort(() => Math.random() - 0.5).slice(0, 3);
+        if (!picks.length) return r("Tu lista de deseados está vacía, ¡nada que comprar de momento!");
+        return r(
+          note + "Yo me pillaría:\n" +
+            picks.map((w, i) => `${i + 1}. ${w.title}: pinta muy de tu estilo.`).join("\n"),
+        );
+      }
       const pending = s.games.filter(
         (g) => g.kind === "juego" && (g.status === "sin_empezar" || (g.status == null && (g.playtimeOverrideMinutes ?? g.playtimeMinutes) === 0)),
       );
       const picks = [...pending].sort(() => Math.random() - 0.5).slice(0, 3);
       if (!picks.length) return r("Tu backlog está vacío, ¡no hay nada que elegir!");
       return r(
-        "(Vista previa: respuesta de ejemplo. En la app contesta Qwen desde tu PC.)\n\nTe propongo:\n" +
+        note + "Te propongo:\n" +
           picks.map((g, i) => `${i + 1}. ${g.title}: encaja con lo que buscas.`).join("\n"),
       );
     }

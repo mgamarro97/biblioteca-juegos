@@ -1,12 +1,14 @@
 # Guía de configuración
 
-Todo lo que hay que preparar para usar la Biblioteca de juegos, en el orden recomendado. Ninguna de estas claves sale
+Todo lo que hay que preparar para usar Media Tracker, en el orden recomendado. Ninguna de estas claves sale
 de tu ordenador: se guardan en la base de datos local de la app.
 
 | Paso | Necesario para | Obligatorio |
 |---|---|---|
 | [1. Instalar la app](#1-instalar-la-app) | Todo | Sí |
 | [2. Conectar Steam](#2-conectar-steam) | Biblioteca, horas y deseados de Steam | No |
+| [2b. Conectar Epic Games](#2b-conectar-epic-games) | Biblioteca y horas de Epic | No |
+| [2c. PlayStation, Xbox y Nintendo Switch](#2c-playstation-xbox-y-nintendo-switch) | Biblioteca y horas de consola | No |
 | [3. Conectar IGDB](#3-conectar-igdb) | Portadas y fichas de juegos de consola | Muy recomendable |
 | [3b. Conectar TMDB](#3b-conectar-tmdb) | Pósters y fichas de series y películas | Muy recomendable |
 | [4. Importar tu Excel](#4-importar-tu-excel) | Historial de juegos, series y películas | No |
@@ -60,6 +62,61 @@ Si Steam no devuelve juegos o deseados, revisa la privacidad de tu perfil en
 <https://steamcommunity.com/my/edit/settings>: "Detalles de juegos" debe estar en Público. Con la clave de tu propia
 cuenta normalmente no hace falta, pero la lista de deseados sí lo necesita a veces.
 
+## 2b. Conectar Epic Games
+
+Epic no da claves API, así que la app se conecta con un código de un solo uso, igual que Heroic o Legendary.
+
+1. En la app, ve a **Ajustes (⚙) → Epic Games** y pulsa **Abre la página de Epic**.
+2. Inicia sesión con tu cuenta de Epic. Al terminar verás una página con un texto parecido a
+   `{"redirectUrl":"…","authorizationCode":"a1b2c3…","sid":null}`.
+3. Copia ese texto entero (o solo el código), pégalo en **Código de Epic** y pulsa **Conectar**.
+4. Pulsa **Sincronizar biblioteca**.
+
+- El código caduca en unos minutos: si da error, vuelve a abrir la página y copia uno nuevo.
+- La app guarda solo una sesión renovable en este ordenador, nunca tu contraseña. **Desconectar** la borra.
+- Se traen tus juegos con sus horas y portadas. Los DLC, bandas sonoras y recursos de Unreal se ignoran.
+- Las horas son las que registra el launcher de Epic; algunos juegos antiguos no las tienen.
+- Los deseados de Epic no se pueden leer por esta vía: añádelos a mano en **Deseados**.
+- Si pasa mucho tiempo sin sincronizar, la sesión caduca y la app te pide conectar de nuevo.
+
+## 2c. PlayStation, Xbox y Nintendo Switch
+
+Están en **Ajustes (⚙) → Integraciones**. Ninguna tiene API pública para esto: la app usa las mismas que sus
+apps móviles, así que si un día cambian puede dejar de funcionar hasta que se actualice la app. Las sesiones se
+guardan solo en tu ordenador.
+
+**PlayStation**
+
+1. Inicia sesión en [playstation.com](https://www.playstation.com/) en tu navegador.
+2. En ese mismo navegador abre <https://ca.account.sony.com/api/v1/ssocookie>. Verás algo como `{"npsso":"…"}`.
+3. Cópialo entero, pégalo en **Código NPSSO** y pulsa **Conectar**. Después, **Sincronizar biblioteca**.
+
+Trae los juegos de PS4 y PS5 con horas y trofeos. Los de PS3/Vita no tienen horas. El código NPSSO no se guarda.
+
+**Xbox**
+
+1. Pulsa **Conectar con Microsoft**. Se abre microsoft.com/link y la app muestra un código.
+2. Escribe el código e inicia sesión con tu cuenta de Microsoft. La app se conecta sola al terminar.
+3. Pulsa **Sincronizar biblioteca**.
+
+Trae juegos de Xbox y de PC con Game Pass, con horas y logros. Las horas se piden juego a juego, solo de los
+que has jugado desde la última vez, así que la primera sincronización tarda más.
+
+**Nintendo Switch**
+
+1. Pulsa **Abre la página de Nintendo** e inicia sesión.
+2. Haz clic derecho en el botón **Elegir a esta persona** y copia la dirección del enlace
+   (empieza por `npf5c38e31cd085304b://`).
+3. Pégala en **Enlace de Nintendo** y pulsa **Conectar**. Después, **Sincronizar biblioteca**.
+
+Trae los juegos de Switch con horas del historial de juego. Nintendo no tiene logros.
+
+**Juegos en varias tiendas**
+
+Si un juego está en varias tiendas (por ejemplo, Steam y PlayStation), la biblioteca lo muestra una sola vez con
+las horas sumadas. En la ficha aparece el desglose por tienda. Los juegos del Excel no se suman: sus datos ya se
+pasan a la tienda al enlazarlos.
+
 ## 3. Conectar IGDB
 
 IGDB es la base de datos de juegos de Twitch. De ahí salen las portadas, el año, los géneros y las consolas, también de
@@ -93,6 +150,15 @@ Como los catálogos cambian, en Series y Películas hay un botón **Actualizar d
 3. Copia la **API Key** (o el **API Read Access Token**, la app acepta los dos).
 4. En la app, ve a **Ajustes (⚙) → Fichas y pósters de series y películas**, pégala y pulsa
    **Guardar y comprobar**.
+
+## 3c. Precios con gg.deals (opcional)
+
+1. Entra en [gg.deals](https://gg.deals/), inicia sesión y genera tu clave de API en **Ajustes** (https://gg.deals/settings/). Es gratis.
+2. En la app: ⚙ → **Precios (gg.deals)** → pega la clave → **Guardar y comprobar**.
+3. En **Deseados** cada juego de PC muestra lo más barato ahora en tienda oficial y en keyshop. Al pasar el ratón ves el mínimo histórico, y al pulsar se abre la ficha de gg.deals.
+4. **Sincronizar deseados** actualiza también los precios. Los juegos de PC que no están en Steam llevan un **!** en la esquina.
+
+Solo se envían a gg.deals los juegos de PC de tu lista de deseados. Límite: 100 juegos por minuto y 1.000 por hora; si tienes más de 100, la actualización tarda un minuto más por cada 100.
 
 ## 4. Importar tu Excel
 
@@ -148,7 +214,7 @@ backlog y los 40 juegos a los que más has jugado, con sus géneros, etiquetas y
 
 1. Descarga Ollama para Windows desde <https://ollama.com/download> e instálalo. Se queda abierto en la bandeja del
    sistema y escucha en `http://localhost:11434`.
-2. En la app, ve a **Ajustes (⚙) → Chat del backlog** y pulsa **Descargar modelo**. Son varios GB, así que
+2. En la app, ve a **Ajustes (⚙) → Inteligencia artificial** y pulsa **Descargar modelo**. Son varios GB, así que
    tarda unos minutos. También puedes hacerlo desde una terminal con `ollama pull qwen3.5:9b`.
 3. Abre **Backlog** y pregunta, por ejemplo, "Tengo un par de horas esta tarde, ¿a qué juego?".
 
@@ -198,6 +264,52 @@ quieras y él lo convierte en acciones:
   recibe estado, año, notas, horas y etiquetas del otro.
 
 Añadir y cambiar se aplican directamente y se ve el resultado de cada acción.
+
+### Usar Google Gemini en vez de Ollama
+
+Si no quieres instalar Ollama, la app puede usar Gemini, el modelo de Google en la nube, con su plan gratuito.
+
+1. Crea una clave gratis en <https://aistudio.google.com/apikey> con tu cuenta de Google.
+2. En **Ajustes (⚙) → Inteligencia artificial**, elige **Google Gemini (nube, gratis)**.
+3. Pega la clave y pulsa **Guardar y comprobar**. Se carga la lista de modelos de tu clave.
+4. En **Versión del modelo** elige cuál usar. Los **Flash-Lite** son los recomendados: tienen más peticiones gratis al día.
+
+- Gemini busca en Google por su cuenta: dónde ver, tráileres y early access funcionan sin la clave de búsqueda de Ollama.
+- Se envían a Google tus mensajes y, para el asistente y el chat, la lista de títulos de esa categoría. La base de datos
+  sigue solo en tu PC. En la UE, Google no usa estos datos para entrenar.
+- Si un día se agota el cupo gratuito, la app lo dice: prueba otro modelo o vuelve a Ollama con el mismo selector.
+
+### Early access y filtros
+
+Al pulsar **Actualizar todo** en un juego, la app comprueba si sigue en early access (acceso anticipado). Para los de
+Steam lo mira en la tienda; para el resto, lo busca el modelo. Un juego en early access cuenta como **no salido**
+hasta su versión 1.0. En las tarjetas, los juegos que ya salieron no muestran la fecha.
+
+El desplegable **Más filtros** de juegos y deseados tiene **Ya a la venta** y **Early access**.
+
+### Corregir datos con el asistente
+
+En la barra ✨ (también en Backlog) puedes decir qué está mal y lo corrige: «El nombre bueno es Hades II», «Silksong
+salió el 4 de septiembre de 2025», «Hollow Knight Silksong ya no está en early access», «El tráiler de Hades es
+https://youtu.be/…» o «La portada de Control es de otro juego» (borra la ficha y la busca de nuevo). La barra y los
+filtros se quedan fijos arriba al hacer scroll.
+
+### Quitar elementos
+
+En la ficha de cualquier título, **Quitar de la biblioteca**. En deseados, **Quitar** en la tarjeta.
+
+- Los añadidos a mano se borran.
+- Los de una tienda o del Excel se ocultan y no vuelven al sincronizar ni al reimportar.
+- Se recuperan en **Ajustes → Elementos quitados**.
+
+### Ordenar por última vez jugado
+
+En la biblioteca de juegos, **Orden: última vez jugado**:
+
+- Steam da la fecha exacta de la última partida.
+- Epic no la da: la app apunta la fecha de la sincronización en la que suben las horas de un juego.
+- Los juegos del Excel usan el año de la última hoja en la que aparecen, o el de completado si no hay otro. Para que
+  todos tengan ese año, vuelve a importar el Excel una vez.
 
 ## Dónde se guardan tus datos
 

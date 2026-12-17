@@ -56,6 +56,9 @@ export const PLATFORM_LABELS: Record<string, string> = {
   steam: "Steam",
   gog: "GOG",
   epic: "Epic",
+  psn: "PlayStation",
+  xbox: "Xbox",
+  nintendo: "Nintendo",
   ea: "EA",
   manual: "Excel",
   manual_serie: "Excel",
@@ -67,6 +70,24 @@ export const PLATFORM_LABELS: Record<string, string> = {
 
 export const isOwn = (platform: string) => platform.startsWith("propio_");
 export const isLocal = (platform: string) => isOwn(platform) || platform.startsWith("manual");
+
+export interface GameSource {
+  platform: string;
+  externalId: string;
+  title: string;
+  playtimeMinutes: number;
+  lastPlayed: number | null;
+}
+
+export interface XboxCode {
+  userCode: string;
+  deviceCode: string;
+  verificationUri: string;
+  interval: number;
+  expiresIn: number;
+}
+
+export const PSN_NPSSO_URL = "https://ca.account.sony.com/api/v1/ssocookie";
 
 export interface Game {
   kind: Kind;
@@ -89,6 +110,64 @@ export interface Game {
   trailerUrl?: string | null;
   releaseDate?: string | null;
   trailerCheckedAt?: number | null;
+  /** Sigue en early access, sin versión 1.0. */
+  earlyAccess?: boolean | null;
+  /** Último año (hoja) del Excel en el que aparece. */
+  excelYear?: number | null;
+  /** Última modificación (segundos Unix), de solo lectura. */
+  modifiedAt?: number | null;
+  /** Temporadas y capítulos (series). */
+  episodes?: EpisodeGuide | null;
+  /** Logros conseguidos y totales (Steam). */
+  achievements?: { unlocked: number; total: number } | null;
+  /** Tiendas de las que viene este juego cuando está en varias (horas sumadas). */
+  sources?: GameSource[];
+}
+
+export interface SeasonInfo {
+  number: number;
+  /** Capítulos anunciados. */
+  episodes: number;
+  /** Capítulos ya emitidos. */
+  aired: number;
+}
+
+export interface EpisodeGuide {
+  seasons: SeasonInfo[];
+  ended: boolean;
+  nextAirDate: string | null;
+  source?: string | null;
+  updatedAt: number;
+}
+
+/** Tiene todos los logros: según Steam o, sin datos de Steam, marcado como completado al 100 % (platino). */
+export const allAchievements = (g: Game): boolean =>
+  g.achievements ? g.achievements.total > 0 && g.achievements.unlocked >= g.achievements.total : g.status === "completado_100";
+
+/** Qué hace el +1 de una serie según su guía de capítulos. */
+export type NextStep =
+  | { kind: "next"; season: number; episode: number }
+  | { kind: "finish" }
+  | { kind: "uptodate"; date: string | null };
+
+export function nextStep(g: Pick<Game, "season" | "episode" | "episodes">): NextStep {
+  const s = g.season ?? 1;
+  const e = g.episode ?? 0;
+  const guide = g.episodes;
+  if (!guide?.seasons.length) return { kind: "next", season: s, episode: e + 1 };
+  const cur = guide.seasons.find((x) => x.number === s);
+  if (cur && e < cur.aired) return { kind: "next", season: s, episode: e + 1 };
+  const later = guide.seasons.find((x) => x.number > s && x.aired > 0);
+  if (later) return { kind: "next", season: later.number, episode: 1 };
+  if (guide.ended) return { kind: "finish" };
+  return { kind: "uptodate", date: guide.nextAirDate };
+}
+
+/** "2027-01-15" → "15 ene 2027". */
+export function shortDate(d: string | null | undefined): string | null {
+  if (!d) return null;
+  const t = new Date(`${d}T12:00:00`);
+  return Number.isNaN(t.getTime()) ? d : t.toLocaleDateString("es-ES", { day: "numeric", month: "short", year: "numeric" });
 }
 
 export interface WatchInfo {
@@ -146,7 +225,66 @@ export interface Wish {
   trailerUrl?: string | null;
   releaseDate?: string | null;
   trailerCheckedAt?: number | null;
+  earlyAccess?: boolean | null;
+  /** Precios de gg.deals: lo más barato ahora en tiendas oficiales y en keyshops. */
+  deal?: Deal | null;
+  /** Si está en Steam (null = sin comprobar). */
+  onSteam?: boolean | null;
+  /** Última modificación (segundos Unix), de solo lectura. */
+  modifiedAt?: number | null;
 }
+
+export interface Deal {
+  url: string | null;
+  retail: string | null;
+  keyshop: string | null;
+  histRetail: string | null;
+  histKeyshop: string | null;
+  currency: string | null;
+}
+
+export interface PriceSync {
+  found: number;
+  missing: number;
+  notOnSteam: number;
+  keySet: boolean;
+}
+
+/** "19.99" + "EUR" → "19,99 €". */
+export function money(value: string | null | undefined, currency: string | null | undefined): string | null {
+  if (!value) return null;
+  const n = Number(value);
+  if (!Number.isFinite(n)) return value;
+  try {
+    return n.toLocaleString("es-ES", { style: "currency", currency: currency || "EUR" });
+  } catch {
+    return `${value} ${currency ?? ""}`.trim();
+  }
+}
+
+/** Resumen de una actualización de precios, para el aviso. */
+export function priceText(r: PriceSync): string {
+  const parts: string[] = [];
+  if (r.keySet) parts.push(r.found ? `Precios al día para ${r.found} juegos.` : "gg.deals no ha encontrado precios.");
+  if (r.keySet && r.missing) parts.push(`${r.missing} no aparecen en gg.deals.`);
+  if (r.notOnSteam) parts.push(`${r.notOnSteam} no están en Steam (los marco con !).`);
+  return parts.join(" ") || "Todo al día.";
+}
+
+/** Fecha y hora de la última modificación, o null si no se sabe. */
+export function modifiedText(at: number | null | undefined): string | null {
+  if (!at) return null;
+  const d = new Date(at * 1000);
+  // Fechas aproximadas (1 de enero del año del Excel): solo el día.
+  if (d.getHours() === 0 && d.getMinutes() === 0) return d.toLocaleDateString("es-ES", { dateStyle: "medium" });
+  return d.toLocaleString("es-ES", { dateStyle: "medium", timeStyle: "short" });
+}
+
+/** Año de una serie o película para agruparla: el de completado o, si no, el de la hoja del Excel. */
+export const watchedYear = (g: Game): number | null => g.completedYear ?? g.excelYear ?? null;
+
+/** Un deseado es de PC si no tiene consola o la consola es PC. */
+export const isPcWish = (w: Wish) => !w.console?.trim() || w.console.trim().toLowerCase() === "pc";
 
 export interface NewWish {
   kind: Kind;
@@ -166,12 +304,35 @@ export interface Settings {
   steamApiKeySet: boolean;
   steamId: string | null;
   steamLastSync: number | null;
+  epicAccount: string | null;
+  epicLastSync: number | null;
+  psnConnected: boolean;
+  psnLastSync: number | null;
+  nintendoConnected: boolean;
+  nintendoLastSync: number | null;
+  xboxAccount: string | null;
+  xboxLastSync: number | null;
   igdbConfigured: boolean;
   tmdbConfigured: boolean;
   watchSearchConfigured: boolean;
+  aiProvider: AiProvider;
+  geminiKeySet: boolean;
+  geminiModel: string;
+  ggdealsKeySet: boolean;
+  ggdealsLastSync: number | null;
   appVersion: string;
   consoles: string[];
 }
+
+export type AiProvider = "ollama" | "google";
+
+export interface GeminiModel {
+  id: string;
+  name: string;
+}
+
+/** Para qué es el chat: elegir qué jugar del backlog o qué comprar de los deseados. */
+export type ChatMode = "backlog" | "deseados";
 
 export interface OllamaStatus {
   url: string;
@@ -230,6 +391,11 @@ export interface AssistantFields {
   tagsAdd: string[];
   tagsRemove: string[];
   notes: string | null;
+  newTitle?: string | null;
+  releaseDate?: string | null;
+  trailerUrl?: string | null;
+  earlyAccess?: boolean | null;
+  refetch?: boolean;
 }
 
 export interface AssistantAction {
@@ -261,6 +427,7 @@ export interface SyncResult {
   games: number;
   wishlist: number;
   wishlistError: string | null;
+  achievementsError?: string | null;
   linked: number;
 }
 
@@ -283,8 +450,13 @@ export function sourceLabel(g: Game): string | null {
   // En películas el origen (Excel o añadida a mano) no aporta nada.
   if (g.kind === "pelicula" && isLocal(g.platform)) return null;
   if (isLocal(g.platform) && g.console) return g.console;
+  if (g.sources && g.sources.length > 1) return platformsOf(g).map((p) => PLATFORM_LABELS[p] ?? p).join(" + ");
   return PLATFORM_LABELS[g.platform] ?? g.platform;
 }
+
+/** Tiendas de un elemento: varias si el mismo juego está en más de una. */
+export const platformsOf = (g: Game): string[] =>
+  g.sources && g.sources.length > 1 ? [...new Set(g.sources.map((s) => s.platform))] : [g.platform];
 
 export const DEFAULT_CONSOLES = ["PC", "PS2", "PS3", "GBA", "NDS", "3DS", "Switch"];
 
@@ -305,8 +477,9 @@ export function showsWatchOnCard(g: Game): boolean {
 
 export function formatHours(minutes: number): string {
   if (minutes <= 0) return "—";
-  const h = minutes / 60;
-  return `${h >= 10 ? Math.round(h) : h.toFixed(1).replace(".", ",")} h`;
+  // Siempre con un decimal: 95 min → "1,6 h".
+  const h = Math.round(minutes / 6) / 10;
+  return `${h.toLocaleString("es-ES", { minimumFractionDigits: 1, maximumFractionDigits: 1 })} h`;
 }
 
 type Key = { platform: string; externalId: string };
@@ -316,6 +489,25 @@ export const api = {
   saveSteamSettings: (apiKey: string | null, steamUser: string) =>
     invoke<string>("save_steam_settings", { apiKey, steamUser }),
   syncSteam: () => invoke<SyncResult>("sync_steam"),
+  setAiProvider: (provider: AiProvider) => invoke<void>("set_ai_provider", { provider }),
+  saveGeminiSettings: (key: string | null, model: string | null) =>
+    invoke<GeminiModel[]>("save_gemini_settings", { key, model }),
+  listGeminiModels: () => invoke<GeminiModel[]>("list_gemini_models"),
+  epicLoginUrl: () => invoke<string>("epic_login_url"),
+  connectEpic: (code: string) => invoke<string>("connect_epic", { code }),
+  disconnectEpic: () => invoke<void>("disconnect_epic"),
+  syncEpic: () => invoke<SyncResult>("sync_epic"),
+  connectPsn: (npsso: string) => invoke<void>("connect_psn", { npsso }),
+  disconnectPsn: () => invoke<void>("disconnect_psn"),
+  syncPsn: () => invoke<SyncResult>("sync_psn"),
+  nintendoLoginUrl: () => invoke<string>("nintendo_login_url"),
+  connectNintendo: (link: string) => invoke<void>("connect_nintendo", { link }),
+  disconnectNintendo: () => invoke<void>("disconnect_nintendo"),
+  syncNintendo: () => invoke<SyncResult>("sync_nintendo"),
+  xboxStartLogin: () => invoke<XboxCode>("xbox_start_login"),
+  connectXbox: (code: XboxCode) => invoke<string>("connect_xbox", { code }),
+  disconnectXbox: () => invoke<void>("disconnect_xbox"),
+  syncXbox: () => invoke<SyncResult>("sync_xbox"),
   listGames: () => invoke<Game[]>("list_games"),
   listWishlist: () => invoke<Wish[]>("list_wishlist"),
   listTags: () => invoke<Tag[]>("list_tags"),
@@ -328,8 +520,13 @@ export const api = {
   previewExcelImport: (path: string) => invoke<ImportPreview>("preview_excel_import", { path }),
   applyExcelImport: (path: string) => invoke<ImportSummary>("apply_excel_import", { path }),
   syncWishlists: () => invoke<number>("sync_wishlists"),
+  syncPrices: () => invoke<PriceSync>("sync_prices"),
+  saveGgdealsKey: (key: string) => invoke<void>("save_ggdeals_key", { key }),
   addWish: (w: NewWish) => invoke<void>("add_wish", { ...w }),
   removeWish: (platform: string, externalId: string) => invoke<void>("remove_wish", { platform, externalId }),
+  listHidden: () => invoke<HiddenItem[]>("list_hidden"),
+  restoreItem: (platform: string, externalId: string, wish: boolean) =>
+    invoke<void>("restore_item", { platform, externalId, wish }),
   addItem: (kind: Kind, title: string) => invoke<void>("add_item", { kind, title }),
   deleteItem: (k: Key) => invoke<void>("delete_item", { ...k }),
   saveTmdbSettings: (key: string) => invoke<void>("save_tmdb_settings", { key }),
@@ -351,7 +548,9 @@ export const api = {
   saveOllamaSettings: (url: string, model: string) => invoke<OllamaStatus>("save_ollama_settings", { url, model }),
   pullOllamaModel: () => invoke<OllamaStatus>("pull_ollama_model"),
   saveOllamaSearchKey: (key: string) => invoke<void>("save_ollama_search_key", { key }),
-  refreshItem: (k: Key) => invoke<{ updated: string[]; missing: string[] }>("refresh_item", { ...k }),
+  refreshItem: (k: Key) =>
+    invoke<{ updated: string[]; missing: string[]; suggestedTitle?: string | null }>("refresh_item", { ...k }),
+  renameItem: (k: Key, title: string) => invoke<void>("rename_item", { ...k, title }),
   findTrailer: (k: Key) => invoke<{ url: string | null; releaseDate: string | null }>("find_trailer", { ...k }),
   setTrailer: (k: Key, url: string | null, releaseDate: string | null) =>
     invoke<void>("set_trailer", { ...k, url, releaseDate }),
@@ -362,7 +561,7 @@ export const api = {
     invoke<AssistantResult[]>("assistant_apply", { kind, actions }),
   checkUpdate: () => invoke<UpdateInfo>("check_update"),
   installUpdate: () => invoke<void>("install_update"),
-  backlogChat: (messages: ChatMessage[]) => invoke<string>("backlog_chat", { messages }),
+  backlogChat: (messages: ChatMessage[], mode: ChatMode = "backlog") => invoke<string>("backlog_chat", { messages, mode }),
 };
 
 export function importText(r: ImportSummary): string {
@@ -411,6 +610,40 @@ export function isUpcoming(date: string | null | undefined): boolean {
   const [y, m, d] = date.split("-").map(Number);
   const end = new Date(y, m ? (d ? m - 1 : m) : 12, d ?? 0, 23, 59);
   return end.getTime() > Date.now();
+}
+
+/**
+ * Cuándo se jugó por última vez, en segundos, para ordenar:
+ * - Steam da la fecha exacta; en Epic se apunta al sincronizar si las horas han subido.
+ * - Los del Excel usan el año de su última hoja (o el de completado) como 1 de enero de ese año,
+ *   así quedan detrás de los que tienen fecha exacta ese mismo año.
+ */
+export function lastPlayedKey(g: Game): number {
+  if (g.lastPlayed) return g.lastPlayed;
+  const year = g.excelYear ?? g.completedYear;
+  return year ? new Date(year, 0, 1).getTime() / 1000 : 0;
+}
+
+/** Si un juego ya se puede comprar: el early access cuenta como no salido hasta su 1.0. */
+export type Availability = "a_la_venta" | "early_access" | "proximamente" | "sin_fecha";
+
+export function availability(item: { releaseDate?: string | null; earlyAccess?: boolean | null }): Availability {
+  if (item.earlyAccess) return "early_access";
+  if (!item.releaseDate) return "sin_fecha";
+  return isUpcoming(item.releaseDate) ? "proximamente" : "a_la_venta";
+}
+
+export const AVAILABILITY_FILTERS: [Availability, string][] = [
+  ["a_la_venta", "Ya a la venta"],
+  ["early_access", "Early access"],
+];
+
+export interface HiddenItem {
+  kind: Kind;
+  platform: string;
+  externalId: string;
+  title: string;
+  wish: boolean;
 }
 
 /** Mensaje tras "Actualizar todo" en un título. */

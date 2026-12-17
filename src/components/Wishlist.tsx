@@ -1,7 +1,11 @@
 import { FormEvent, useMemo, useState } from "react";
-import { api, DEFAULT_CONSOLES, errorText, Game, isOwn, Kind, openExternal, PLATFORM_LABELS, Wish, watchSummary } from "../api";
+import { api, availability, isPcWish, modifiedText, money, priceText, AVAILABILITY_FILTERS, DEFAULT_CONSOLES, errorText, Game, isOwn, Kind, openExternal, PLATFORM_LABELS, Wish, watchSummary } from "../api";
 import Cover from "./Cover";
 import { ReleaseLabel, TrailerPlayer } from "./Trailer";
+import { InTopbar, PlusButton } from "./Topbar";
+import MultiFilter from "./MultiFilter";
+import { useIncremental } from "../hooks/useIncremental";
+import { notify } from "./Notice";
 
 interface Props {
   kind: Kind;
@@ -19,16 +23,44 @@ const norm = (t: string) =>
     .replace(/[^\p{L}\p{N}]+/gu, " ")
     .trim();
 
-const wishSource = (w: Wish) => (isOwn(w.platform) || w.platform === "manual" ? "Propio" : PLATFORM_LABELS[w.platform] ?? w.platform);
+
+/** Lo más barato en tienda oficial y en keyshop; el mínimo histórico, al pasar el ratón. */
+function DealPrices({ w }: { w: Wish }) {
+  const d = w.deal!;
+  const cur = d.currency;
+  const hist = [
+    d.histRetail && `tienda ${money(d.histRetail, cur)}`,
+    d.histKeyshop && `keyshop ${money(d.histKeyshop, cur)}`,
+  ].filter(Boolean);
+  const tip = `${hist.length ? `Mínimo histórico: ${hist.join(" · ")}. ` : ""}Abrir en gg.deals`;
+  const open = () => d.url && openExternal(d.url);
+  if (!d.retail && !d.keyshop) return <span className="hint">Sin precio en gg.deals</span>;
+  return (
+    <button type="button" className="deal" title={tip} onClick={open}>
+      {d.retail && (
+        <span>
+          <small>Tienda</small> {money(d.retail, cur)}
+        </span>
+      )}
+      {d.keyshop && (
+        <span>
+          <small>Keyshop</small> {money(d.keyshop, cur)}
+        </span>
+      )}
+    </button>
+  );
+}
 
 export default function Wishlist({ kind, wishes, games, onChanged, onError }: Props) {
   const isGame = kind === "juego";
   const [platform, setPlatform] = useState("");
-  const [onlyDiscount, setOnlyDiscount] = useState(false);
+  const [extra, setExtra] = useState<string[]>([]);
+  const avail = extra.filter((e) => e !== "descuento");
+  const onlyDiscount = extra.includes("descuento");
+  const [sort, setSort] = useState<"prioridad" | "modificado">("prioridad");
   const [query, setQuery] = useState("");
   const [adding, setAdding] = useState(false);
   const [busy, setBusy] = useState(false);
-  const [message, setMessage] = useState<string | null>(null);
   const empty = { title: "", console: "", storeLabel: "", url: "", notes: "" };
   const [form, setForm] = useState(empty);
   const [playing, setPlaying] = useState<Wish | null>(null);
@@ -36,19 +68,28 @@ export default function Wishlist({ kind, wishes, games, onChanged, onError }: Pr
   const platforms = useMemo(() => [...new Set(wishes.map((w) => w.platform))].sort(), [wishes]);
   const owned = useMemo(() => new Set(games.map((g) => norm(g.title))), [games]);
   const q = query.trim().toLowerCase();
-  const shown = wishes.filter(
-    (w) =>
-      (!platform || w.platform === platform) &&
-      (!onlyDiscount || (w.discountPct ?? 0) > 0) &&
-      (!q || w.title.toLowerCase().includes(q)),
+  const shown = useMemo(
+    () =>
+      wishes.filter(
+        (w) =>
+          (!platform || w.platform === platform) &&
+          (!onlyDiscount || (w.discountPct ?? 0) > 0) &&
+          (!q || w.title.toLowerCase().includes(q)) &&
+          (avail.length === 0 || avail.includes(availability(w))),
+      ),
+    [wishes, platform, q, extra],
   );
+  const sorted = useMemo(
+    () => (sort === "modificado" ? [...shown].sort((a, b) => (b.modifiedAt ?? 0) - (a.modifiedAt ?? 0)) : shown),
+    [shown, sort],
+  );
+  const { visible, sentinel } = useIncremental(sorted);
 
   const run = async (f: () => Promise<string | void>) => {
     setBusy(true);
-    setMessage(null);
     try {
       const m = await f();
-      if (m) setMessage(m);
+      if (m) notify("ok", m);
       await onChanged();
     } catch (e) {
       onError(errorText(e));
@@ -63,8 +104,14 @@ export default function Wishlist({ kind, wishes, games, onChanged, onError }: Pr
         const r = await api.syncWatch(kind);
         return `Actualizado dónde ver ${r.updated} títulos.`;
       }
-      const n = await api.syncWishlists();
-      return `Deseados de Steam sincronizados: ${n}.`;
+      let steam = "";
+      try {
+        steam = `Deseados de Steam: ${await api.syncWishlists()}.`;
+      } catch (e) {
+        notify("error", errorText(e));
+      }
+      const prices = await api.syncPrices();
+      return `${steam} ${priceText(prices)}`.trim();
     });
 
   const submit = (e: FormEvent) => {
@@ -85,7 +132,6 @@ export default function Wishlist({ kind, wishes, games, onChanged, onError }: Pr
 
   return (
     <section className={`list kind-${kind}`}>
-      {message && <div className="banner ok">{message}</div>}
       <div className="filters">
         <input type="search" placeholder="Buscar…" value={query} onChange={(e) => setQuery(e.target.value)} />
         <select value={platform} onChange={(e) => setPlatform(e.target.value)}>
@@ -97,17 +143,23 @@ export default function Wishlist({ kind, wishes, games, onChanged, onError }: Pr
           ))}
         </select>
         {isGame && (
-        <label className="check">
-          <input type="checkbox" checked={onlyDiscount} onChange={(e) => setOnlyDiscount(e.target.checked)} />
-          Solo con descuento
-        </label>
+          <MultiFilter
+            label="Más filtros"
+            options={[...AVAILABILITY_FILTERS, ["descuento", "Con descuento"]]}
+            selected={extra}
+            onChange={setExtra}
+          />
         )}
+        <select value={sort} onChange={(e) => setSort(e.target.value as "prioridad" | "modificado")} aria-label="Orden">
+          <option value="prioridad">Orden: tu prioridad</option>
+          <option value="modificado">Orden: última modificación</option>
+        </select>
         <button onClick={sync} disabled={busy}>
           {busy ? "Un momento…" : isGame ? "Sincronizar deseados" : "Actualizar dónde verlo"}
         </button>
-        <button className="primary" onClick={() => setAdding((a) => !a)} disabled={busy}>
-          {adding ? "Cancelar" : "Añadir deseado"}
-        </button>
+        <InTopbar>
+          <PlusButton label={isGame ? "Añadir a deseados" : "Añadir a mi lista"} active={adding} onClick={() => setAdding((a) => !a)} />
+        </InTopbar>
       </div>
 
       {adding && (
@@ -167,27 +219,40 @@ export default function Wishlist({ kind, wishes, games, onChanged, onError }: Pr
       <p className="summary">{shown.length} juegos</p>
       {wishes.length === 0 && !adding && (
         <div className="empty">
-          <p>No tienes deseados todavía. {isGame ? "Sincroniza Steam o añade los tuyos." : "Añade los que quieras ver."}</p>
+          <p>{isGame ? "No tienes deseados todavía. Sincroniza Steam o añade los tuyos." : "Tu lista está vacía. Añade lo que quieras ver."}</p>
         </div>
       )}
       <div className="grid">
-        {shown.map((w) => (
-          <div key={`${w.platform}:${w.externalId}`} className="card">
+        {visible.map((w) => (
+          <div
+            key={`${w.platform}:${w.externalId}`}
+            className="card"
+            title={modifiedText(w.modifiedAt) ? `Última modificación: ${modifiedText(w.modifiedAt)}` : undefined}
+          >
             <Cover url={w.coverUrl} title={w.title} />
+            {isGame && isPcWish(w) && w.onSteam === false && (
+              <span className="corner-flag" title="No está en Steam">
+                !
+              </span>
+            )}
             <div className="card-body">
               <span className="title" title={w.title}>
                 {w.title}
               </span>
               <span className="meta">
-                <span className={`platform p-${w.platform}`}>{wishSource(w)}</span>
-                {w.console && <span>{w.console}</span>}
-                {w.storeLabel && <span>{w.storeLabel}</span>}
-                {w.price && <span>{w.price}</span>}
-                {w.discountPct ? <span className="discount">-{w.discountPct}%</span> : null}
-                {w.originalPrice && w.discountPct ? <span className="old-price">{w.originalPrice}</span> : null}
+                {w.console && !isPcWish(w) && <span>{w.console}</span>}
+                {isGame && w.deal ? (
+                  <DealPrices w={w} />
+                ) : (
+                  <>
+                    {w.price && <span>{w.price}</span>}
+                    {w.discountPct ? <span className="discount">-{w.discountPct}%</span> : null}
+                    {w.originalPrice && w.discountPct ? <span className="old-price">{w.originalPrice}</span> : null}
+                  </>
+                )}
               </span>
               {!isGame && watchSummary(w.watch) && <span className="watch">{watchSummary(w.watch)}</span>}
-              <ReleaseLabel date={w.releaseDate} kind={kind} />
+              <ReleaseLabel date={w.releaseDate} kind={kind} earlyAccess={w.earlyAccess} compact />
               {owned.has(norm(w.title)) && <span className="status s-completado">Ya en tu biblioteca</span>}
               {w.notes && <span className="note">{w.notes}</span>}
               <span className="card-actions">
@@ -201,16 +266,23 @@ export default function Wishlist({ kind, wishes, games, onChanged, onError }: Pr
                     Abrir
                   </button>
                 )}
-                {(isOwn(w.platform) || w.platform === "manual") && (
-                  <button onClick={() => run(() => api.removeWish(w.platform, w.externalId))} disabled={busy}>
-                    Quitar
-                  </button>
-                )}
+                <button
+                  onClick={() => run(() => api.removeWish(w.platform, w.externalId))}
+                  disabled={busy}
+                  title={
+                    isOwn(w.platform) || w.platform === "manual"
+                      ? "Borrar de la lista"
+                      : "Ocultar: no volverá al sincronizar (se recupera en Ajustes)"
+                  }
+                >
+                  Quitar
+                </button>
               </span>
             </div>
           </div>
         ))}
       </div>
+      <div ref={sentinel} className="grid-sentinel" />
       {playing?.trailerUrl && <TrailerPlayer url={playing.trailerUrl} title={playing.title} onClose={() => setPlaying(null)} />}
     </section>
   );

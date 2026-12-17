@@ -10,5 +10,5 @@ export default function Cover({ url, title }: { url: string | null; title: strin
       </div>
     );
   }
-  return <img className="cover" src={url} alt={title} loading="lazy" onError={() => setFailed(true)} />;
+  return <img className="cover" src={url} alt={title} loading="lazy" decoding="async" onError={() => setFailed(true)} />;
 }

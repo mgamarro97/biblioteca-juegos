@@ -1,0 +1,58 @@
+# Futuras funcionalidades
+
+Ideas apuntadas para próximas versiones de Media Tracker. Nada de esto está empezado; cada punto recoge lo que
+se sabe hasta ahora para decidir cuando toque.
+
+## 1. Versión para el móvil
+
+Poder usar la app desde el móvil: +1 capítulo, cambiar estados, apuntar horas, añadir deseados, ver precios y
+usar el chat del backlog. Las sincronizaciones y la importación del Excel seguirían en el PC.
+
+Opciones estudiadas (diciembre de 2026):
+
+| Opción | Coste | Trabajo | Notas |
+|---|---|---|---|
+| **Servidor en la app del PC** + web para el móvil (PWA) emparejada con un QR | 0 € | Medio | Reutiliza la interfaz (como la vista previa, pero hablando con la app real). El PC tiene que estar encendido. Fuera de casa, con Tailscale (plan personal gratuito) sin abrir puertos. **Recomendada.** |
+| VPS propio (p. ej. Hetzner CX23, 5,49 €/mes + IVA desde junio de 2026) | ~7 €/mes | Medio | El motor en Rust sirve casi tal cual como servidor. Funciona con el PC apagado. Necesita inicio de sesión; Ollama no, habría que usar Gemini. |
+| Cloudflare Workers + D1 | 0 € (plan gratuito: 5 GB, 100.000 escrituras/día) | Alto | Hay que reescribir el motor para Workers. La app de escritorio y la web quedarían separadas. |
+| Supabase | 0 € con pausas | Medio | El plan gratuito pausa el proyecto tras 7 días con poco uso. Descartada. |
+| App nativa Android/iOS (Tauri móvil) | 0 € (+ cuentas de tienda si se publica) | Muy alto | Dos bases de datos que sincronizar, con conflictos. Descartada por ahora. |
+
+Decisión de momento: **aparcada**.
+
+## 2. Pestaña de libros
+
+Un cuarto tipo junto a juegos, series y películas, con las mismas piezas: biblioteca, pendientes («Mi lista»),
+deseados, estados, año de terminado, etiquetas, notas y «Última modificación».
+
+Por definir / investigar:
+
+- **Fichas y portadas**: Open Library (gratis, sin clave) o Google Books API (clave gratuita). Buscar por ISBN o
+  por título y autor.
+- **Progreso**: página actual / total de páginas (equivalente al +1 capítulo), o porcentaje para ebooks.
+- **Estados**: pendiente, leyendo, terminado, abandonado; quizá «releyendo».
+- **Importar**: hoja de libros en el Excel (mismo formato por años) y, si aplica, exportación CSV de Goodreads
+  o StoryGraph (Goodreads ya no da API nueva).
+- **Deseados**: precio en tiendas de libros, si hay alguna fuente fiable (por investigar).
+- **Formato**: papel, ebook, audiolibro (como la «consola» en juegos).
+
+## 3. Sincronizar series y películas con plataformas de streaming
+
+Conectar Netflix, Prime Video, Disney+, Apple TV y Crunchyroll para traer lo visto y el progreso de cada serie.
+
+Ninguna de estas plataformas tiene una API pública para leer el historial. Vías a investigar en cada una:
+
+| Plataforma | Posible vía | Notas |
+|---|---|---|
+| Netflix | Descarga del historial («Actividad de visionado» → descargar todo, CSV) | Importación manual de un fichero; fiable y sin riesgo para la cuenta. |
+| Prime Video | Historial de visionado en la web de la cuenta | Sin exportación conocida; habría que leer la página o usar una API interna. Por investigar. |
+| Disney+ | «Seguir viendo» de la app | Sin exportación conocida. Por investigar. |
+| Apple TV | Ninguna conocida | Probablemente solo a mano. |
+| Crunchyroll | API interna de la web (historial) | Hay proyectos abiertos que la usan; no oficial, puede romperse. |
+| Alternativa común | Trakt o Simkl como intermediario | Tienen API pública y extensiones de navegador que registran lo que ves en varias plataformas. La app solo tendría que conectarse a Trakt/Simkl. |
+
+Al sincronizar habría que: casar cada título con su ficha de TMDB, actualizar temporada y capítulo con la guía de
+capítulos ya existente, marcar como vista la película y apuntar la fecha (para «Última modificación» y el año).
+
+Riesgos: las vías no oficiales pueden dejar de funcionar o ir contra las condiciones de uso de la plataforma;
+priorizar exportaciones oficiales y Trakt/Simkl.

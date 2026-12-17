@@ -1,14 +1,22 @@
-import { FormEvent, useMemo, useState } from "react";
+import { FormEvent, memo, useCallback, useMemo, useState } from "react";
 import {
   api,
+  lastPlayedKey,
+  availability,
+  AVAILABILITY_FILTERS,
   effectiveMinutes,
   errorText,
   formatHours,
+  allAchievements,
+  nextStep,
+  shortDate,
+  watchedYear,
   Game,
   showsWatchOnCard,
   Kind,
   KINDS,
   PLATFORM_LABELS,
+  platformsOf,
   sourceLabel,
   statusesFor,
   statusLabel,
@@ -20,8 +28,12 @@ import Cover from "./Cover";
 import { ReleaseLabel } from "./Trailer";
 import LibraryAssistant from "./LibraryAssistant";
 import GameDetail from "./GameDetail";
+import { InTopbar, PlusButton } from "./Topbar";
+import MultiFilter from "./MultiFilter";
+import { useIncremental } from "../hooks/useIncremental";
+import { notify } from "./Notice";
 
-type Sort = "titulo" | "horas" | "anio" | "reciente";
+type Sort = "titulo" | "horas" | "anio" | "reciente" | "modificado";
 
 interface Props {
   /** Vista de backlog: sin botón de añadir y con su propio texto vacío. */
@@ -33,7 +45,14 @@ interface Props {
   onError: (e: string) => void;
 }
 
-export default function Library({ kind, games, tags, onChanged, onError, backlog = false }: Props) {
+export default function Library({
+  kind,
+  games,
+  tags,
+  onChanged,
+  onError,
+  backlog = false,
+}: Props) {
   const isGame = kind === "juego";
   const one = KINDS.find((k) => k.id === kind)!.one;
   const [adding, setAdding] = useState<string | null>(null);
@@ -59,42 +78,41 @@ export default function Library({ kind, games, tags, onChanged, onError, backlog
   };
 
   const addForm = (
-    <form className="add-item" onSubmit={addItem}>
-      {adding == null ? (
-        <button type="button" className="primary" onClick={() => setAdding("")}>
-          Añadir {one}
-        </button>
-      ) : (
-        <>
-          <input autoFocus placeholder="Nombre" value={adding} onChange={(e) => setAdding(e.target.value)} />
+    <InTopbar>
+      <PlusButton label={`Añadir ${one}`} active={adding != null} onClick={() => setAdding((a) => (a == null ? "" : null))} />
+      {adding != null && (
+        <form className="add-pop" onSubmit={addItem} onKeyDown={(e) => e.key === "Escape" && setAdding(null)}>
+          <input autoFocus placeholder="¿Cómo se llama?" value={adding} onChange={(e) => setAdding(e.target.value)} />
           <button type="submit" className="primary" disabled={saving || !adding.trim()}>
             {saving ? "Añadiendo…" : "Añadir"}
           </button>
-          <button type="button" onClick={() => setAdding(null)}>
-            Cancelar
-          </button>
-        </>
+        </form>
       )}
-    </form>
+    </InTopbar>
   );
   const [query, setQuery] = useState("");
   const [platform, setPlatform] = useState("");
   const [status, setStatus] = useState("");
   const [tag, setTag] = useState("");
+  const [avail, setAvail] = useState<string[]>([]);
   const [consoleF, setConsoleF] = useState("");
   const [service, setService] = useState("");
   const [syncing, setSyncing] = useState(false);
-  const [message, setMessage] = useState<string | null>(null);
-  const services = useMemo(() => [...new Set(games.flatMap((g) => watchServices(g.watch)))].sort(), [games]);
+  const services = useMemo(
+    () => [...new Set(games.flatMap((g) => watchServices(g.watch)))].sort(),
+    [games],
+  );
 
   const syncWatch = async () => {
     setSyncing(true);
-    setMessage(null);
     try {
       const r = await api.syncWatch(kind);
-      setMessage(
+      notify(
+        "ok",
         `Actualizado dónde ver ${r.updated} títulos.` +
-          (r.withoutMeta ? ` ${r.withoutMeta} pendientes no tienen ficha de TMDB todavía: búscala desde Ajustes o desde su ficha.` : ""),
+          (r.withoutMeta
+            ? ` ${r.withoutMeta} pendientes no tienen ficha de TMDB todavía: búscala desde Ajustes o desde su ficha.`
+            : ""),
       );
       await onChanged();
     } catch (e) {
@@ -103,12 +121,18 @@ export default function Library({ kind, games, tags, onChanged, onError, backlog
       setSyncing(false);
     }
   };
-  const [sort, setSort] = useState<Sort>("titulo");
+  const [sort, setSort] = useState<Sort>(kind === "juego" ? "reciente" : "titulo");
   const [selected, setSelected] = useState<string | null>(null);
 
-  const platforms = useMemo(() => [...new Set(games.map((g) => g.platform))].sort(), [games]);
+  const platforms = useMemo(
+    () => [...new Set(games.flatMap(platformsOf))].sort(),
+    [games],
+  );
   const consoles = useMemo(
-    () => [...new Set(games.map((g) => g.console).filter((c): c is string => !!c))].sort(),
+    () =>
+      [
+        ...new Set(games.map((g) => g.console).filter((c): c is string => !!c)),
+      ].sort(),
     [games],
   );
 
@@ -117,32 +141,83 @@ export default function Library({ kind, games, tags, onChanged, onError, backlog
     const list = games.filter(
       (g) =>
         (!q || g.title.toLowerCase().includes(q)) &&
-        (!platform || g.platform === platform) &&
+        (!platform || platformsOf(g).includes(platform)) &&
         (!consoleF || g.console === consoleF) &&
         (!service || watchServices(g.watch).includes(service)) &&
-        (!status || (status === "_none" ? g.status == null : g.status === status)) &&
-        (!tag || g.tags.includes(tag)),
+        (!status ||
+          (status === "_none" ? g.status == null : g.status === status)) &&
+        (!tag || g.tags.includes(tag)) &&
+        (avail.length === 0 || avail.includes(availability(g))),
     );
-    const byTitle = (a: Game, b: Game) => a.title.localeCompare(b.title, "es", { sensitivity: "base" });
+    const byTitle = (a: Game, b: Game) =>
+      a.title.localeCompare(b.title, "es", { sensitivity: "base" });
+    const sorted = sortList(list, byTitle);
+    // Series y películas van en secciones por año (el más reciente arriba); dentro, el orden elegido.
+    if (isGame || backlog) return sorted;
+    return sorted.sort((a, b) => (watchedYear(b) ?? -1) - (watchedYear(a) ?? -1));
+  }, [games, query, platform, consoleF, service, status, tag, sort, avail, isGame, backlog]);
+
+  function sortList(list: Game[], byTitle: (a: Game, b: Game) => number): Game[] {
     switch (sort) {
+      case "modificado":
+        return list.sort((a, b) => (b.modifiedAt ?? 0) - (a.modifiedAt ?? 0) || byTitle(a, b));
       case "horas":
-        return list.sort((a, b) => effectiveMinutes(b) - effectiveMinutes(a) || byTitle(a, b));
+        return list.sort(
+          (a, b) => effectiveMinutes(b) - effectiveMinutes(a) || byTitle(a, b),
+        );
       case "anio":
-        return list.sort((a, b) => (b.completedYear ?? 0) - (a.completedYear ?? 0) || byTitle(a, b));
+        return list.sort(
+          (a, b) =>
+            (b.completedYear ?? 0) - (a.completedYear ?? 0) || byTitle(a, b),
+        );
       case "reciente":
-        return list.sort((a, b) => (b.lastPlayed ?? 0) - (a.lastPlayed ?? 0) || byTitle(a, b));
+        return list.sort(
+          (a, b) => lastPlayedKey(b) - lastPlayedKey(a) || byTitle(a, b),
+        );
       default:
         return list.sort(byTitle);
     }
-  }, [games, query, platform, consoleF, service, status, tag, sort]);
+  }
 
-  const totalMinutes = shown.reduce((s, g) => s + effectiveMinutes(g), 0);
-  const current = games.find((g) => `${g.platform}:${g.externalId}` === selected) ?? null;
+  const { visible, sentinel } = useIncremental(shown);
+  const sections = !isGame && !backlog;
+  const yearCounts = useMemo(() => {
+    const m = new Map<number | null, number>();
+    if (sections) shown.forEach((g) => m.set(watchedYear(g), (m.get(watchedYear(g)) ?? 0) + 1));
+    return m;
+  }, [shown, sections]);
+
+  // +1 capítulo desde la tarjeta: salta de temporada o da la serie por terminada según su guía.
+  // Si estaba pendiente, pasa a "en curso".
+  const nextEpisode = useCallback(
+    async (g: Game) => {
+      const k = { platform: g.platform, externalId: g.externalId };
+      const step = nextStep(g);
+      try {
+        if (step.kind === "next") {
+          await api.setProgress(k, step.season, step.episode);
+          if (!g.status || g.status === "sin_empezar") await api.setStatus(k, "jugando");
+        } else if (step.kind === "finish") {
+          await api.setStatus(k, "completado");
+          await api.setCompletedYear(k, new Date().getFullYear());
+          notify("ok", `«${g.title}» terminada. ¡A por la siguiente!`);
+        }
+        await onChanged();
+      } catch (e) {
+        onError(errorText(e));
+      }
+    },
+    [onChanged, onError],
+  );
+  const current =
+    games.find((g) => `${g.platform}:${g.externalId}` === selected) ?? null;
 
   if (games.length === 0 && backlog) {
     return (
       <div className="empty">
-        <p>Tu backlog está vacío: no tienes juegos pendientes ni sin empezar.</p>
+        <p>
+          Tu backlog está vacío: no tienes juegos pendientes ni sin empezar.
+        </p>
       </div>
     );
   }
@@ -152,8 +227,9 @@ export default function Library({ kind, games, tags, onChanged, onError, backlog
       <div className="empty">
         <p>No hay nada aquí todavía.</p>
         <p>
-          Importa tu Excel desde <strong>Ajustes</strong> (⚙ arriba a la derecha)
-          {isGame ? ", conecta Steam" : ""} o añade uno a mano.
+          Importa tu Excel desde <strong>Ajustes</strong> (⚙ arriba a la
+          derecha)
+          {isGame ? ", conecta Steam" : ""} o añade uno a mano con el + de arriba.
         </p>
         {addForm}
       </div>
@@ -163,111 +239,131 @@ export default function Library({ kind, games, tags, onChanged, onError, backlog
   return (
     <div className={`library kind-${kind} ${current ? "with-detail" : ""}`}>
       <section className="list">
-        <div className="filters">
-          <input type="search" placeholder="Buscar…" value={query} onChange={(e) => setQuery(e.target.value)} />
-          <select value={platform} onChange={(e) => setPlatform(e.target.value)}>
-            <option value="">Todas las plataformas</option>
-            {platforms.map((p) => (
-              <option key={p} value={p}>
-                {PLATFORM_LABELS[p] ?? p}
-              </option>
-            ))}
-          </select>
-          {consoles.length > 0 && (
-            <select value={consoleF} onChange={(e) => setConsoleF(e.target.value)}>
-              <option value="">Todas las consolas</option>
-              {consoles.map((c) => (
-                <option key={c} value={c}>
-                  {c}
+        <div className="list-head">
+          <div className="filters">
+            <input
+              type="search"
+              placeholder="Buscar…"
+              value={query}
+              onChange={(e) => setQuery(e.target.value)}
+            />
+            <select
+              value={platform}
+              onChange={(e) => setPlatform(e.target.value)}
+            >
+              <option value="">Todas las plataformas</option>
+              {platforms.map((p) => (
+                <option key={p} value={p}>
+                  {PLATFORM_LABELS[p] ?? p}
                 </option>
               ))}
             </select>
-          )}
-          {!isGame && services.length > 0 && (
-            <select value={service} onChange={(e) => setService(e.target.value)}>
-              <option value="">Cualquier servicio</option>
-              {services.map((sv) => (
-                <option key={sv} value={sv}>
-                  En {sv}
+            {consoles.length > 0 && (
+              <select
+                value={consoleF}
+                onChange={(e) => setConsoleF(e.target.value)}
+              >
+                <option value="">Todas las consolas</option>
+                {consoles.map((c) => (
+                  <option key={c} value={c}>
+                    {c}
+                  </option>
+                ))}
+              </select>
+            )}
+            {!isGame && services.length > 0 && (
+              <select
+                value={service}
+                onChange={(e) => setService(e.target.value)}
+              >
+                <option value="">Cualquier servicio</option>
+                {services.map((sv) => (
+                  <option key={sv} value={sv}>
+                    En {sv}
+                  </option>
+                ))}
+              </select>
+            )}
+            <select value={status} onChange={(e) => setStatus(e.target.value)}>
+              <option value="">Todos los estados</option>
+              <option value="_none">Sin estado</option>
+              {statusesFor(kind).map((s) => (
+                <option key={s} value={s}>
+                  {statusLabel(kind, s)}
                 </option>
               ))}
             </select>
-          )}
-          <select value={status} onChange={(e) => setStatus(e.target.value)}>
-            <option value="">Todos los estados</option>
-            <option value="_none">Sin estado</option>
-            {statusesFor(kind).map((s) => (
-              <option key={s} value={s}>
-                {statusLabel(kind, s)}
-              </option>
-            ))}
-          </select>
-          <select value={tag} onChange={(e) => setTag(e.target.value)}>
-            <option value="">Todas las etiquetas</option>
-            {kindTags.map((t) => (
-              <option key={t.name} value={t.name}>
-                {t.name} ({t.count})
-              </option>
-            ))}
-          </select>
-          <select value={sort} onChange={(e) => setSort(e.target.value as Sort)}>
-            <option value="titulo">Orden: título</option>
-            {isGame && <option value="horas">Orden: horas</option>}
-            <option value="anio">Orden: año de completado</option>
-            {isGame && <option value="reciente">Orden: jugado recientemente</option>}
-          </select>
-          {!isGame && (
-            <button onClick={syncWatch} disabled={syncing} title="Consulta dónde ver cada título (TMDB o búsqueda con el modelo local)">
-              {syncing ? "Actualizando…" : "Actualizar dónde verlo"}
-            </button>
-          )}
-          {!backlog && addForm}
+            <select value={tag} onChange={(e) => setTag(e.target.value)}>
+              <option value="">Todas las etiquetas</option>
+              {kindTags.map((t) => (
+                <option key={t.name} value={t.name}>
+                  {t.name} ({t.count})
+                </option>
+              ))}
+            </select>
+            {isGame && (
+              <MultiFilter label="Más filtros" options={AVAILABILITY_FILTERS} selected={avail} onChange={setAvail} />
+            )}
+            <select
+              value={sort}
+              onChange={(e) => setSort(e.target.value as Sort)}
+            >
+              <option value="titulo">Orden: título</option>
+              {isGame && <option value="horas">Orden: horas</option>}
+              <option value="anio">Orden: año de completado</option>
+              {isGame && (
+                <option value="reciente">Orden: última vez jugado</option>
+              )}
+              <option value="modificado">Orden: última modificación</option>
+            </select>
+            {!isGame && (
+              <button
+                onClick={syncWatch}
+                disabled={syncing}
+                title="Consulta dónde ver cada título (TMDB o búsqueda con el modelo local)"
+              >
+                {syncing ? "Actualizando…" : "Actualizar dónde verlo"}
+              </button>
+            )}
+            {!backlog && addForm}
+          </div>
+          <LibraryAssistant kind={kind} onChanged={onChanged} />
         </div>
-        {!backlog && <LibraryAssistant kind={kind} onChanged={onChanged} />}
         {backlog && (
           <p className="hint">
-            Pendientes del Excel o marcados como pendientes, y juegos de tus tiendas sin estado ni horas. Al cambiar el
-            estado o jugar, salen de aquí.
+            Pendientes del Excel o marcados como pendientes, y juegos de tus
+            tiendas sin estado ni horas. Al cambiar el estado o jugar, salen de
+            aquí.
           </p>
         )}
-        {message && <div className="banner ok">{message}</div>}
         <p className="summary">
           {shown.length} {KINDS.find((k) => k.id === kind)!.label.toLowerCase()}
-          {isGame && ` · ${formatHours(totalMinutes)}`}
         </p>
         <div className="grid">
-          {shown.map((g) => {
+          {visible.map((g, i) => {
             const key = `${g.platform}:${g.externalId}`;
-            return (
-              <button key={key} className={`card ${key === selected ? "selected" : ""}`} onClick={() => setSelected(key)}>
-                <Cover url={g.coverUrl} title={g.title} />
-                <div className="card-body">
-                  <span className="title" title={g.title}>
-                    {g.title}
-                  </span>
-                  <span className="meta">
-                    {sourceLabel(g) && (
-                      <span className={`platform p-${g.kind === "serie" ? "progress" : g.platform}`}>{sourceLabel(g)}</span>
-                    )}
-                    {isGame && <span>{formatHours(effectiveMinutes(g))}</span>}
-                  </span>
-                  {g.status && (
-                    <span className={`status s-${g.status}`}>
-                      {statusLabel(kind, g.status)}
-                      {g.completedYear ? ` · ${g.completedYear}` : ""}
-                    </span>
-                  )}
-                  <ReleaseLabel date={g.releaseDate} kind={kind} />
-                  {showsWatchOnCard(g) && (
-                    <span className={`watch ${g.watch ? "" : "unknown"}`} title={watchSummary(g.watch) ?? undefined}>
-                      {g.watch ? watchSummary(g.watch) : "Dónde verlo: sin datos"}
-                    </span>
-                  )}
-                </div>
-              </button>
-            );
+            const year = sections ? watchedYear(g) : null;
+            const header =
+              sections && (i === 0 || watchedYear(visible[i - 1]) !== year) ? (
+                <h3 key={`y-${year ?? "none"}`} className="year-section">
+                  {year ?? "Sin año"} <span className="count">{yearCounts.get(year) ?? 0}</span>
+                </h3>
+              ) : null;
+            return [
+              header,
+              <GameCard
+                key={key}
+                id={key}
+                game={g}
+                kind={kind}
+                selected={key === selected}
+                onSelect={setSelected}
+                onNextEpisode={kind === "serie" ? nextEpisode : undefined}
+              />,
+            ];
           })}
         </div>
+        <div ref={sentinel} className="grid-sentinel" />
       </section>
       {current && (
         <GameDetail
@@ -283,3 +379,106 @@ export default function Library({ kind, games, tags, onChanged, onError, backlog
     </div>
   );
 }
+
+interface CardProps {
+  id: string;
+  game: Game;
+  kind: Kind;
+  selected: boolean;
+  onSelect: (id: string) => void;
+  /** Solo series: suma un capítulo. */
+  onNextEpisode?: (g: Game) => Promise<void>;
+}
+
+/** Tarjeta de la cuadrícula. Memorizada: elegir otra tarjeta solo repinta las dos que cambian. */
+const GameCard = memo(function GameCard({
+  id,
+  game: g,
+  kind,
+  selected,
+  onSelect,
+  onNextEpisode,
+}: CardProps) {
+  const isGame = kind === "juego";
+  const [adding, setAdding] = useState(false);
+  const [confirming, setConfirming] = useState(false);
+  const step = kind === "serie" && g.status !== "completado" && g.status !== "completado_100" ? nextStep(g) : null;
+  return (
+    <div className="card-wrap">
+      {onNextEpisode && step && step.kind !== "uptodate" && (
+        <button
+          className={`plus-one ${confirming ? "confirm" : ""}`}
+          title={
+            step.kind === "next"
+              ? `Marcar visto: temporada ${step.season}, capítulo ${step.episode}`
+              : "Era el último capítulo: marcar la serie como terminada"
+          }
+          aria-label={step.kind === "next" ? "Sumar un capítulo" : "Marcar como terminada"}
+          disabled={adding}
+          onMouseLeave={() => setConfirming(false)}
+          onClick={async () => {
+            // Terminar la serie pide un segundo clic, por si se pulsa sin querer.
+            if (step.kind === "finish" && !confirming) return setConfirming(true);
+            setAdding(true);
+            await onNextEpisode(g);
+            setAdding(false);
+            setConfirming(false);
+          }}
+        >
+          {step.kind === "next" ? "+1" : confirming ? "¿Terminada?" : "✓ Fin"}
+        </button>
+      )}
+      <button
+        className={`card ${selected ? "selected" : ""} ${g.status === "completado_100" ? "gold" : ""}`}
+        onClick={() => onSelect(id)}
+      >
+        <Cover url={g.coverUrl} title={g.title} />
+        <div className="card-body">
+          <span className="title" title={g.title}>
+            {isGame && allAchievements(g) && (
+              <span className="trophy" title={g.achievements ? `Todos los logros (${g.achievements.total})` : "Completado al 100 %"}>
+                🏆
+              </span>
+            )}
+            {g.title}
+          </span>
+          <span className="meta">
+            {sourceLabel(g) && (
+              <span
+                className={`platform p-${g.kind === "serie" ? "progress" : g.platform}`}
+              >
+                {sourceLabel(g)}
+              </span>
+            )}
+            {isGame && <span>{formatHours(effectiveMinutes(g))}</span>}
+          </span>
+          {g.status && (
+            <span className={`status s-${g.status}`}>
+              {statusLabel(kind, g.status)}
+              {g.completedYear ? ` · ${g.completedYear}` : ""}
+            </span>
+          )}
+          <ReleaseLabel
+            date={g.releaseDate}
+            kind={kind}
+            earlyAccess={g.earlyAccess}
+            compact
+          />
+          {step?.kind === "uptodate" && (
+            <span className="up-to-date" title="Has visto todo lo emitido">
+              Al día{step.date ? ` · nuevo cap. ${shortDate(step.date)}` : ""}
+            </span>
+          )}
+          {showsWatchOnCard(g) && (
+            <span
+              className={`watch ${g.watch ? "" : "unknown"}`}
+              title={watchSummary(g.watch) ?? undefined}
+            >
+              {g.watch ? watchSummary(g.watch) : "Dónde verlo: sin datos"}
+            </span>
+          )}
+        </div>
+      </button>
+    </div>
+  );
+});

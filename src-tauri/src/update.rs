@@ -47,12 +47,22 @@ pub struct UpdateInfo {
 
 /// "v0.1.12" o "0.1.12" → (0, 1, 12). Lo que no sea número cuenta como 0.
 pub fn parse_version(v: &str) -> (u64, u64, u64) {
-    let mut parts = v.trim().trim_start_matches('v').split(['.', '-', '+']).map(|p| p.parse().unwrap_or(0));
-    (parts.next().unwrap_or(0), parts.next().unwrap_or(0), parts.next().unwrap_or(0))
+    let mut parts = v
+        .trim()
+        .trim_start_matches('v')
+        .split(['.', '-', '+'])
+        .map(|p| p.parse().unwrap_or(0));
+    (
+        parts.next().unwrap_or(0),
+        parts.next().unwrap_or(0),
+        parts.next().unwrap_or(0),
+    )
 }
 
 fn request(http: &reqwest::Client, url: &str, accept: &str) -> reqwest::RequestBuilder {
-    http.get(url).header("Accept", accept).header("X-GitHub-Api-Version", "2022-11-28")
+    http.get(url)
+        .header("Accept", accept)
+        .header("X-GitHub-Api-Version", "2022-11-28")
 }
 
 fn status_error(status: reqwest::StatusCode) -> AppError {
@@ -81,7 +91,11 @@ fn info_from(current: &str, r: Release) -> UpdateInfo {
         .assets
         .iter()
         .find(|a| a.name.to_lowercase().ends_with("-setup.exe"))
-        .or_else(|| r.assets.iter().find(|a| a.name.to_lowercase().ends_with(".exe")));
+        .or_else(|| {
+            r.assets
+                .iter()
+                .find(|a| a.name.to_lowercase().ends_with(".exe"))
+        });
     let latest = r.tag_name.trim_start_matches('v').to_owned();
     UpdateInfo {
         current: current.to_owned(),
@@ -94,7 +108,11 @@ fn info_from(current: &str, r: Release) -> UpdateInfo {
 }
 
 /// Descarga el instalador a la carpeta temporal y devuelve su ruta.
-pub async fn download(http: &reqwest::Client, url: &str, version: &str) -> AppResult<std::path::PathBuf> {
+pub async fn download(
+    http: &reqwest::Client,
+    url: &str,
+    version: &str,
+) -> AppResult<std::path::PathBuf> {
     let resp = request(http, url, "application/octet-stream")
         .timeout(Duration::from_secs(600))
         .send()
@@ -105,10 +123,13 @@ pub async fn download(http: &reqwest::Client, url: &str, version: &str) -> AppRe
     let bytes = resp.bytes().await?;
     // Un .exe empieza por "MZ": si no, GitHub ha devuelto otra cosa.
     if !bytes.starts_with(b"MZ") {
-        return Err(AppError::Invalid("Lo descargado no es un instalador.".into()));
+        return Err(AppError::Invalid(
+            "Lo descargado no es un instalador.".into(),
+        ));
     }
     let path = std::env::temp_dir().join(format!("biblioteca-juegos-{version}-setup.exe"));
-    std::fs::write(&path, &bytes).map_err(|e| AppError::Invalid(format!("No puedo guardar el instalador: {e}")))?;
+    std::fs::write(&path, &bytes)
+        .map_err(|e| AppError::Invalid(format!("No puedo guardar el instalador: {e}")))?;
     Ok(path)
 }
 

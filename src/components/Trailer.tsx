@@ -56,10 +56,27 @@ export function TrailerThumb({ url, title, onPlay }: { url: string; title: strin
 }
 
 /** Fecha de salida: "Sale el …" si es futura, "Salió el …" si no. */
-export function ReleaseLabel({ date, kind }: { date: string | null | undefined; kind: Kind }) {
+interface ReleaseProps {
+  date: string | null | undefined;
+  kind: Kind;
+  earlyAccess?: boolean | null;
+  /** En las tarjetas, los juegos que ya salieron no muestran la fecha. */
+  compact?: boolean;
+}
+
+export function ReleaseLabel({ date, kind, earlyAccess, compact }: ReleaseProps) {
   const text = formatRelease(date);
-  if (!text) return null;
   const upcoming = isUpcoming(date);
+  if (kind === "juego" && earlyAccess) {
+    // Sin versión 1.0 todavía: cuenta como no salido.
+    return (
+      <span className="release upcoming early">
+        Early access{text && upcoming ? ` · 1.0 ${date!.split("-").length === 3 ? "el" : "en"} ${text}` : ""}
+      </span>
+    );
+  }
+  if (!text) return null;
+  if (compact && kind === "juego" && !upcoming) return null;
   const verb = kind === "juego" ? (upcoming ? "Sale" : "Salió") : upcoming ? "Se estrena" : "Estrenada";
   // Con día: "el 25 de…"; con solo mes o año: "en marzo de 2026", "en 2027".
   const prep = date!.split("-").length === 3 ? "el" : "en";

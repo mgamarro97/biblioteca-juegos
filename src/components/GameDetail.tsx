@@ -4,6 +4,10 @@ import {
   DEFAULT_CONSOLES,
   errorText,
   formatHours,
+  PLATFORM_LABELS,
+  nextStep,
+  shortDate,
+  modifiedText,
   Game,
   GameMeta,
   isOwn,
@@ -31,6 +35,7 @@ interface Props {
 export default function GameDetail({ kind, game, allTags, onClose, onChanged, onError }: Props) {
   const isGame = kind === "juego";
   const k = { platform: game.platform, externalId: game.externalId };
+  const [confirmRemove, setConfirmRemove] = useState(false);
   const [year, setYear] = useState(game.completedYear?.toString() ?? "");
   const [hours, setHours] = useState(
     game.playtimeOverrideMinutes != null ? String(Math.round((game.playtimeOverrideMinutes / 60) * 100) / 100) : "",
@@ -40,10 +45,33 @@ export default function GameDetail({ kind, game, allTags, onClose, onChanged, on
   const [episode, setEpisode] = useState(game.episode?.toString() ?? "");
   const num = (v: string) => (v.trim() ? Math.max(0, Math.floor(Number(v))) : null);
   const saveProgress = (s = season, e = episode) => run(() => api.setProgress(k, num(s), num(e)));
+  const guide = game.episodes?.seasons.length ? game.episodes : null;
+  const step = nextStep({ season: num(season), episode: num(episode), episodes: game.episodes });
   const nextEpisode = () => {
-    const e = String((num(episode) ?? 0) + 1);
-    setEpisode(e);
-    saveProgress(season, e);
+    if (step.kind === "next") {
+      setSeason(String(step.season));
+      setEpisode(String(step.episode));
+      saveProgress(String(step.season), String(step.episode));
+    } else if (step.kind === "finish") {
+      run(async () => {
+        await api.setStatus(k, "completado");
+        await api.setCompletedYear(k, new Date().getFullYear());
+      });
+    }
+  };
+  // Con guía, solo temporadas emitidas (y la actual, aunque no salga en la guía).
+  const seasonOptions = guide
+    ? [...new Set([...guide.seasons.filter((x) => x.aired > 0).map((x) => x.number), ...(num(season) ? [num(season)!] : [])])].sort(
+        (a, b) => a - b,
+      )
+    : [];
+  const aired = guide?.seasons.find((x) => x.number === (num(season) ?? 1))?.aired ?? 0;
+  const episodeOptions = Array.from({ length: Math.max(aired, num(episode) ?? 0) + 1 }, (_, i) => i);
+  const [editingName, setEditingName] = useState<string | null>(null);
+  const saveName = () => {
+    const t = editingName?.trim();
+    setEditingName(null);
+    if (t && t !== game.title) run(() => api.renameItem(k, t));
   };
   const [newTag, setNewTag] = useState("");
   const [searchText, setSearchText] = useState<string | null>(null);
@@ -51,12 +79,15 @@ export default function GameDetail({ kind, game, allTags, onClose, onChanged, on
   const [searching, setSearching] = useState(false);
   const [refreshing, setRefreshing] = useState(false);
   const [refreshMsg, setRefreshMsg] = useState<string | null>(null);
+  const [suggested, setSuggested] = useState<string | null>(null);
 
   const refreshAll = async () => {
     setRefreshing(true);
     setRefreshMsg(null);
     try {
-      setRefreshMsg(refreshText(await api.refreshItem(k)));
+      const r = await api.refreshItem(k);
+      setRefreshMsg(refreshText(r));
+      setSuggested(r.suggestedTitle ?? null);
       await onChanged();
     } catch (e) {
       onError(errorText(e));
@@ -128,18 +159,68 @@ export default function GameDetail({ kind, game, allTags, onClose, onChanged, on
         ×
       </button>
       <Cover url={game.coverUrl} title={game.title} />
-      <h2>{game.title}</h2>
+      {editingName == null ? (
+        <h2 className="editable-title">
+          {game.title}
+          <button className="icon-btn small" onClick={() => setEditingName(game.title)} title="Cambiar el nombre" aria-label="Cambiar el nombre">
+            ✎
+          </button>
+        </h2>
+      ) : (
+        <form
+          className="rename-form"
+          onSubmit={(e) => {
+            e.preventDefault();
+            saveName();
+          }}
+        >
+          <input
+            autoFocus
+            value={editingName}
+            onChange={(e) => setEditingName(e.target.value)}
+            onKeyDown={(e) => e.key === "Escape" && setEditingName(null)}
+            aria-label="Nombre"
+          />
+          <button type="submit" className="primary" disabled={!editingName.trim()}>
+            Guardar
+          </button>
+          <button type="button" onClick={() => setEditingName(null)}>
+            Cancelar
+          </button>
+        </form>
+      )}
       <p className="meta">
         {sourceLabel(game) && (
           <span className={`platform p-${kind === "serie" ? "progress" : game.platform}`}>{sourceLabel(game)}</span>
         )}
         {isGame && !game.platform.startsWith("manual") && !isOwn(game.platform) && (
-          <span>{formatHours(game.playtimeMinutes)} según la tienda</span>
+          <span>
+            {formatHours(game.playtimeMinutes)} {game.sources && game.sources.length > 1 ? "sumando todas las tiendas" : "según la tienda"}
+          </span>
         )}
         {game.lastPlayed && <span>Última vez: {new Date(game.lastPlayed * 1000).toLocaleDateString("es-ES")}</span>}
+        {game.achievements && (
+          <span className={game.achievements.unlocked >= game.achievements.total ? "all-achievements" : ""}>
+            {game.achievements.unlocked >= game.achievements.total ? "🏆 " : ""}Logros: {game.achievements.unlocked} de {game.achievements.total}
+          </span>
+        )}
+      </p>
+      {isGame && game.sources && game.sources.length > 1 && (
+        <ul className="hours-breakdown">
+          {game.sources.map((s) => (
+            <li key={`${s.platform}:${s.externalId}`}>
+              <span className={`platform p-${s.platform}`}>{PLATFORM_LABELS[s.platform] ?? s.platform}</span>
+              <span>{formatHours(s.playtimeMinutes)}</span>
+              {s.lastPlayed && <span className="hint small">última vez {new Date(s.lastPlayed * 1000).toLocaleDateString("es-ES")}</span>}
+            </li>
+          ))}
+        </ul>
+      )}
+      <p className="modified hint small" title="Se actualiza sola cuando cambias algo o la tienda trae horas o nombre nuevos">
+        Última modificación: {modifiedText(game.modifiedAt) ?? "sin datos todavía"}
       </p>
       {game.releaseDate ? (
-        <ReleaseLabel date={game.releaseDate} kind={kind} />
+        <ReleaseLabel date={game.releaseDate} kind={kind} earlyAccess={game.earlyAccess} />
       ) : (
         <span className="release">Fecha de salida desconocida</span>
       )}
@@ -148,6 +229,27 @@ export default function GameDetail({ kind, game, allTags, onClose, onChanged, on
         {refreshing ? "Actualizando… (puede tardar un poco)" : "Actualizar todo"}
       </button>
       {refreshMsg && <p className="hint">{refreshMsg}</p>}
+      {suggested && suggested !== game.title && (
+        <div className="rename-suggest">
+          <p>
+            El nombre oficial es <strong>«{suggested}»</strong>. ¿Lo cambio por «{game.title}»?
+          </p>
+          <div className="actions">
+            <button
+              className="primary"
+              onClick={() =>
+                run(async () => {
+                  await api.renameItem(k, suggested);
+                  setSuggested(null);
+                })
+              }
+            >
+              Usar el nombre oficial
+            </button>
+            <button onClick={() => setSuggested(null)}>Mantener el mío</button>
+          </div>
+        </div>
+      )}
 
       {game.meta && (
         <div className="meta-info">
@@ -270,32 +372,90 @@ export default function GameDetail({ kind, game, allTags, onClose, onChanged, on
 
       {kind === "serie" && (
         <div className="progress-row">
-          <label>
-            Temporada
-            <input
-              type="number"
-              min={0}
-              value={season}
-              onChange={(e) => setSeason(e.target.value)}
-              onBlur={() => saveProgress()}
-              onKeyDown={(e) => e.key === "Enter" && saveProgress()}
-            />
-          </label>
-          <label>
-            Capítulo
-            <input
-              type="number"
-              min={0}
-              value={episode}
-              onChange={(e) => setEpisode(e.target.value)}
-              onBlur={() => saveProgress()}
-              onKeyDown={(e) => e.key === "Enter" && saveProgress()}
-            />
-          </label>
-          <button onClick={nextEpisode} title="Siguiente capítulo">
-            +1 cap.
-          </button>
+          {guide ? (
+            <>
+              <label>
+                Temporada
+                <select
+                  value={num(season) ?? ""}
+                  onChange={(e) => {
+                    const s2 = e.target.value;
+                    // Al cambiar de temporada, el capítulo vuelve a empezar.
+                    setSeason(s2);
+                    setEpisode("0");
+                    saveProgress(s2, "0");
+                  }}
+                >
+                  {num(season) == null && <option value="">—</option>}
+                  {seasonOptions.map((n) => (
+                    <option key={n} value={n}>
+                      {n}
+                    </option>
+                  ))}
+                </select>
+              </label>
+              <label>
+                Capítulo
+                <select
+                  value={num(episode) ?? 0}
+                  onChange={(e) => {
+                    setEpisode(e.target.value);
+                    saveProgress(season || "1", e.target.value);
+                  }}
+                >
+                  {episodeOptions.map((n) => (
+                    <option key={n} value={n}>
+                      {n === 0 ? "Ninguno" : `${n} de ${aired}`}
+                    </option>
+                  ))}
+                </select>
+              </label>
+            </>
+          ) : (
+            <>
+              <label>
+                Temporada
+                <input
+                  type="number"
+                  min={0}
+                  value={season}
+                  onChange={(e) => setSeason(e.target.value)}
+                  onBlur={() => saveProgress()}
+                  onKeyDown={(e) => e.key === "Enter" && saveProgress()}
+                />
+              </label>
+              <label>
+                Capítulo
+                <input
+                  type="number"
+                  min={0}
+                  value={episode}
+                  onChange={(e) => setEpisode(e.target.value)}
+                  onBlur={() => saveProgress()}
+                  onKeyDown={(e) => e.key === "Enter" && saveProgress()}
+                />
+              </label>
+            </>
+          )}
+          {step.kind !== "uptodate" && (
+            <button onClick={nextEpisode} title={step.kind === "next" ? "Siguiente capítulo" : "Era el último: marcar como terminada"}>
+              {step.kind === "next" ? "+1 cap." : "Terminada"}
+            </button>
+          )}
         </div>
+      )}
+      {kind === "serie" && (
+        <p className="hint small episodes-hint">
+          {guide
+            ? `${guide.seasons.length} temporada${guide.seasons.length === 1 ? "" : "s"} · ${
+                step.kind === "uptodate"
+                  ? `vas al día${step.date ? `, nuevo capítulo el ${shortDate(step.date)}` : ""}`
+                  : guide.ended
+                    ? "serie terminada"
+                    : "sigue en emisión"
+              }${guide.source === "busqueda" ? " (según una búsqueda web)" : ""}`
+            : "Pulsa Actualizar todo para saber cuántos capítulos tiene cada temporada."}
+        </p>
       )}
 
       <label>
@@ -370,16 +530,28 @@ export default function GameDetail({ kind, game, allTags, onClose, onChanged, on
         </datalist>
       </div>
 
-      {isOwn(game.platform) && (
-        <button
-          className="danger"
-          onClick={() =>
-            run(async () => {
-              await api.deleteItem(k);
-              onClose();
-            })
-          }
-        >
+      {confirmRemove ? (
+        <div className="confirm-remove">
+          <span>
+            {isOwn(game.platform)
+              ? "Se borrará con su estado, notas y etiquetas."
+              : "Se ocultará y no volverá al sincronizar. Puedes recuperarlo en Ajustes."}
+          </span>
+          <button
+            className="danger"
+            onClick={() =>
+              run(async () => {
+                await api.deleteItem(k);
+                onClose();
+              })
+            }
+          >
+            Quitar
+          </button>
+          <button onClick={() => setConfirmRemove(false)}>Cancelar</button>
+        </div>
+      ) : (
+        <button className="danger" onClick={() => setConfirmRemove(true)}>
           Quitar de la biblioteca
         </button>
       )}

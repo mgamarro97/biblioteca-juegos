@@ -1,32 +1,67 @@
-# Biblioteca de juegos
+# Media Tracker
 
 App de escritorio para Windows que junta en un solo sitio tus juegos (de tus tiendas, con sus horas), tus series y
-tus películas, y te deja añadir tu propio estado, año de completado, notas y etiquetas. También lleva tus listas de
-deseados de cada categoría.
+tus películas. Encima de lo que traen las tiendas puedes poner tu propio estado, año de completado, notas y
+etiquetas, y llevar una lista de deseados por categoría.
 No lanza ni instala juegos. Todo se guarda en local, en una base SQLite dentro de `%APPDATA%\com.mgamarro.bibliotecajuegos`.
 
-## Estado
+## Funcionalidades principales
+
+**Biblioteca**
+- Juegos, series y películas en una sola app, con un selector para cambiar de categoría.
+- Juegos de **Steam**, **Epic Games**, **PlayStation**, **Xbox** y **Nintendo Switch** con sus horas (un decimal). Si un juego está en varias tiendas sale una vez, con las horas sumadas y el desglose en la ficha, más los de tu **Excel** de seguimiento y los que añadas a mano con el botón **+**.
+- Estado, año de completado, notas, etiquetas, consola y horas manuales en cada ficha.
+- Series con temporada y capítulo (selectores con solo los valores válidos) y un botón **+1** en la tarjeta que salta de temporada, avisa cuando vas al día y da la serie por terminada en el último capítulo. Los capítulos de cada temporada salen de TMDB o de una búsqueda web.
+- Nombre editable a mano desde la ficha (✎).
+- Series y películas agrupadas en secciones por año.
+- Portadas y fichas de IGDB (juegos) y TMDB (series y películas), con dónde verlas en streaming.
+- Tráileres de YouTube y fecha de salida; los early access cuentan como no salidos hasta la 1.0.
+- Filtros por plataforma, estado, etiqueta y "Más filtros" con casillas (ya a la venta, early access).
+- Orden por título, horas, año, **última vez jugado** (por defecto en juegos) o **última modificación**, que la app guarda sola.
+- **Actualizar todo** en cada ficha: busca de nuevo portada, tráiler, fecha y early access, y propone el nombre oficial si el tuyo no coincide.
+- Quitar elementos de las vistas sin que vuelvan al sincronizar (se recuperan en Ajustes).
+
+**Backlog y deseados**
+- **Backlog** con los juegos pendientes y un chat, "¿Qué juego hoy?", que te recomienda por cuál empezar.
+- **Deseados** de Steam y propios, con los precios más bajos de **gg.deals** en tienda oficial y en keyshop, el mínimo histórico, y un **!** en los juegos de PC que no están en Steam.
+- Un chat en Deseados, "¿Cuál me pillo?", que te ayuda a decidir qué comprar.
+
+**Asistente**
+- Una barra ✨ donde escribes en lenguaje normal para añadir, actualizar, corregir, quitar o fusionar elementos ("Me pasé Celeste al 100 %", "La portada de Hades es de otro juego").
+- Funciona con **Ollama** en tu PC (Qwen) o con **Google Gemini** en la nube (plan gratuito), a elegir en Ajustes.
+
+**App**
+- Avisos que se cierran solos a los 5 segundos o con la X, también al terminar una sincronización.
+- Se actualiza sola desde las versiones de GitHub.
+
+## Estado de las fuentes
 
 | Fuente | Biblioteca | Horas | Deseados |
 |---|---|---|---|
 | Steam | ✅ | ✅ | ✅ (con precio y descuento) |
+| Epic Games | ✅ | ✅ | — |
+| PlayStation (PS4/PS5) | ✅ | ✅ (+ trofeos) | — |
+| Xbox | ✅ | ✅ (+ logros) | — |
+| Nintendo Switch | ✅ | ✅ | — |
 | Excel de seguimiento | ✅ | ✅ | — |
 | Deseados propios | — | — | ✅ (cualquier consola) |
 | Series y películas | ✅ (Excel o a mano) | — | ✅ (a mano) |
-| Chat del backlog | Qwen en local con Ollama, gratis | — | — |
-| GOG | fase 2 | fase 2 (vía GOG Galaxy) | fase 2 |
-| Epic | fase 3 | fase 3 | por confirmar |
-| EA App | fase 4 | por confirmar | por confirmar |
+| Precios de gg.deals | — | — | ✅ (juegos de PC) |
+| GOG | pendiente | pendiente (vía GOG Galaxy) | pendiente |
+| EA App | pendiente | por confirmar | por confirmar |
 
 ## Configuración
 
-La guía paso a paso (instalación, Steam, IGDB, TMDB, Excel, chat con Ollama y problemas frecuentes) está en
+La guía paso a paso (instalación, Steam, Epic, IGDB, TMDB, gg.deals, Excel, modelo de IA y problemas frecuentes) está en
 [docs/CONFIGURACION.md](docs/CONFIGURACION.md).
+
+Ideas para próximas versiones (móvil, libros, plataformas de streaming): [docs/FUTURAS_FUNCIONALIDADES.md](docs/FUTURAS_FUNCIONALIDADES.md).
 
 ## Instalar
 
-Cada push compila un instalador en GitHub Actions: abre la pestaña **Actions**, entra en la última ejecución de
-"Compilar para Windows" y descarga el artefacto `instalador-windows`.
+Descarga el instalador (`…-setup.exe`) de la última versión en
+[Releases](https://github.com/mgamarro97/biblioteca-juegos/releases). Después, la app avisa sola cuando hay una versión
+nueva. Cada push también compila un instalador en GitHub Actions (artefacto `instalador-windows`).
 
 Para compilar en tu PC necesitas [Node.js 22](https://nodejs.org), [Rust](https://rustup.rs) y los
 [requisitos de Tauri para Windows](https://tauri.app/start/prerequisites/). Luego:
@@ -44,6 +79,31 @@ npm run tauri build    # crear el instalador
 3. Pulsa **Sincronizar biblioteca y deseados**.
 
 La clave se guarda solo en la base local. Las horas de Steam son el total de la cuenta.
+
+## Epic Games
+
+1. En **Ajustes → Epic Games**, pulsa **Abre la página de Epic** e inicia sesión.
+2. Copia el texto que muestra la página (lleva `authorizationCode`), pégalo en la app y pulsa **Conectar**.
+3. Pulsa **Sincronizar biblioteca**.
+
+Epic no tiene API pública: se usan los mismos servicios que el launcher (como Legendary o Heroic). Se traen
+juegos, horas y portadas, sin DLC ni recursos de Unreal. Los deseados de Epic no están disponibles.
+
+## PlayStation, Xbox y Nintendo Switch
+
+Ninguna de las tres tiene API pública para esto: se usan las mismas que sus apps móviles, así que podrían dejar
+de funcionar algún día. Los pasos están en **Ajustes → Integraciones** y en la
+[guía de configuración](docs/CONFIGURACION.md#2c-playstation-xbox-y-nintendo-switch).
+
+- **PlayStation**: inicia sesión en playstation.com, abre la página del código NPSSO y pégalo. Trae juegos de
+  PS4/PS5, horas y trofeos.
+- **Xbox**: pulsa **Conectar con Microsoft**, escribe el código en microsoft.com/link y listo. Trae juegos,
+  horas y logros.
+- **Nintendo Switch**: inicia sesión en la página de Nintendo, copia el enlace de **Elegir a esta persona** y
+  pégalo. Trae juegos y horas del historial de juego.
+
+Cuando el mismo juego está en varias tiendas (sin contar el Excel), la biblioteca lo muestra una sola vez con la
+suma de horas, la última vez jugado más reciente y el desglose por tienda en la ficha.
 
 ## Fichas y portadas (IGDB)
 
@@ -84,8 +144,17 @@ Volver a importar sobrescribe estado, año y notas con lo que diga el Excel; las
 ```
 src/                 interfaz (React + TypeScript)
 src-tauri/src/
-  db.rs              SQLite: juegos sincronizados aparte de tus datos (estado, año, notas, etiquetas)
+  db.rs              SQLite: lo sincronizado aparte de tus datos (estado, año, notas, etiquetas, última modificación)
   steam.rs           conector de Steam (Steam Web API)
+  epic.rs            conector de Epic Games (servicios del launcher)
+  psn.rs, xbox.rs,   conectores de PlayStation, Xbox y Nintendo Switch
+  nintendo.rs
+  sources.rs         junta un juego que está en varias tiendas y suma sus horas
+  igdb.rs, tmdb.rs   fichas y portadas de juegos, series y películas
+  ggdeals.rs         precios de gg.deals y comprobación de si un juego está en Steam
+  ai.rs              elige el modelo: Ollama (ollama.rs) o Google Gemini (gemini.rs)
+  assistant.rs       la barra ✨: interpreta lo que escribes y lo aplica
+  update.rs          actualizaciones desde GitHub Releases
   xlsx.rs            lector de .xlsx que también lee el color de las celdas
   import_excel.rs    traducción del Excel a estados, años y horas
   covers.rs          búsqueda de portadas para juegos del Excel

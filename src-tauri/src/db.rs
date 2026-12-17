@@ -96,7 +96,17 @@ CREATE TABLE IF NOT EXISTS trailer (
     url          TEXT,
     release_date TEXT,
     updated_at   INTEGER NOT NULL,
+    early_access INTEGER,
     PRIMARY KEY (platform, external_id)
+);
+-- Elementos que el usuario ha quitado de las vistas: no vuelven aunque se sincronice.
+CREATE TABLE IF NOT EXISTS hidden (
+    platform     TEXT NOT NULL,
+    external_id  TEXT NOT NULL,
+    title        TEXT NOT NULL,
+    wish         INTEGER NOT NULL DEFAULT 0,
+    hidden_at    INTEGER NOT NULL,
+    PRIMARY KEY (platform, external_id, wish)
 );
 -- Dónde ver series y películas (TMDB / JustWatch), para la biblioteca y los deseados.
 CREATE TABLE IF NOT EXISTS watch (
@@ -105,6 +115,75 @@ CREATE TABLE IF NOT EXISTS watch (
     data        TEXT NOT NULL,
     PRIMARY KEY (platform, external_id)
 );
+-- Logros de los juegos (Steam): conseguidos y totales.
+CREATE TABLE IF NOT EXISTS achievements (
+    platform    TEXT NOT NULL,
+    external_id TEXT NOT NULL,
+    unlocked    INTEGER NOT NULL,
+    total       INTEGER NOT NULL,
+    updated_at  INTEGER NOT NULL,
+    PRIMARY KEY (platform, external_id)
+);
+-- Guía de capítulos de las series (TMDB o búsqueda web).
+CREATE TABLE IF NOT EXISTS episodes (
+    platform    TEXT NOT NULL,
+    external_id TEXT NOT NULL,
+    data        TEXT NOT NULL,
+    PRIMARY KEY (platform, external_id)
+);
+-- Precios de gg.deals de los deseados y si el juego está en Steam.
+CREATE TABLE IF NOT EXISTS deal (
+    platform     TEXT NOT NULL,
+    external_id  TEXT NOT NULL,
+    steam_app_id TEXT,
+    on_steam     INTEGER,
+    prices       TEXT,
+    updated_at   INTEGER NOT NULL,
+    PRIMARY KEY (platform, external_id)
+);
+-- Última modificación de cada elemento (biblioteca y deseados). Se mantiene sola con triggers:
+-- cuenta lo que cambia el usuario (estado, año, notas, horas, etiquetas, capítulo, nombre…) y lo
+-- que traen las tiendas (elemento nuevo, horas o nombre distintos). No cuenta portadas ni fichas.
+CREATE TABLE IF NOT EXISTS modified (
+    platform    TEXT NOT NULL,
+    external_id TEXT NOT NULL,
+    at          INTEGER NOT NULL,
+    PRIMARY KEY (platform, external_id)
+);
+CREATE TRIGGER IF NOT EXISTS modified_user_ins AFTER INSERT ON user_data BEGIN
+    INSERT INTO modified VALUES (new.platform, new.external_id, CAST(strftime('%s','now') AS INTEGER))
+        ON CONFLICT(platform, external_id) DO UPDATE SET at = excluded.at;
+END;
+CREATE TRIGGER IF NOT EXISTS modified_user_upd AFTER UPDATE ON user_data BEGIN
+    INSERT INTO modified VALUES (new.platform, new.external_id, CAST(strftime('%s','now') AS INTEGER))
+        ON CONFLICT(platform, external_id) DO UPDATE SET at = excluded.at;
+END;
+CREATE TRIGGER IF NOT EXISTS modified_tag_ins AFTER INSERT ON game_tags BEGIN
+    INSERT INTO modified VALUES (new.platform, new.external_id, CAST(strftime('%s','now') AS INTEGER))
+        ON CONFLICT(platform, external_id) DO UPDATE SET at = excluded.at;
+END;
+CREATE TRIGGER IF NOT EXISTS modified_tag_del AFTER DELETE ON game_tags BEGIN
+    INSERT INTO modified VALUES (old.platform, old.external_id, CAST(strftime('%s','now') AS INTEGER))
+        ON CONFLICT(platform, external_id) DO UPDATE SET at = excluded.at;
+END;
+CREATE TRIGGER IF NOT EXISTS modified_game_ins AFTER INSERT ON games BEGIN
+    INSERT INTO modified VALUES (new.platform, new.external_id, CAST(strftime('%s','now') AS INTEGER))
+        ON CONFLICT(platform, external_id) DO NOTHING;
+END;
+CREATE TRIGGER IF NOT EXISTS modified_game_upd AFTER UPDATE OF title, playtime_minutes ON games
+WHEN old.title IS NOT new.title OR old.playtime_minutes IS NOT new.playtime_minutes BEGIN
+    INSERT INTO modified VALUES (new.platform, new.external_id, CAST(strftime('%s','now') AS INTEGER))
+        ON CONFLICT(platform, external_id) DO UPDATE SET at = excluded.at;
+END;
+-- La lista de deseados de una tienda se reescribe entera al sincronizar: solo cuenta cuando aparece por primera vez.
+CREATE TRIGGER IF NOT EXISTS modified_wish_ins AFTER INSERT ON wishlist BEGIN
+    INSERT INTO modified VALUES (new.platform, new.external_id, CAST(strftime('%s','now') AS INTEGER))
+        ON CONFLICT(platform, external_id) DO NOTHING;
+END;
+CREATE TRIGGER IF NOT EXISTS modified_wish_upd AFTER UPDATE OF title, notes, console, store_label, store_url, priority ON wishlist BEGIN
+    INSERT INTO modified VALUES (new.platform, new.external_id, CAST(strftime('%s','now') AS INTEGER))
+        ON CONFLICT(platform, external_id) DO UPDATE SET at = excluded.at;
+END;
 CREATE TABLE IF NOT EXISTS settings (
     key   TEXT PRIMARY KEY,
     value TEXT NOT NULL
@@ -162,6 +241,26 @@ pub struct GameView {
     pub release_date: Option<String>,
     /// Cuándo se buscó el tráiler por última vez (aunque no se encontrara).
     pub trailer_checked_at: Option<i64>,
+    /// Sigue en early access (sin versión 1.0). `None` si no se sabe.
+    pub early_access: Option<bool>,
+    /// Última hoja (año) del Excel en la que aparece: aproxima cuándo se jugó.
+    pub excel_year: Option<i64>,
+    /// Última modificación (segundos Unix), de solo lectura.
+    pub modified_at: Option<i64>,
+    /// Temporadas y capítulos (solo series).
+    pub episodes: Option<crate::episodes::EpisodeGuide>,
+    /// Logros conseguidos y totales (juegos de Steam con logros).
+    pub achievements: Option<Achievements>,
+    /// El mismo juego en varias tiendas: desglose de horas (vacío si solo está en una).
+    #[serde(default)]
+    pub sources: Vec<crate::sources::Source>,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize, PartialEq)]
+#[serde(rename_all = "camelCase")]
+pub struct Achievements {
+    pub unlocked: i64,
+    pub total: i64,
 }
 
 /// Ficha de un juego en IGDB.
@@ -182,6 +281,17 @@ pub struct GameMeta {
     /// Otros nombres del juego (traducciones, regiones). Solo para buscar; no se guarda.
     #[serde(default)]
     pub aliases: Vec<String>,
+}
+
+/// Elemento quitado de las vistas.
+#[derive(Debug, Serialize, PartialEq)]
+#[serde(rename_all = "camelCase")]
+pub struct HiddenItem {
+    pub kind: String,
+    pub platform: String,
+    pub external_id: String,
+    pub title: String,
+    pub wish: bool,
 }
 
 #[derive(Debug, Serialize, PartialEq)]
@@ -205,6 +315,13 @@ pub struct WishView {
     pub trailer_url: Option<String>,
     pub release_date: Option<String>,
     pub trailer_checked_at: Option<i64>,
+    pub early_access: Option<bool>,
+    /// Precios de gg.deals (mínimo en tiendas oficiales y en keyshops).
+    pub deal: Option<crate::ggdeals::Prices>,
+    /// Si el juego está en Steam (`None` = sin comprobar).
+    pub on_steam: Option<bool>,
+    /// Última modificación (segundos Unix), de solo lectura.
+    pub modified_at: Option<i64>,
 }
 
 #[derive(Debug, Serialize, PartialEq)]
@@ -231,6 +348,9 @@ fn migrate(conn: &Connection) -> AppResult<()> {
         ("user_data", "episode", "INTEGER"),
         ("wishlist", "console", "TEXT"),
         ("game_meta", "release_date", "TEXT"),
+        ("trailer", "early_access", "INTEGER"),
+        ("user_data", "excel_year", "INTEGER"),
+        ("user_data", "title_override", "TEXT"),
     ];
     for (table, col, ty) in wanted {
         let exists: bool = conn.query_row(
@@ -250,8 +370,13 @@ fn parse_watch(v: Option<String>) -> Option<WatchInfo> {
 }
 
 fn split_list(v: Option<String>) -> Vec<String> {
-    v.map(|s| s.split('\u{1f}').filter(|p| !p.is_empty()).map(str::to_owned).collect())
-        .unwrap_or_default()
+    v.map(|s| {
+        s.split('\u{1f}')
+            .filter(|p| !p.is_empty())
+            .map(str::to_owned)
+            .collect()
+    })
+    .unwrap_or_default()
 }
 
 fn join_list(v: &[String]) -> Option<String> {
@@ -279,7 +404,9 @@ impl Db {
         conn.execute_batch("PRAGMA foreign_keys = ON; PRAGMA journal_mode = WAL;")?;
         conn.execute_batch(SCHEMA)?;
         migrate(&conn)?;
-        Ok(Self { conn: Mutex::new(conn) })
+        Ok(Self {
+            conn: Mutex::new(conn),
+        })
     }
 
     fn conn(&self) -> std::sync::MutexGuard<'_, Connection> {
@@ -295,7 +422,10 @@ impl Db {
         let tx = conn.transaction()?;
         let ts = now();
         // Se marcan todos como pendientes; los que no lleguen en esta sincronización se borran al final.
-        tx.execute("UPDATE games SET synced_at = -1 WHERE platform = ?1", params![platform])?;
+        tx.execute(
+            "UPDATE games SET synced_at = -1 WHERE platform = ?1",
+            params![platform],
+        )?;
         {
             let mut up = tx.prepare(
                 "INSERT INTO games (platform, external_id, title, playtime_minutes, last_played, cover_url, synced_at)
@@ -303,7 +433,9 @@ impl Db {
                  ON CONFLICT(platform, external_id) DO UPDATE SET
                    title = excluded.title,
                    playtime_minutes = excluded.playtime_minutes,
-                   last_played = excluded.last_played,
+                   -- Tiendas sin fecha de última partida (Epic): si las horas suben, se jugó desde la última sincronización.
+                   last_played = COALESCE(excluded.last_played,
+                     CASE WHEN excluded.playtime_minutes > games.playtime_minutes THEN excluded.synced_at ELSE games.last_played END),
                    cover_url = COALESCE(excluded.cover_url, games.cover_url),
                    synced_at = excluded.synced_at",
             )?;
@@ -331,7 +463,10 @@ impl Db {
         let mut conn = self.conn();
         let tx = conn.transaction()?;
         let ts = now();
-        tx.execute("DELETE FROM wishlist WHERE platform = ?1", params![platform])?;
+        tx.execute(
+            "DELETE FROM wishlist WHERE platform = ?1",
+            params![platform],
+        )?;
         {
             let mut ins = tx.prepare(
                 "INSERT OR REPLACE INTO wishlist
@@ -361,18 +496,26 @@ impl Db {
     pub fn list_games(&self) -> AppResult<Vec<GameView>> {
         let conn = self.conn();
         let mut stmt = conn.prepare(
-            "SELECT g.platform, g.external_id, g.title, g.playtime_minutes, g.last_played, COALESCE(g.cover_url, m.cover_url),
+            "SELECT g.platform, g.external_id, COALESCE(u.title_override, g.title), g.playtime_minutes, g.last_played, COALESCE(g.cover_url, m.cover_url),
                     u.status, u.completed_year, u.playtime_override_minutes, u.notes,
                     (SELECT group_concat(t.name, char(31)) FROM game_tags gt JOIN tags t ON t.id = gt.tag_id
                       WHERE gt.platform = g.platform AND gt.external_id = g.external_id),
                     u.console, m.igdb_id, m.name, m.cover_url, m.release_year, m.genres, m.summary, m.platforms,
                     u.season, u.episode, w.data, tr.url,
-                    COALESCE(tr.release_date, m.release_date, CAST(m.release_year AS TEXT)), tr.updated_at, m.release_date
+                    COALESCE(tr.release_date, m.release_date, CAST(m.release_year AS TEXT)), tr.updated_at, m.release_date,
+                    tr.early_access, u.excel_year,
+                    -- Sin fecha guardada: 1 de enero del año del Excel y, si no hay, la última partida.
+                    COALESCE(md.at, CAST(strftime('%s', printf('%04d-01-01', u.excel_year), 'utc') AS INTEGER), g.last_played),
+                    (SELECT data FROM episodes e WHERE e.platform = g.platform AND e.external_id = g.external_id),
+                    ach.unlocked, ach.total
              FROM games g
+             LEFT JOIN modified md ON md.platform = g.platform AND md.external_id = g.external_id
+             LEFT JOIN achievements ach ON ach.platform = g.platform AND ach.external_id = g.external_id
              LEFT JOIN trailer tr ON tr.platform = g.platform AND tr.external_id = g.external_id
              LEFT JOIN watch w ON w.platform = g.platform AND w.external_id = g.external_id
              LEFT JOIN user_data u ON u.platform = g.platform AND u.external_id = g.external_id
              LEFT JOIN game_meta m ON m.platform = g.platform AND m.external_id = g.external_id
+             WHERE NOT EXISTS (SELECT 1 FROM hidden h WHERE h.wish = 0 AND h.platform = g.platform AND h.external_id = g.external_id)
              ORDER BY g.title COLLATE NOCASE",
         )?;
         let rows = stmt.query_map([], |r| {
@@ -402,6 +545,19 @@ impl Db {
                 trailer_url: r.get(22)?,
                 release_date: r.get(23)?,
                 trailer_checked_at: r.get(24)?,
+                early_access: r.get(26)?,
+                excel_year: r.get(27)?,
+                modified_at: r.get(28)?,
+                episodes: r
+                    .get::<_, Option<String>>(29)?
+                    .and_then(|j| serde_json::from_str(&j).ok()),
+                sources: Vec::new(),
+                achievements: match (r.get::<_, Option<i64>>(30)?, r.get::<_, Option<i64>>(31)?) {
+                    (Some(unlocked), Some(total)) if total > 0 => {
+                        Some(Achievements { unlocked, total })
+                    }
+                    _ => None,
+                },
                 meta: match r.get::<_, Option<i64>>(12)? {
                     Some(igdb_id) => Some(GameMeta {
                         igdb_id,
@@ -430,11 +586,17 @@ impl Db {
         }
         let exists: bool = self.conn().query_row(
             "SELECT COUNT(*) FROM games WHERE external_id = ?1 AND platform IN (?2, ?3)",
-            params![key, crate::kinds::own_platform(kind), crate::kinds::excel_platform(kind)],
+            params![
+                key,
+                crate::kinds::own_platform(kind),
+                crate::kinds::excel_platform(kind)
+            ],
             |r| r.get::<_, i64>(0).map(|n| n > 0),
         )?;
         if exists {
-            return Err(AppError::Invalid(format!("\"{title}\" ya está en la biblioteca")));
+            return Err(AppError::Invalid(format!(
+                "\"{title}\" ya está en la biblioteca"
+            )));
         }
         let platform = crate::kinds::own_platform(kind);
         self.conn().execute(
@@ -458,15 +620,25 @@ impl Db {
         if title.is_empty() {
             return Err(AppError::Invalid("Escribe el nombre del juego".into()));
         }
-        let clean = |v: Option<&str>| v.map(str::trim).filter(|v| !v.is_empty()).map(str::to_owned);
+        let clean = |v: Option<&str>| {
+            v.map(str::trim)
+                .filter(|v| !v.is_empty())
+                .map(str::to_owned)
+        };
         let url = clean(url);
         if let Some(u) = &url
-            && !(u.starts_with("https://") || u.starts_with("http://")) {
-                return Err(AppError::Invalid("El enlace tiene que empezar por https://".into()));
-            }
+            && !(u.starts_with("https://") || u.starts_with("http://"))
+        {
+            return Err(AppError::Invalid(
+                "El enlace tiene que empezar por https://".into(),
+            ));
+        }
         let conn = self.conn();
         let ts = now();
-        let id = format!("{ts}-{}", conn.query_row("SELECT COUNT(*) FROM wishlist", [], |r| r.get::<_, i64>(0))?);
+        let id = format!(
+            "{ts}-{}",
+            conn.query_row("SELECT COUNT(*) FROM wishlist", [], |r| r.get::<_, i64>(0))?
+        );
         conn.execute(
             "INSERT INTO wishlist (platform, external_id, title, added_at, store_url, store_label, notes, console, synced_at)
              VALUES (?8, ?1, ?2, ?3, ?4, ?5, ?6, ?7, ?3)",
@@ -487,15 +659,23 @@ impl Db {
     /// Quita un deseado propio. Los de las tiendas se quitan desde la tienda.
     pub fn remove_manual_wish(&self, platform: &str, external_id: &str) -> AppResult<()> {
         if !crate::kinds::is_local_platform(platform) {
-            return Err(AppError::Invalid("Los deseados de una tienda se quitan desde la tienda".into()));
+            return Err(AppError::Invalid(
+                "Los deseados de una tienda se quitan desde la tienda".into(),
+            ));
         }
         let conn = self.conn();
         conn.execute(
             "DELETE FROM wishlist WHERE platform = ?1 AND external_id = ?2",
             params![platform, external_id],
         )?;
-        conn.execute("DELETE FROM watch WHERE platform = ?1 AND external_id = ?2", params![platform, external_id])?;
-        conn.execute("DELETE FROM trailer WHERE platform = ?1 AND external_id = ?2", params![platform, external_id])?;
+        conn.execute(
+            "DELETE FROM watch WHERE platform = ?1 AND external_id = ?2",
+            params![platform, external_id],
+        )?;
+        conn.execute(
+            "DELETE FROM trailer WHERE platform = ?1 AND external_id = ?2",
+            params![platform, external_id],
+        )?;
         Ok(())
     }
 
@@ -513,13 +693,17 @@ impl Db {
             "SELECT wishlist.platform, wishlist.external_id, title, added_at, priority, price, original_price, discount_pct,
                     cover_url, store_url, store_label, notes, console,
                     (SELECT data FROM watch w WHERE w.platform = wishlist.platform AND w.external_id = wishlist.external_id),
-                    tr.url, tr.release_date, tr.updated_at
+                    tr.url, tr.release_date, tr.updated_at, tr.early_access, d.prices, d.on_steam, md.at
              FROM wishlist
+             LEFT JOIN modified md ON md.platform = wishlist.platform AND md.external_id = wishlist.external_id
              LEFT JOIN trailer tr ON tr.platform = wishlist.platform AND tr.external_id = wishlist.external_id
+             LEFT JOIN deal d ON d.platform = wishlist.platform AND d.external_id = wishlist.external_id
+             WHERE NOT EXISTS (SELECT 1 FROM hidden h WHERE h.wish = 1 AND h.platform = wishlist.platform AND h.external_id = wishlist.external_id)
              ORDER BY COALESCE(priority, 1e9), title COLLATE NOCASE",
         )?;
         let rows = stmt.query_map([], |r| {
             let platform: String = r.get(0)?;
+            let platform_is_steam = platform == crate::steam::PLATFORM;
             Ok(WishView {
                 kind: crate::kinds::kind_of(&platform).to_owned(),
                 platform,
@@ -539,9 +723,134 @@ impl Db {
                 trailer_url: r.get(14)?,
                 release_date: r.get(15)?,
                 trailer_checked_at: r.get(16)?,
+                early_access: r.get(17)?,
+                deal: r
+                    .get::<_, Option<String>>(18)?
+                    .and_then(|j| serde_json::from_str(&j).ok()),
+                on_steam: if platform_is_steam {
+                    Some(true)
+                } else {
+                    r.get(19)?
+                },
+                modified_at: r.get(20)?,
             })
         })?;
         Ok(rows.collect::<Result<_, _>>()?)
+    }
+
+    /// Juegos a los que hay que (re)leer los logros: con horas y sin logros leídos desde su última partida.
+    pub fn achievements_due(&self, platform: &str) -> AppResult<Vec<String>> {
+        let conn = self.conn();
+        let mut stmt = conn.prepare(
+            "SELECT g.external_id FROM games g
+             LEFT JOIN achievements a ON a.platform = g.platform AND a.external_id = g.external_id
+             WHERE g.platform = ?1 AND g.playtime_minutes > 0
+               AND (a.updated_at IS NULL OR COALESCE(g.last_played, 0) >= a.updated_at)",
+        )?;
+        let rows = stmt.query_map(params![platform], |r| r.get(0))?;
+        Ok(rows.collect::<Result<_, _>>()?)
+    }
+
+    /// Guarda los logros (0 de 0 si el juego no tiene, para no volver a preguntar).
+    pub fn set_achievements(
+        &self,
+        platform: &str,
+        external_id: &str,
+        unlocked: i64,
+        total: i64,
+    ) -> AppResult<()> {
+        self.conn().execute(
+            "INSERT INTO achievements (platform, external_id, unlocked, total, updated_at) VALUES (?1, ?2, ?3, ?4, ?5)
+             ON CONFLICT(platform, external_id) DO UPDATE SET unlocked = ?3, total = ?4, updated_at = ?5",
+            params![platform, external_id, unlocked, total, now()],
+        )?;
+        Ok(())
+    }
+
+    pub fn set_episodes(
+        &self,
+        platform: &str,
+        external_id: &str,
+        guide: &crate::episodes::EpisodeGuide,
+    ) -> AppResult<()> {
+        self.conn().execute(
+            "INSERT INTO episodes (platform, external_id, data) VALUES (?1, ?2, ?3)
+             ON CONFLICT(platform, external_id) DO UPDATE SET data = excluded.data",
+            params![platform, external_id, serde_json::to_string(guide)?],
+        )?;
+        Ok(())
+    }
+
+    /// Fechas de última modificación guardadas, para dejarlas como estaban tras una importación.
+    pub fn modified_snapshot(&self) -> AppResult<Vec<(String, String, i64)>> {
+        let conn = self.conn();
+        let mut stmt = conn.prepare("SELECT platform, external_id, at FROM modified")?;
+        let rows = stmt.query_map([], |r| Ok((r.get(0)?, r.get(1)?, r.get(2)?)))?;
+        Ok(rows.collect::<Result<_, _>>()?)
+    }
+
+    /// Vuelve a dejar las fechas de última modificación de `snapshot`. Lo que no estaba queda
+    /// sin fecha guardada (se muestra el 1 de enero del año del Excel).
+    pub fn restore_modified(&self, snapshot: &[(String, String, i64)]) -> AppResult<()> {
+        let mut conn = self.conn();
+        let tx = conn.transaction()?;
+        tx.execute("DELETE FROM modified", [])?;
+        {
+            let mut ins =
+                tx.prepare("INSERT INTO modified (platform, external_id, at) VALUES (?1, ?2, ?3)")?;
+            for (p, id, at) in snapshot {
+                ins.execute(params![p, id, at])?;
+            }
+        }
+        tx.commit()?;
+        Ok(())
+    }
+
+    /// Id de Steam y si está en Steam, ya comprobados, de un deseado.
+    pub fn deal_lookup(
+        &self,
+        platform: &str,
+        external_id: &str,
+    ) -> AppResult<Option<(Option<String>, Option<bool>)>> {
+        Ok(self
+            .conn()
+            .query_row(
+                "SELECT steam_app_id, on_steam FROM deal WHERE platform = ?1 AND external_id = ?2",
+                params![platform, external_id],
+                |r| Ok((r.get(0)?, r.get(1)?)),
+            )
+            .optional()?)
+    }
+
+    /// Guarda si el deseado está en Steam (y con qué id).
+    pub fn set_on_steam(
+        &self,
+        platform: &str,
+        external_id: &str,
+        app_id: Option<&str>,
+    ) -> AppResult<()> {
+        self.conn().execute(
+            "INSERT INTO deal (platform, external_id, steam_app_id, on_steam, updated_at) VALUES (?1, ?2, ?3, ?4, ?5)
+             ON CONFLICT(platform, external_id) DO UPDATE SET steam_app_id = ?3, on_steam = ?4, updated_at = ?5",
+            params![platform, external_id, app_id, app_id.is_some(), now()],
+        )?;
+        Ok(())
+    }
+
+    /// Guarda los precios de gg.deals (`None` = gg.deals no lo conoce).
+    pub fn set_prices(
+        &self,
+        platform: &str,
+        external_id: &str,
+        prices: Option<&crate::ggdeals::Prices>,
+    ) -> AppResult<()> {
+        let json = prices.map(serde_json::to_string).transpose()?;
+        self.conn().execute(
+            "INSERT INTO deal (platform, external_id, prices, updated_at) VALUES (?1, ?2, ?3, ?4)
+             ON CONFLICT(platform, external_id) DO UPDATE SET prices = ?3, updated_at = ?4",
+            params![platform, external_id, json, now()],
+        )?;
+        Ok(())
     }
 
     /// Copia estado, año, notas, horas y etiquetas de un juego a otro, sin pisar
@@ -551,8 +860,8 @@ impl Db {
         let mut conn = self.conn();
         let tx = conn.transaction()?;
         tx.execute(
-            "INSERT INTO user_data (platform, external_id, status, completed_year, notes, console, season, episode, playtime_override_minutes)
-             SELECT ?3, ?4, u.status, u.completed_year, u.notes, u.console, u.season, u.episode,
+            "INSERT INTO user_data (platform, external_id, status, completed_year, notes, console, season, episode, excel_year, playtime_override_minutes)
+             SELECT ?3, ?4, u.status, u.completed_year, u.notes, u.console, u.season, u.episode, u.excel_year,
                     CASE WHEN COALESCE(t.playtime_minutes, 0) = 0
                          THEN COALESCE(u.playtime_override_minutes, NULLIF(f.playtime_minutes, 0)) END
              FROM (SELECT ?1 AS platform, ?2 AS external_id) k
@@ -567,6 +876,7 @@ impl Db {
                console = COALESCE(user_data.console, excluded.console),
                season = COALESCE(user_data.season, excluded.season),
                episode = COALESCE(user_data.episode, excluded.episode),
+               excel_year = MAX(COALESCE(user_data.excel_year, 0), COALESCE(excluded.excel_year, 0)),
                playtime_override_minutes = COALESCE(user_data.playtime_override_minutes, excluded.playtime_override_minutes)",
             params![from.0, from.1, to.0, to.1],
         )?;
@@ -576,11 +886,11 @@ impl Db {
              FROM game_meta WHERE platform = ?1 AND external_id = ?2",
             params![from.0, from.1, to.0, to.1],
         )?;
-        for table in ["watch", "trailer"] {
+        for table in ["watch", "trailer", "episodes"] {
             tx.execute(
                 &format!(
-                    "INSERT OR IGNORE INTO {table} SELECT ?3, ?4, {cols} FROM {table} WHERE platform = ?1 AND external_id = ?2",
-                    cols = if table == "watch" { "data" } else { "url, release_date, updated_at" }
+                    "INSERT OR IGNORE INTO {table} (platform, external_id, {cols}) SELECT ?3, ?4, {cols} FROM {table} WHERE platform = ?1 AND external_id = ?2",
+                    cols = if table == "trailer" { "url, release_date, updated_at, early_access" } else { "data" }
                 ),
                 params![from.0, from.1, to.0, to.1],
             )?;
@@ -598,13 +908,25 @@ impl Db {
     pub fn delete_game(&self, platform: &str, external_id: &str) -> AppResult<()> {
         let mut conn = self.conn();
         let tx = conn.transaction()?;
-        for table in ["games", "user_data", "game_tags", "game_meta", "watch", "trailer"] {
+        for table in [
+            "games",
+            "user_data",
+            "game_tags",
+            "game_meta",
+            "watch",
+            "trailer",
+            "episodes",
+            "modified",
+        ] {
             tx.execute(
                 &format!("DELETE FROM {table} WHERE platform = ?1 AND external_id = ?2"),
                 params![platform, external_id],
             )?;
         }
-        tx.execute("DELETE FROM tags WHERE id NOT IN (SELECT DISTINCT tag_id FROM game_tags)", [])?;
+        tx.execute(
+            "DELETE FROM tags WHERE id NOT IN (SELECT DISTINCT tag_id FROM game_tags)",
+            [],
+        )?;
         tx.commit()?;
         Ok(())
     }
@@ -645,9 +967,17 @@ impl Db {
         Ok(())
     }
 
-    pub fn set_progress(&self, platform: &str, external_id: &str, season: Option<i64>, episode: Option<i64>) -> AppResult<()> {
+    pub fn set_progress(
+        &self,
+        platform: &str,
+        external_id: &str,
+        season: Option<i64>,
+        episode: Option<i64>,
+    ) -> AppResult<()> {
         if season.is_some_and(|s| s < 0) || episode.is_some_and(|e| e < 0) {
-            return Err(AppError::Invalid("La temporada y el capítulo no pueden ser negativos".into()));
+            return Err(AppError::Invalid(
+                "La temporada y el capítulo no pueden ser negativos".into(),
+            ));
         }
         self.conn().execute(
             "INSERT INTO user_data (platform, external_id, season, episode) VALUES (?1, ?2, ?3, ?4)
@@ -658,11 +988,79 @@ impl Db {
     }
 
     /// Guarda el tráiler y la fecha de salida (vacíos se guardan como NULL).
-    pub fn set_trailer(&self, platform: &str, external_id: &str, url: Option<&str>, release_date: Option<&str>) -> AppResult<()> {
-        let clean = |v: Option<&str>| v.map(str::trim).filter(|v| !v.is_empty()).map(str::to_owned);
+    pub fn set_trailer(
+        &self,
+        platform: &str,
+        external_id: &str,
+        url: Option<&str>,
+        release_date: Option<&str>,
+    ) -> AppResult<()> {
+        let clean = |v: Option<&str>| {
+            v.map(str::trim)
+                .filter(|v| !v.is_empty())
+                .map(str::to_owned)
+        };
         self.conn().execute(
-            "INSERT OR REPLACE INTO trailer (platform, external_id, url, release_date, updated_at) VALUES (?1, ?2, ?3, ?4, ?5)",
+            "INSERT INTO trailer (platform, external_id, url, release_date, updated_at) VALUES (?1, ?2, ?3, ?4, ?5)
+             ON CONFLICT(platform, external_id) DO UPDATE SET
+               url = excluded.url, release_date = excluded.release_date, updated_at = excluded.updated_at",
             params![platform, external_id, clean(url), clean(release_date), now()],
+        )?;
+        Ok(())
+    }
+
+    /// Quita un elemento de las vistas. Sigue en la base para que una sincronización no lo traiga de vuelta.
+    pub fn hide(
+        &self,
+        platform: &str,
+        external_id: &str,
+        title: &str,
+        wish: bool,
+    ) -> AppResult<()> {
+        self.conn().execute(
+            "INSERT OR REPLACE INTO hidden (platform, external_id, title, wish, hidden_at) VALUES (?1, ?2, ?3, ?4, ?5)",
+            params![platform, external_id, title, wish, now()],
+        )?;
+        Ok(())
+    }
+
+    pub fn unhide(&self, platform: &str, external_id: &str, wish: bool) -> AppResult<()> {
+        self.conn().execute(
+            "DELETE FROM hidden WHERE platform = ?1 AND external_id = ?2 AND wish = ?3",
+            params![platform, external_id, wish],
+        )?;
+        Ok(())
+    }
+
+    pub fn list_hidden(&self) -> AppResult<Vec<HiddenItem>> {
+        let conn = self.conn();
+        let mut stmt = conn.prepare(
+            "SELECT platform, external_id, title, wish FROM hidden ORDER BY title COLLATE NOCASE",
+        )?;
+        let rows = stmt.query_map([], |r| {
+            let platform: String = r.get(0)?;
+            Ok(HiddenItem {
+                kind: crate::kinds::kind_of(&platform).to_owned(),
+                platform,
+                external_id: r.get(1)?,
+                title: r.get(2)?,
+                wish: r.get(3)?,
+            })
+        })?;
+        Ok(rows.collect::<Result<_, _>>()?)
+    }
+
+    /// Marca si un juego sigue en early access (sin versión 1.0). `None` = no se sabe.
+    pub fn set_early_access(
+        &self,
+        platform: &str,
+        external_id: &str,
+        early_access: Option<bool>,
+    ) -> AppResult<()> {
+        self.conn().execute(
+            "INSERT INTO trailer (platform, external_id, updated_at, early_access) VALUES (?1, ?2, ?3, ?4)
+             ON CONFLICT(platform, external_id) DO UPDATE SET early_access = excluded.early_access",
+            params![platform, external_id, now(), early_access],
         )?;
         Ok(())
     }
@@ -675,7 +1073,12 @@ impl Db {
         Ok(())
     }
 
-    pub fn set_console(&self, platform: &str, external_id: &str, console: Option<&str>) -> AppResult<()> {
+    pub fn set_console(
+        &self,
+        platform: &str,
+        external_id: &str,
+        console: Option<&str>,
+    ) -> AppResult<()> {
         let console = console.map(str::trim).filter(|c| !c.is_empty());
         self.conn().execute(
             "INSERT INTO user_data (platform, external_id, console) VALUES (?1, ?2, ?3)
@@ -685,11 +1088,17 @@ impl Db {
         Ok(())
     }
 
-    pub fn set_status(&self, platform: &str, external_id: &str, status: Option<&str>) -> AppResult<()> {
+    pub fn set_status(
+        &self,
+        platform: &str,
+        external_id: &str,
+        status: Option<&str>,
+    ) -> AppResult<()> {
         if let Some(s) = status
-            && !STATUSES.contains(&s) {
-                return Err(AppError::Invalid(format!("Estado desconocido: {s}")));
-            }
+            && !STATUSES.contains(&s)
+        {
+            return Err(AppError::Invalid(format!("Estado desconocido: {s}")));
+        }
         self.conn().execute(
             "INSERT INTO user_data (platform, external_id, status) VALUES (?1, ?2, ?3)
              ON CONFLICT(platform, external_id) DO UPDATE SET status = excluded.status",
@@ -698,11 +1107,41 @@ impl Db {
         Ok(())
     }
 
-    pub fn set_completed_year(&self, platform: &str, external_id: &str, year: Option<i64>) -> AppResult<()> {
+    /// Cambia el nombre que se muestra. Se guarda aparte para que una sincronización no lo pise.
+    pub fn rename(&self, platform: &str, external_id: &str, title: &str) -> AppResult<()> {
+        let title = title.trim();
+        if title.is_empty() {
+            return Err(AppError::Invalid("El nombre no puede quedar vacío".into()));
+        }
+        self.conn().execute(
+            "INSERT INTO user_data (platform, external_id, title_override) VALUES (?1, ?2, ?3)
+             ON CONFLICT(platform, external_id) DO UPDATE SET title_override = excluded.title_override",
+            params![platform, external_id, title],
+        )?;
+        Ok(())
+    }
+
+    /// Último año (hoja) del Excel en el que aparece el elemento.
+    pub fn set_excel_year(&self, platform: &str, external_id: &str, year: i64) -> AppResult<()> {
+        self.conn().execute(
+            "INSERT INTO user_data (platform, external_id, excel_year) VALUES (?1, ?2, ?3)
+             ON CONFLICT(platform, external_id) DO UPDATE SET excel_year = excluded.excel_year",
+            params![platform, external_id, year],
+        )?;
+        Ok(())
+    }
+
+    pub fn set_completed_year(
+        &self,
+        platform: &str,
+        external_id: &str,
+        year: Option<i64>,
+    ) -> AppResult<()> {
         if let Some(y) = year
-            && !(1970..=2100).contains(&y) {
-                return Err(AppError::Invalid(format!("Año no válido: {y}")));
-            }
+            && !(1970..=2100).contains(&y)
+        {
+            return Err(AppError::Invalid(format!("Año no válido: {y}")));
+        }
         self.conn().execute(
             "INSERT INTO user_data (platform, external_id, completed_year) VALUES (?1, ?2, ?3)
              ON CONFLICT(platform, external_id) DO UPDATE SET completed_year = excluded.completed_year",
@@ -711,11 +1150,19 @@ impl Db {
         Ok(())
     }
 
-    pub fn set_playtime_override(&self, platform: &str, external_id: &str, minutes: Option<i64>) -> AppResult<()> {
+    pub fn set_playtime_override(
+        &self,
+        platform: &str,
+        external_id: &str,
+        minutes: Option<i64>,
+    ) -> AppResult<()> {
         if let Some(m) = minutes
-            && m < 0 {
-                return Err(AppError::Invalid("Las horas no pueden ser negativas".into()));
-            }
+            && m < 0
+        {
+            return Err(AppError::Invalid(
+                "Las horas no pueden ser negativas".into(),
+            ));
+        }
         self.conn().execute(
             "INSERT INTO user_data (platform, external_id, playtime_override_minutes) VALUES (?1, ?2, ?3)
              ON CONFLICT(platform, external_id) DO UPDATE SET playtime_override_minutes = excluded.playtime_override_minutes",
@@ -724,7 +1171,12 @@ impl Db {
         Ok(())
     }
 
-    pub fn set_notes(&self, platform: &str, external_id: &str, notes: Option<&str>) -> AppResult<()> {
+    pub fn set_notes(
+        &self,
+        platform: &str,
+        external_id: &str,
+        notes: Option<&str>,
+    ) -> AppResult<()> {
         let notes = notes.map(str::trim).filter(|n| !n.is_empty());
         self.conn().execute(
             "INSERT INTO user_data (platform, external_id, notes) VALUES (?1, ?2, ?3)
@@ -740,8 +1192,13 @@ impl Db {
             return Err(AppError::Invalid("La etiqueta está vacía".into()));
         }
         let conn = self.conn();
-        conn.execute("INSERT OR IGNORE INTO tags (name) VALUES (?1)", params![tag])?;
-        let id: i64 = conn.query_row("SELECT id FROM tags WHERE name = ?1", params![tag], |r| r.get(0))?;
+        conn.execute(
+            "INSERT OR IGNORE INTO tags (name) VALUES (?1)",
+            params![tag],
+        )?;
+        let id: i64 = conn.query_row("SELECT id FROM tags WHERE name = ?1", params![tag], |r| {
+            r.get(0)
+        })?;
         conn.execute(
             "INSERT OR IGNORE INTO game_tags (platform, external_id, tag_id) VALUES (?1, ?2, ?3)",
             params![platform, external_id, id],
@@ -771,14 +1228,23 @@ impl Db {
              LEFT JOIN game_tags gt ON gt.tag_id = t.id
              GROUP BY t.id ORDER BY t.name COLLATE NOCASE",
         )?;
-        let rows = stmt.query_map([], |r| Ok(TagView { name: r.get(0)?, count: r.get(1)? }))?;
+        let rows = stmt.query_map([], |r| {
+            Ok(TagView {
+                name: r.get(0)?,
+                count: r.get(1)?,
+            })
+        })?;
         Ok(rows.collect::<Result<_, _>>()?)
     }
 
     pub fn get_setting(&self, key: &str) -> AppResult<Option<String>> {
         Ok(self
             .conn()
-            .query_row("SELECT value FROM settings WHERE key = ?1", params![key], |r| r.get(0))
+            .query_row(
+                "SELECT value FROM settings WHERE key = ?1",
+                params![key],
+                |r| r.get(0),
+            )
             .optional()?)
     }
 
@@ -792,7 +1258,8 @@ impl Db {
     }
 
     pub fn delete_setting(&self, key: &str) -> AppResult<()> {
-        self.conn().execute("DELETE FROM settings WHERE key = ?1", params![key])?;
+        self.conn()
+            .execute("DELETE FROM settings WHERE key = ?1", params![key])?;
         Ok(())
     }
 }
@@ -814,7 +1281,8 @@ mod tests {
     #[test]
     fn resync_keeps_user_data_and_drops_removed_games() {
         let db = Db::open_in_memory().unwrap();
-        db.replace_games("steam", &[game("1", "Beta", 10), game("2", "alfa", 0)]).unwrap();
+        db.replace_games("steam", &[game("1", "Beta", 10), game("2", "alfa", 0)])
+            .unwrap();
         db.set_status("steam", "1", Some("completado")).unwrap();
         db.add_tag("steam", "1", "RPG").unwrap();
         db.add_tag("steam", "1", "favorito").unwrap();
@@ -828,20 +1296,54 @@ mod tests {
         assert_eq!(games[0].tags, vec!["favorito", "RPG"]);
 
         // Si el juego vuelve, recupera lo que tenía.
-        db.replace_games("steam", &[game("1", "Beta", 75), game("2", "alfa", 0)]).unwrap();
+        db.replace_games("steam", &[game("1", "Beta", 75), game("2", "alfa", 0)])
+            .unwrap();
         let games = db.list_games().unwrap();
-        assert_eq!(games.iter().map(|g| g.title.as_str()).collect::<Vec<_>>(), vec!["alfa", "Beta"]);
+        assert_eq!(
+            games.iter().map(|g| g.title.as_str()).collect::<Vec<_>>(),
+            vec!["alfa", "Beta"]
+        );
     }
 
     #[test]
     fn other_platforms_are_untouched() {
         let db = Db::open_in_memory().unwrap();
-        db.replace_games("gog", &[game("a", "GOG game", 5)]).unwrap();
-        db.replace_games("steam", &[game("1", "Steam game", 5)]).unwrap();
+        db.replace_games("gog", &[game("a", "GOG game", 5)])
+            .unwrap();
+        db.replace_games("steam", &[game("1", "Steam game", 5)])
+            .unwrap();
         db.replace_games("steam", &[]).unwrap();
         let games = db.list_games().unwrap();
         assert_eq!(games.len(), 1);
         assert_eq!(games[0].platform, "gog");
+    }
+
+    #[test]
+    fn last_modified_follows_real_changes() {
+        let db = Db::open_in_memory().unwrap();
+        let at = |db: &Db| db.list_games().unwrap()[0].modified_at;
+        let reset = |db: &Db| db.conn().execute("UPDATE modified SET at = 1", []).unwrap();
+        db.replace_games("steam", &[game("1", "Uno", 60)]).unwrap();
+        assert!(at(&db).is_some_and(|t| t > 1));
+        reset(&db);
+        // Sincronizar sin cambios no cuenta.
+        db.replace_games("steam", &[game("1", "Uno", 60)]).unwrap();
+        assert_eq!(at(&db), Some(1));
+        // Más horas, sí.
+        db.replace_games("steam", &[game("1", "Uno", 90)]).unwrap();
+        assert!(at(&db).unwrap() > 1);
+        reset(&db);
+        db.set_status("steam", "1", Some("jugando")).unwrap();
+        assert!(at(&db).unwrap() > 1);
+        reset(&db);
+        db.add_tag("steam", "1", "rpg").unwrap();
+        assert!(at(&db).unwrap() > 1);
+        // Sin fecha: el 1 de enero del año del Excel.
+        db.conn().execute("DELETE FROM modified", []).unwrap();
+        db.set_excel_year("steam", "1", 2021).unwrap();
+        db.conn().execute("DELETE FROM modified", []).unwrap();
+        let t = at(&db).unwrap();
+        assert!((1609372800..=1609545600).contains(&t), "{t}");
     }
 
     #[test]
@@ -874,7 +1376,13 @@ mod tests {
         db.add_tag("steam", "1", "RPG").unwrap();
         db.add_tag("steam", "2", "rpg").unwrap();
         assert!(db.add_tag("steam", "2", "  ").is_err());
-        assert_eq!(db.list_tags().unwrap(), vec![TagView { name: "RPG".into(), count: 2 }]);
+        assert_eq!(
+            db.list_tags().unwrap(),
+            vec![TagView {
+                name: "RPG".into(),
+                count: 2
+            }]
+        );
         db.remove_tag("steam", "1", "RPG").unwrap();
         db.remove_tag("steam", "2", "rpg").unwrap();
         assert!(db.list_tags().unwrap().is_empty());
@@ -894,18 +1402,64 @@ mod tests {
             cover_url: None,
             store_url: None,
         };
-        db.replace_wishlist("steam", &[w("1", Some(2)), w("2", Some(1))]).unwrap();
-        db.replace_wishlist("steam", &[w("2", Some(1)), w("3", None)]).unwrap();
-        let ids: Vec<_> = db.list_wishlist().unwrap().into_iter().map(|w| w.external_id).collect();
+        db.replace_wishlist("steam", &[w("1", Some(2)), w("2", Some(1))])
+            .unwrap();
+        db.replace_wishlist("steam", &[w("2", Some(1)), w("3", None)])
+            .unwrap();
+        let ids: Vec<_> = db
+            .list_wishlist()
+            .unwrap()
+            .into_iter()
+            .map(|w| w.external_id)
+            .collect();
         assert_eq!(ids, vec!["2", "3"]);
+    }
+
+    #[test]
+    fn deals_and_steam_check() {
+        let db = Db::open_in_memory().unwrap();
+        let id = db
+            .add_manual_wish("juego", "Alan Wake 2", None, None, None, None)
+            .unwrap();
+        let platform = db.list_wishlist().unwrap()[0].platform.clone();
+        assert_eq!(db.list_wishlist().unwrap()[0].on_steam, None);
+        db.set_on_steam(&platform, &id, None).unwrap();
+        let p = crate::ggdeals::Prices {
+            retail: Some("39.99".into()),
+            keyshop: Some("31.10".into()),
+            ..Default::default()
+        };
+        db.set_prices(&platform, &id, Some(&p)).unwrap();
+        let w = &db.list_wishlist().unwrap()[0];
+        assert_eq!(w.on_steam, Some(false));
+        assert_eq!(w.deal.as_ref(), Some(&p));
+        assert_eq!(
+            db.deal_lookup(&platform, &id).unwrap(),
+            Some((None, Some(false)))
+        );
     }
 
     #[test]
     fn manual_wishes_survive_store_sync() {
         let db = Db::open_in_memory().unwrap();
-        let id = db.add_manual_wish("juego", "  Metroid Prime 4 ", Some("Switch"), Some("eShop"), None, Some("de salida")).unwrap();
-        assert!(db.add_manual_wish("juego", " ", None, None, None, None).is_err());
-        assert!(db.add_manual_wish("juego", "X", None, None, Some("javascript:alert(1)"), None).is_err());
+        let id = db
+            .add_manual_wish(
+                "juego",
+                "  Metroid Prime 4 ",
+                Some("Switch"),
+                Some("eShop"),
+                None,
+                Some("de salida"),
+            )
+            .unwrap();
+        assert!(
+            db.add_manual_wish("juego", " ", None, None, None, None)
+                .is_err()
+        );
+        assert!(
+            db.add_manual_wish("juego", "X", None, None, Some("javascript:alert(1)"), None)
+                .is_err()
+        );
         db.replace_wishlist("steam", &[]).unwrap();
         let w = db.list_wishlist().unwrap();
         assert_eq!(w.len(), 1);
@@ -918,6 +1472,44 @@ mod tests {
     }
 
     #[test]
+    fn last_played_estimated_when_hours_grow() {
+        let db = Db::open_in_memory().unwrap();
+        db.replace_games("epic", &[game("1", "Uno", 10)]).unwrap();
+        assert_eq!(db.list_games().unwrap()[0].last_played, None);
+        db.replace_games("epic", &[game("1", "Uno", 10)]).unwrap();
+        assert_eq!(db.list_games().unwrap()[0].last_played, None);
+        db.replace_games("epic", &[game("1", "Uno", 70)]).unwrap();
+        assert!(db.list_games().unwrap()[0].last_played.is_some());
+    }
+
+    #[test]
+    fn renamed_title_survives_sync() {
+        let db = Db::open_in_memory().unwrap();
+        db.replace_games("steam", &[game("1", "hades ii", 10)])
+            .unwrap();
+        db.rename("steam", "1", "Hades II").unwrap();
+        db.replace_games("steam", &[game("1", "hades ii", 20)])
+            .unwrap();
+        assert_eq!(db.list_games().unwrap()[0].title, "Hades II");
+        assert!(db.rename("steam", "1", "  ").is_err());
+    }
+
+    #[test]
+    fn hidden_items_stay_hidden_after_sync() {
+        let db = Db::open_in_memory().unwrap();
+        db.replace_games("steam", &[game("1", "Uno", 10), game("2", "Dos", 0)])
+            .unwrap();
+        db.hide("steam", "1", "Uno", false).unwrap();
+        assert_eq!(db.list_games().unwrap().len(), 1);
+        db.replace_games("steam", &[game("1", "Uno", 20), game("2", "Dos", 0)])
+            .unwrap();
+        assert_eq!(db.list_games().unwrap().len(), 1);
+        assert_eq!(db.list_hidden().unwrap()[0].title, "Uno");
+        db.unhide("steam", "1", false).unwrap();
+        assert_eq!(db.list_games().unwrap().len(), 2);
+    }
+
+    #[test]
     fn migrates_old_databases() {
         let conn = Connection::open_in_memory().unwrap();
         conn.execute_batch(
@@ -927,14 +1519,16 @@ mod tests {
         )
         .unwrap();
         let db = Db::init(conn).unwrap();
-        db.add_manual_wish("serie", "Uno", None, None, None, None).unwrap();
+        db.add_manual_wish("serie", "Uno", None, None, None, None)
+            .unwrap();
         assert_eq!(db.list_wishlist().unwrap()[0].kind, "serie");
     }
 
     #[test]
     fn meta_cover_is_fallback_and_follows_links() {
         let db = Db::open_in_memory().unwrap();
-        db.replace_games("manual", &[game("golden sun", "Golden Sun", 0)]).unwrap();
+        db.replace_games("manual", &[game("golden sun", "Golden Sun", 0)])
+            .unwrap();
         let meta = GameMeta {
             igdb_id: 1,
             name: "Golden Sun".into(),
@@ -949,7 +1543,10 @@ mod tests {
         db.set_meta("manual", "golden sun", &meta).unwrap();
         db.set_console("manual", "golden sun", Some("GBA")).unwrap();
         let g = &db.list_games().unwrap()[0];
-        assert_eq!(g.cover_url.as_deref(), Some("https://images.igdb.com/x.jpg"));
+        assert_eq!(
+            g.cover_url.as_deref(),
+            Some("https://images.igdb.com/x.jpg")
+        );
         assert_eq!(g.meta.as_ref().unwrap(), &meta);
         assert_eq!(g.console.as_deref(), Some("GBA"));
         db.clear_meta("manual", "golden sun").unwrap();
@@ -962,17 +1559,43 @@ mod tests {
         db.add_own_item("pelicula", "Akira").unwrap();
         db.add_own_item("serie", "Akira").unwrap();
         assert!(db.add_own_item("pelicula", "AKIRA").is_err());
-        let kinds: Vec<String> = db.list_games().unwrap().into_iter().map(|g| g.kind).collect();
+        let kinds: Vec<String> = db
+            .list_games()
+            .unwrap()
+            .into_iter()
+            .map(|g| g.kind)
+            .collect();
         assert_eq!(kinds, vec!["pelicula", "serie"]);
-        db.set_progress("propio_serie", "akira", Some(2), Some(5)).unwrap();
-        assert!(db.set_progress("propio_serie", "akira", Some(-1), None).is_err());
-        let s = db.list_games().unwrap().into_iter().find(|g| g.kind == "serie").unwrap();
+        db.set_progress("propio_serie", "akira", Some(2), Some(5))
+            .unwrap();
+        assert!(
+            db.set_progress("propio_serie", "akira", Some(-1), None)
+                .is_err()
+        );
+        let s = db
+            .list_games()
+            .unwrap()
+            .into_iter()
+            .find(|g| g.kind == "serie")
+            .unwrap();
         assert_eq!((s.season, s.episode), (Some(2), Some(5)));
-        let w = WatchInfo { tmdb_id: 7, country: "ES".into(), flatrate: vec!["Netflix".into()], ..Default::default() };
+        let w = WatchInfo {
+            tmdb_id: 7,
+            country: "ES".into(),
+            flatrate: vec!["Netflix".into()],
+            ..Default::default()
+        };
         db.set_watch("propio_serie", "akira", &w).unwrap();
-        let s = db.list_games().unwrap().into_iter().find(|g| g.kind == "serie").unwrap();
+        let s = db
+            .list_games()
+            .unwrap()
+            .into_iter()
+            .find(|g| g.kind == "serie")
+            .unwrap();
         assert_eq!(s.watch, Some(w.clone()));
-        let id = db.add_manual_wish("serie", "Severance", None, None, None, None).unwrap();
+        let id = db
+            .add_manual_wish("serie", "Severance", None, None, None, None)
+            .unwrap();
         db.set_watch("propio_serie", &id, &w).unwrap();
         assert_eq!(db.list_wishlist().unwrap()[0].watch, Some(w));
         db.remove_manual_wish("propio_serie", &id).unwrap();

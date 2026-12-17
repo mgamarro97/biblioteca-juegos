@@ -24,6 +24,53 @@ pub fn store_url(appid: u64) -> String {
     format!("https://store.steampowered.com/app/{appid}/")
 }
 
+/// Lo que dice la tienda de Steam sobre si un juego sigue en early access.
+/// `None` si la tienda no tiene la ficha (juego retirado, región…).
+pub async fn early_access(http: &reqwest::Client, appid: &str) -> AppResult<Option<bool>> {
+    if appid.is_empty() || !appid.chars().all(|c| c.is_ascii_digit()) {
+        return Ok(None);
+    }
+    let base = std::env::var("STEAM_STORE_URL")
+        .unwrap_or_else(|_| "https://store.steampowered.com".into());
+    let body: serde_json::Value = http
+        .get(format!("{base}/api/appdetails"))
+        .query(&[
+            ("appids", appid),
+            ("filters", "genres,release_date"),
+            ("cc", "ES"),
+            ("l", "spanish"),
+        ])
+        .send()
+        .await?
+        .error_for_status()?
+        .json()
+        .await?;
+    Ok(parse_early_access(&body, appid))
+}
+
+/// Early access = la tienda lo pone en el género 70 ("Early Access" / "Acceso anticipado").
+pub fn parse_early_access(body: &serde_json::Value, appid: &str) -> Option<bool> {
+    let entry = body.get(appid)?;
+    if entry.get("success").and_then(|s| s.as_bool()) != Some(true) {
+        return None;
+    }
+    let data = entry.get("data")?;
+    let genres = data.get("genres").and_then(|g| g.as_array());
+    let in_ea = genres.is_some_and(|g| {
+        g.iter().any(|x| {
+            x.get("id")
+                .and_then(|i| {
+                    i.as_str()
+                        .map(str::to_owned)
+                        .or_else(|| i.as_i64().map(|n| n.to_string()))
+                })
+                .as_deref()
+                == Some("70")
+        })
+    });
+    Some(in_ea)
+}
+
 /// Acepta un SteamID64, una URL de perfil o un nombre de URL personalizada.
 pub enum SteamIdInput {
     Id(String),
@@ -33,15 +80,20 @@ pub enum SteamIdInput {
 pub fn parse_steam_id_input(input: &str) -> AppResult<SteamIdInput> {
     let s = input.trim().trim_end_matches('/');
     if s.is_empty() {
-        return Err(AppError::Invalid("Falta tu SteamID o la URL de tu perfil".into()));
+        return Err(AppError::Invalid(
+            "Falta tu SteamID o la URL de tu perfil".into(),
+        ));
     }
     let last = s.rsplit('/').next().unwrap_or(s);
-    let is_id = |v: &str| v.len() == 17 && v.starts_with("7656") && v.chars().all(|c| c.is_ascii_digit());
+    let is_id =
+        |v: &str| v.len() == 17 && v.starts_with("7656") && v.chars().all(|c| c.is_ascii_digit());
     if s.contains("/profiles/") {
         return if is_id(last) {
             Ok(SteamIdInput::Id(last.into()))
         } else {
-            Err(AppError::Invalid("La URL de perfil no contiene un SteamID válido".into()))
+            Err(AppError::Invalid(
+                "La URL de perfil no contiene un SteamID válido".into(),
+            ))
         };
     }
     if is_id(last) {
@@ -50,7 +102,11 @@ pub fn parse_steam_id_input(input: &str) -> AppResult<SteamIdInput> {
     Ok(SteamIdInput::Vanity(last.into()))
 }
 
-pub async fn resolve_steam_id(client: &reqwest::Client, key: &str, input: &str) -> AppResult<String> {
+pub async fn resolve_steam_id(
+    client: &reqwest::Client,
+    key: &str,
+    input: &str,
+) -> AppResult<String> {
     match parse_steam_id_input(input)? {
         SteamIdInput::Id(id) => Ok(id),
         SteamIdInput::Vanity(name) => {
@@ -74,7 +130,9 @@ pub async fn resolve_steam_id(client: &reqwest::Client, key: &str, input: &str) 
                 .await?;
             match (r.response.success, r.response.steamid) {
                 (1, Some(id)) => Ok(id),
-                _ => Err(AppError::Steam(format!("No encuentro el perfil de Steam \"{name}\""))),
+                _ => Err(AppError::Steam(format!(
+                    "No encuentro el perfil de Steam \"{name}\""
+                ))),
             }
         }
     }
@@ -82,8 +140,12 @@ pub async fn resolve_steam_id(client: &reqwest::Client, key: &str, input: &str) 
 
 fn map_status(e: reqwest::Error) -> AppError {
     match e.status().map(|s| s.as_u16()) {
-        Some(401) | Some(403) => AppError::Steam("Steam rechazó la clave API. Revísala en Ajustes.".into()),
-        Some(429) => AppError::Steam("Steam está limitando las peticiones. Prueba en unos minutos.".into()),
+        Some(401) | Some(403) => {
+            AppError::Steam("Steam rechazó la clave API. Revísala en Ajustes.".into())
+        }
+        Some(429) => {
+            AppError::Steam("Steam está limitando las peticiones. Prueba en unos minutos.".into())
+        }
         _ => AppError::Http(e),
     }
 }
@@ -130,7 +192,11 @@ pub fn parse_owned_games(body: &str) -> AppResult<Vec<SyncedGame>> {
         .collect())
 }
 
-pub async fn fetch_owned_games(client: &reqwest::Client, key: &str, steam_id: &str) -> AppResult<Vec<SyncedGame>> {
+pub async fn fetch_owned_games(
+    client: &reqwest::Client,
+    key: &str,
+    steam_id: &str,
+) -> AppResult<Vec<SyncedGame>> {
     let body = client
         .get(format!("{API}/IPlayerService/GetOwnedGames/v1/"))
         .query(&[
@@ -147,6 +213,50 @@ pub async fn fetch_owned_games(client: &reqwest::Client, key: &str, steam_id: &s
         .text()
         .await?;
     parse_owned_games(&body)
+}
+
+// ---------- Logros ----------
+
+/// Logros conseguidos y totales de un juego. `None` si el juego no tiene logros (o Steam no los da).
+pub fn parse_achievements(body: &serde_json::Value) -> Option<(i64, i64)> {
+    let stats = body.get("playerstats")?;
+    if stats.get("success").and_then(|s| s.as_bool()) == Some(false) {
+        return None;
+    }
+    let list = stats.get("achievements")?.as_array()?;
+    if list.is_empty() {
+        return None;
+    }
+    let unlocked = list
+        .iter()
+        .filter(|a| a.get("achieved").and_then(|v| v.as_i64()) == Some(1))
+        .count() as i64;
+    Some((unlocked, list.len() as i64))
+}
+
+pub async fn fetch_achievements(
+    client: &reqwest::Client,
+    key: &str,
+    steam_id: &str,
+    appid: &str,
+) -> AppResult<Option<(i64, i64)>> {
+    let res = client
+        .get(format!("{API}/ISteamUserStats/GetPlayerAchievements/v1/"))
+        .query(&[("key", key), ("steamid", steam_id), ("appid", appid)])
+        .send()
+        .await?;
+    // Steam responde 400 a los juegos sin logros; 403 si los detalles de juego del perfil son privados.
+    match res.status().as_u16() {
+        400 => return Ok(None),
+        403 => {
+            return Err(AppError::Steam(
+                "Steam no deja ver tus logros: pon «Detalles de juego» como público en la privacidad de tu perfil".into(),
+            ))
+        }
+        _ => {}
+    }
+    let body: serde_json::Value = res.error_for_status().map_err(map_status)?.json().await?;
+    Ok(parse_achievements(&body))
 }
 
 // ---------- Deseados ----------
@@ -234,7 +344,11 @@ pub fn build_wishlist(items: Vec<WishlistItem>, details: &[StoreItem]) -> Vec<Sy
         .collect()
 }
 
-pub async fn fetch_wishlist(client: &reqwest::Client, key: &str, steam_id: &str) -> AppResult<Vec<SyncedWish>> {
+pub async fn fetch_wishlist(
+    client: &reqwest::Client,
+    key: &str,
+    steam_id: &str,
+) -> AppResult<Vec<SyncedWish>> {
     let body = client
         .get(format!("{API}/IWishlistService/GetWishlist/v1/"))
         .query(&[("key", key), ("steamid", steam_id)])
@@ -260,9 +374,10 @@ pub async fn fetch_wishlist(client: &reqwest::Client, key: &str, steam_id: &str)
             .await?;
         // Si falla la consulta de nombres, la lista se guarda igualmente con los ids.
         if let Ok(res) = res.error_for_status()
-            && let Ok(items) = parse_store_items(&res.text().await?) {
-                details.extend(items);
-            }
+            && let Ok(items) = parse_store_items(&res.text().await?)
+        {
+            details.extend(items);
+        }
     }
     Ok(build_wishlist(items, &details))
 }
@@ -270,6 +385,16 @@ pub async fn fetch_wishlist(client: &reqwest::Client, key: &str, steam_id: &str)
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn counts_achievements() {
+        let body = serde_json::json!({"playerstats": {"success": true, "achievements": [
+            {"apiname": "a", "achieved": 1}, {"apiname": "b", "achieved": 1}, {"apiname": "c", "achieved": 0}
+        ]}});
+        assert_eq!(parse_achievements(&body), Some((2, 3)));
+        let none = serde_json::json!({"playerstats": {"success": true}});
+        assert_eq!(parse_achievements(&none), None);
+    }
 
     #[test]
     fn steam_id_inputs() {
@@ -283,7 +408,9 @@ mod tests {
             parse_steam_id_input("https://steamcommunity.com/id/mario/").unwrap(),
             SteamIdInput::Vanity(v) if v == "mario"
         ));
-        assert!(matches!(parse_steam_id_input("mario").unwrap(), SteamIdInput::Vanity(v) if v == "mario"));
+        assert!(
+            matches!(parse_steam_id_input("mario").unwrap(), SteamIdInput::Vanity(v) if v == "mario")
+        );
         assert!(parse_steam_id_input("  ").is_err());
         assert!(parse_steam_id_input("https://steamcommunity.com/profiles/123/").is_err());
     }
@@ -334,5 +461,15 @@ mod tests {
     #[test]
     fn empty_wishlist() {
         assert!(parse_wishlist(r#"{"response":{}}"#).unwrap().is_empty());
+    }
+
+    #[test]
+    fn early_access_from_store() {
+        let ea = serde_json::json!({"1":{"success":true,"data":{"genres":[{"id":"1","description":"Acción"},{"id":"70","description":"Acceso anticipado"}]}}});
+        assert_eq!(parse_early_access(&ea, "1"), Some(true));
+        let full = serde_json::json!({"2":{"success":true,"data":{"genres":[{"id":"23","description":"Indie"}]}}});
+        assert_eq!(parse_early_access(&full, "2"), Some(false));
+        let gone = serde_json::json!({"3":{"success":false}});
+        assert_eq!(parse_early_access(&gone, "3"), None);
     }
 }
