@@ -4,6 +4,7 @@ import {
   effectiveMinutes,
   errorText,
   formatHours,
+  formatRelease,
   Game,
   isLocal,
   Kind,
@@ -91,6 +92,51 @@ function since(seconds: number | null): string | null {
   return `hace ${Math.round(days / 30)} meses`;
 }
 
+/**
+ * Primer y último día que abarca una fecha de salida: "2027-03-15" es ese día, "2027-03" todo marzo
+ * y "2027" todo el año.
+ */
+function releaseSpan(date: string): { from: Date; to: Date } | null {
+  const [y, m, d] = date.split("-").map(Number);
+  if (!y) return null;
+  if (m && d) return { from: new Date(y, m - 1, d), to: new Date(y, m - 1, d, 23, 59) };
+  if (m) return { from: new Date(y, m - 1, 1), to: new Date(y, m, 0, 23, 59) };
+  return { from: new Date(y, 0, 1), to: new Date(y, 11, 31, 23, 59) };
+}
+
+/** Sale dentro de los próximos `days` días (con fecha parcial, si el periodo se cruza con ese rango). */
+export function releasesWithin(date: string | null | undefined, days: number, now = new Date()): boolean {
+  const span = date ? releaseSpan(date) : null;
+  if (!span) return false;
+  const start = new Date(now.getFullYear(), now.getMonth(), now.getDate());
+  const end = new Date(start.getTime() + (days + 1) * 86400000);
+  return span.to >= start && span.from < end;
+}
+
+/** «hoy», «mañana», «en 5 días»… para fechas exactas; nada para meses o años. */
+function untilText(date: string): string | null {
+  if (date.split("-").length < 3) return null;
+  const n = daysUntil(date);
+  if (n <= 0) return "hoy";
+  if (n === 1) return "mañana";
+  return `en ${n} días`;
+}
+
+export const RELEASE_RANGES = [7, 14, 30, 60, 90, 180];
+const RELEASE_DAYS_KEY = "biblioteca.home.releaseDays";
+
+function savedReleaseDays(): number {
+  try {
+    const n = Number(localStorage.getItem(RELEASE_DAYS_KEY));
+    if (RELEASE_RANGES.includes(n)) return n;
+  } catch {
+    /* sin almacenamiento */
+  }
+  return 30;
+}
+
+const KIND_ICON: Record<Kind, string> = { juego: "🎮", serie: "📺", pelicula: "🎬" };
+
 /** Días que faltan hasta una fecha "AAAA-MM-DD" (negativo si ya pasó). */
 function daysUntil(date: string): number {
   return Math.ceil((new Date(`${date}T12:00:00`).getTime() - Date.now()) / 86400000);
@@ -157,6 +203,27 @@ export default function Dashboard({ games, wishes, onOpen, onChanged, onError }:
     .sort((a, b) => Number(a.deal.level === "near") - Number(b.deal.level === "near") || (a.w.priority ?? 99) - (b.w.priority ?? 99));
   const deals = dealsAll.filter((x) => !hidden.has(wishKey(x.w)));
   const anyDealData = wishes.some((w) => w.deal);
+
+  // Próximos lanzamientos: deseados y títulos de la biblioteca que aún no han salido.
+  const [releaseDays, setReleaseDaysState] = useState(savedReleaseDays);
+  const setReleaseDays = (n: number) => {
+    setReleaseDaysState(n);
+    try {
+      localStorage.setItem(RELEASE_DAYS_KEY, String(n));
+    } catch {
+      /* sin almacenamiento */
+    }
+  };
+  type Upcoming = { key: string; title: string; kind: Kind; date: string; cover: string | null; wish: boolean; id: string };
+  const upcomingAll: Upcoming[] = [
+    ...wishes.map((w) => ({ key: `estreno:${wishKey(w)}`, title: w.title, kind: w.kind, date: w.releaseDate ?? "", cover: w.coverUrl, wish: true, id: keyOf(w) })),
+    ...games
+      .filter((g) => g.status !== "completado" && g.status !== "completado_100" && g.status !== "abandonado")
+      .map((g) => ({ key: `estreno:${keyOf(g)}`, title: g.title, kind: g.kind, date: g.releaseDate ?? "", cover: g.coverUrl, wish: false, id: keyOf(g) })),
+  ]
+    .filter((x) => releasesWithin(x.date, releaseDays))
+    .sort((a, b) => (releaseSpan(a.date)?.from.getTime() ?? 0) - (releaseSpan(b.date)?.from.getTime() ?? 0));
+  const upcoming = upcomingAll.filter((x) => !hidden.has(x.key));
 
   /** «2 quitados · Volver a mostrar»: devuelve al panel los de esa columna. */
   const restore = (keys: string[]) => {
@@ -282,6 +349,57 @@ export default function Dashboard({ games, wishes, onOpen, onChanged, onError }:
           </div>
         )}
         {restore(dealsAll.map((x) => wishKey(x.w)))}
+      </section>
+
+      <section className="dash-section k-release">
+        <header>
+          <h2>📅 Próximos lanzamientos</h2>
+          <span className="count">{upcoming.length}</span>
+          <select
+            className="dash-range"
+            aria-label="Rango de días"
+            value={releaseDays}
+            onChange={(e) => setReleaseDays(Number(e.target.value))}
+          >
+            {RELEASE_RANGES.map((n) => (
+              <option key={n} value={n}>
+                {n} días
+              </option>
+            ))}
+          </select>
+        </header>
+        {upcoming.length === 0 ? (
+          <p className="dash-empty">Nada de tu lista sale en los próximos {releaseDays} días.</p>
+        ) : (
+          <div className="dash-row tall">
+            {upcoming.map((x) => (
+              <div key={x.key} className="card-wrap">
+                <button className="dash-x" title="Quitar del panel" aria-label="Quitar del panel" onClick={() => hide(x.key)}>
+                  ✕
+                </button>
+                <button
+                  className="dash-card"
+                  onClick={() =>
+                    x.wish && x.kind !== "pelicula"
+                      ? onOpen({ kind: x.kind, tab: "deseados" })
+                      : onOpen({ kind: x.kind, tab: "biblioteca", id: x.id })
+                  }
+                >
+                  <Cover url={x.cover} title={x.title} />
+                  {untilText(x.date) && <span className="dash-badge soon">{untilText(x.date)}</span>}
+                  <div className="dash-body">
+                    <span className="title" title={x.title}>{x.title}</span>
+                    <span className="meta">
+                      {KIND_ICON[x.kind]} {formatRelease(x.date)}
+                      {x.wish ? " · deseado" : ""}
+                    </span>
+                  </div>
+                </button>
+              </div>
+            ))}
+          </div>
+        )}
+        {restore(upcomingAll.map((x) => x.key))}
       </section>
     </div>
   );

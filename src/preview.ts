@@ -68,6 +68,11 @@ const SAMPLE: State = {
       notes: null,
       deal: { url: "https://gg.deals/game/red-dead-redemption-2/", retail: "19.79", keyshop: "14.20", histRetail: "17.99", histKeyshop: "12.90", currency: "EUR" },
     },
+    // Deseados que salen pronto, para ver «Próximos lanzamientos» del panel de inicio.
+    futureWish("juego", "demo-fable", "Aventura de ejemplo", 6),
+    futureWish("juego", "demo-orbit", "Órbita Lejana", 23),
+    futureWish("serie", "demo-serie", "Serie de estreno", 12),
+    futureWish("juego", "demo-lejos", "Secuela muy esperada", 140),
   ],
 };
 
@@ -102,6 +107,32 @@ function sample(
 
 function daysAgo(n: number): number {
   return Math.floor(Date.now() / 1000) - n * 86400;
+}
+
+/** Fecha "AAAA-MM-DD" dentro de n días. */
+function inDays(n: number): string {
+  const d = new Date(Date.now() + n * 86400000);
+  return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, "0")}-${String(d.getDate()).padStart(2, "0")}`;
+}
+
+function futureWish(kind: Kind, id: string, title: string, days: number): Wish {
+  return {
+    kind,
+    platform: kind === "juego" ? "propio_juego" : `propio_${kind}`,
+    externalId: id,
+    title,
+    addedAt: 1700000000,
+    priority: null,
+    price: null,
+    originalPrice: null,
+    discountPct: null,
+    coverUrl: null,
+    storeUrl: null,
+    storeLabel: null,
+    console: null,
+    notes: null,
+    releaseDate: inDays(days),
+  };
 }
 
 function serie(

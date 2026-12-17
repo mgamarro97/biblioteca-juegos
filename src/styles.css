@@ -422,17 +422,20 @@ details.section { padding: 12px 16px; margin-bottom: 10px; }
 .kind-tabs button.k-inicio:hover { color: var(--text); }
 .kind-tabs button.k-inicio.on { background: var(--text); color: #0f1115; }
 .at-home .topbar { box-shadow: inset 0 -2px 0 var(--line); }
-/* Tres columnas (juegos, series, deseados) en filas compactas; cada columna se desplaza por su cuenta. */
-.dashboard { height: 100%; padding: 16px 20px; display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 20px; overflow: hidden; }
-.dash-section { --sec: #2dd4bf; display: flex; flex-direction: column; min-height: 0; }
+/* Cajas de alto fijo en filas de tres; cada caja se desplaza por su cuenta y el panel crece hacia abajo. */
+.dashboard { height: 100%; overflow-y: auto; padding: 16px 20px 24px; display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); grid-auto-rows: 360px; gap: 16px; align-content: start; }
+.dash-section { --sec: #2dd4bf; display: flex; flex-direction: column; min-height: 0; overflow: hidden; background: var(--panel); border: 1px solid var(--line); border-radius: 12px; padding: 12px 10px 10px 12px; }
 .dash-section.k-serie { --sec: #facc15; }
 .dash-section.k-deal { --sec: #4ade80; }
+.dash-section.k-release { --sec: #8fb3f0; }
+.dash-range { margin-left: auto; padding: 2px 26px 2px 8px; font-size: 12px; }
+.dash-badge.soon { color: #8fb3f0; }
 .dash-section > header { display: flex; align-items: baseline; gap: 8px; margin-bottom: 10px; padding-left: 10px; border-left: 3px solid var(--sec); flex: none; }
 .dash-section h2 { font-size: 16px; margin: 0; }
 .dash-empty { color: var(--muted); margin: 0 0 0 13px; }
-.dash-row { display: flex; flex-direction: column; gap: 8px; overflow-y: auto; min-height: 0; padding-right: 4px; }
+.dash-row { display: flex; flex-direction: column; gap: 8px; overflow-y: auto; min-height: 0; flex: 1; padding-right: 4px; }
 .dash-row .card-wrap { flex: none; }
-.dash-card { position: relative; display: flex; align-items: stretch; width: 100%; padding: 0; text-align: left; overflow: hidden; background: var(--panel); border-radius: 8px; flex: none; }
+.dash-card { position: relative; display: flex; align-items: stretch; width: 100%; padding: 0; text-align: left; overflow: hidden; background: var(--panel-2); border-radius: 8px; flex: none; }
 .dash-card:hover:not(:disabled) { border-color: var(--sec); }
 .dash-card .cover { width: 120px; flex: none; aspect-ratio: 460 / 215; object-fit: cover; display: block; align-self: center; }
 .dash-row.tall .cover { width: 46px; aspect-ratio: 2 / 3; }
@@ -454,8 +457,7 @@ details.section { padding: 12px 16px; margin-bottom: 10px; }
 .dash-chip { font-size: 12px; padding: 3px 10px; border-radius: 999px; }
 /* Ventana estrecha: una columna con desplazamiento normal. */
 @media (max-width: 1000px) {
-  .dashboard { grid-template-columns: 1fr; overflow-y: auto; }
-  .dash-row { overflow: visible; }
+  .dashboard { grid-template-columns: 1fr; }
 }
 /* Jugar a un juego instalado (Steam o Epic) */
 .play-btn {
