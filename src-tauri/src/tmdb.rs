@@ -214,6 +214,16 @@ impl Tmdb {
         parse_providers(&res.error_for_status()?.text().await?, tmdb_id, country, crate::db::now())
     }
 
+    /// Temporadas y capítulos de una serie.
+    pub async fn episodes(&self, http: &reqwest::Client, key: &str, tmdb_id: i64) -> AppResult<crate::episodes::EpisodeGuide> {
+        let res = with_auth(http.get(format!("{API}/tv/{tmdb_id}")), key).query(&[("language", "es-ES")]).send().await?;
+        if res.status().as_u16() == 401 {
+            return Err(AppError::Invalid("TMDB rechazó la clave. Revísala en Ajustes.".into()));
+        }
+        let body: serde_json::Value = res.error_for_status()?.json().await?;
+        Ok(crate::episodes::parse_tmdb(&body, crate::db::now()))
+    }
+
     pub async fn search(&self, http: &reqwest::Client, key: &str, kind: &str, title: &str) -> AppResult<Vec<GameMeta>> {
         let path = path_for(kind)?;
         let req = with_auth(http.get(format!("{API}/search/{path}")), key)

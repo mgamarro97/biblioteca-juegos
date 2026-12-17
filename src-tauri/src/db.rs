@@ -115,6 +115,13 @@ CREATE TABLE IF NOT EXISTS watch (
     data        TEXT NOT NULL,
     PRIMARY KEY (platform, external_id)
 );
+-- Guía de capítulos de las series (TMDB o búsqueda web).
+CREATE TABLE IF NOT EXISTS episodes (
+    platform    TEXT NOT NULL,
+    external_id TEXT NOT NULL,
+    data        TEXT NOT NULL,
+    PRIMARY KEY (platform, external_id)
+);
 -- Precios de gg.deals de los deseados y si el juego está en Steam.
 CREATE TABLE IF NOT EXISTS deal (
     platform     TEXT NOT NULL,
@@ -231,6 +238,8 @@ pub struct GameView {
     pub excel_year: Option<i64>,
     /// Última modificación (segundos Unix), de solo lectura.
     pub modified_at: Option<i64>,
+    /// Temporadas y capítulos (solo series).
+    pub episodes: Option<crate::episodes::EpisodeGuide>,
 }
 
 /// Ficha de un juego en IGDB.
@@ -462,7 +471,8 @@ impl Db {
                     COALESCE(tr.release_date, m.release_date, CAST(m.release_year AS TEXT)), tr.updated_at, m.release_date,
                     tr.early_access, u.excel_year,
                     -- Sin fecha guardada: 1 de enero del año del Excel y, si no hay, la última partida.
-                    COALESCE(md.at, CAST(strftime('%s', printf('%04d-01-01', u.excel_year), 'utc') AS INTEGER), g.last_played)
+                    COALESCE(md.at, CAST(strftime('%s', printf('%04d-01-01', u.excel_year), 'utc') AS INTEGER), g.last_played),
+                    (SELECT data FROM episodes e WHERE e.platform = g.platform AND e.external_id = g.external_id)
              FROM games g
              LEFT JOIN modified md ON md.platform = g.platform AND md.external_id = g.external_id
              LEFT JOIN trailer tr ON tr.platform = g.platform AND tr.external_id = g.external_id
@@ -502,6 +512,7 @@ impl Db {
                 early_access: r.get(26)?,
                 excel_year: r.get(27)?,
                 modified_at: r.get(28)?,
+                episodes: r.get::<_, Option<String>>(29)?.and_then(|j| serde_json::from_str(&j).ok()),
                 meta: match r.get::<_, Option<i64>>(12)? {
                     Some(igdb_id) => Some(GameMeta {
                         igdb_id,
@@ -652,6 +663,15 @@ impl Db {
         Ok(rows.collect::<Result<_, _>>()?)
     }
 
+    pub fn set_episodes(&self, platform: &str, external_id: &str, guide: &crate::episodes::EpisodeGuide) -> AppResult<()> {
+        self.conn().execute(
+            "INSERT INTO episodes (platform, external_id, data) VALUES (?1, ?2, ?3)
+             ON CONFLICT(platform, external_id) DO UPDATE SET data = excluded.data",
+            params![platform, external_id, serde_json::to_string(guide)?],
+        )?;
+        Ok(())
+    }
+
     /// Fechas de última modificación guardadas, para dejarlas como estaban tras una importación.
     pub fn modified_snapshot(&self) -> AppResult<Vec<(String, String, i64)>> {
         let conn = self.conn();
@@ -742,11 +762,11 @@ impl Db {
              FROM game_meta WHERE platform = ?1 AND external_id = ?2",
             params![from.0, from.1, to.0, to.1],
         )?;
-        for table in ["watch", "trailer"] {
+        for table in ["watch", "trailer", "episodes"] {
             tx.execute(
                 &format!(
                     "INSERT OR IGNORE INTO {table} (platform, external_id, {cols}) SELECT ?3, ?4, {cols} FROM {table} WHERE platform = ?1 AND external_id = ?2",
-                    cols = if table == "watch" { "data" } else { "url, release_date, updated_at, early_access" }
+                    cols = if table == "trailer" { "url, release_date, updated_at, early_access" } else { "data" }
                 ),
                 params![from.0, from.1, to.0, to.1],
             )?;
@@ -764,7 +784,7 @@ impl Db {
     pub fn delete_game(&self, platform: &str, external_id: &str) -> AppResult<()> {
         let mut conn = self.conn();
         let tx = conn.transaction()?;
-        for table in ["games", "user_data", "game_tags", "game_meta", "watch", "trailer"] {
+        for table in ["games", "user_data", "game_tags", "game_meta", "watch", "trailer", "episodes", "modified"] {
             tx.execute(
                 &format!("DELETE FROM {table} WHERE platform = ?1 AND external_id = ?2"),
                 params![platform, external_id],

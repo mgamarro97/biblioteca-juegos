@@ -2,6 +2,7 @@ mod covers;
 mod db;
 mod assistant;
 mod epic;
+mod episodes;
 mod ai;
 mod gemini;
 mod ggdeals;
@@ -416,6 +417,30 @@ async fn update_watch(
     Ok(true)
 }
 
+/// Temporadas y capítulos de una serie, y los guarda. TMDB si hay clave y ficha; si no, búsqueda web.
+/// Devuelve false si no hay forma de saberlo.
+async fn update_episodes(
+    state: &AppState,
+    platform: &str,
+    external_id: &str,
+    tmdb_id: Option<i64>,
+    title: &str,
+    year: Option<i64>,
+) -> AppResult<bool> {
+    if let (Some(key), Some(id)) = (state.db.get_setting(KEY_TMDB)?, tmdb_id.filter(|id| *id > 0)) {
+        let guide = state.tmdb.episodes(&state.http, &key, id).await?;
+        state.db.set_episodes(platform, external_id, &guide)?;
+        return Ok(true);
+    }
+    let engine = engine(&state.db)?;
+    if !engine.can_search() {
+        return Ok(false);
+    }
+    let guide = engine.find_episodes(&state.http, title, year, &igdb::date_from_unix(db::now())).await?;
+    state.db.set_episodes(platform, external_id, &guide)?;
+    Ok(true)
+}
+
 /// Películas pendientes, y series pendientes o en curso: lo que interesa saber dónde ver.
 fn wants_watch(kind: &str, status: Option<&str>) -> bool {
     match status {
@@ -473,6 +498,25 @@ async fn sync_watch(state: State<'_, AppState>, kind: String) -> AppResult<Watch
         if (tmdb && tmdb_id.is_some()) || search {
             targets.push(Target { platform: w.platform, id: w.external_id, tmdb_id, title: w.title, year: None });
         }
+    }
+    let series_tmdb: Vec<(String, String, i64)> = if kind == kinds::SERIES && tmdb {
+        state
+            .db
+            .list_games()?
+            .into_iter()
+            .filter(|g| g.kind == kind && wants_watch(kind, g.status.as_deref()))
+            .filter_map(|g| {
+                let id = g.meta.as_ref().map(|m| m.igdb_id).or(g.watch.as_ref().map(|w| w.tmdb_id)).filter(|id| *id > 0)?;
+                Some((g.platform, g.external_id, id))
+            })
+            .collect()
+    } else {
+        Vec::new()
+    };
+    // Series en curso o pendientes: también sus temporadas y capítulos, para el +1.
+    for (platform, id, tmdb_id) in series_tmdb {
+        let _ = update_episodes(&state, &platform, &id, Some(tmdb_id), "", None).await;
+        tokio::time::sleep(Duration::from_millis(60)).await;
     }
     for t in targets {
         match update_watch(&state, kind, &t.platform, &t.id, t.tmdb_id, &t.title, t.year).await {
@@ -1088,6 +1132,15 @@ async fn refresh(state: &AppState, platform: &str, external_id: &str) -> AppResu
             Ok(true) => report.updated.push("dónde verlo".into()),
             Ok(false) => report.missing.push("dónde verlo (conecta TMDB o la búsqueda web en Ajustes)".into()),
             Err(e) => report.missing.push(format!("dónde verlo ({e})")),
+        }
+    }
+    if kind == kinds::SERIES && !item.is_wish {
+        let tmdb_id = meta.as_ref().map(|m| m.igdb_id);
+        let year = meta.as_ref().and_then(|m| m.release_year);
+        match update_episodes(state, &platform, &external_id, tmdb_id, &item.title, year).await {
+            Ok(true) => report.updated.push("temporadas y capítulos".into()),
+            Ok(false) => report.missing.push("temporadas y capítulos (conecta TMDB o la búsqueda web en Ajustes)".into()),
+            Err(e) => report.missing.push(format!("temporadas y capítulos ({e})")),
         }
     }
 

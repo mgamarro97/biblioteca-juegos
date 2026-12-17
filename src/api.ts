@@ -95,6 +95,50 @@ export interface Game {
   excelYear?: number | null;
   /** Última modificación (segundos Unix), de solo lectura. */
   modifiedAt?: number | null;
+  /** Temporadas y capítulos (series). */
+  episodes?: EpisodeGuide | null;
+}
+
+export interface SeasonInfo {
+  number: number;
+  /** Capítulos anunciados. */
+  episodes: number;
+  /** Capítulos ya emitidos. */
+  aired: number;
+}
+
+export interface EpisodeGuide {
+  seasons: SeasonInfo[];
+  ended: boolean;
+  nextAirDate: string | null;
+  source?: string | null;
+  updatedAt: number;
+}
+
+/** Qué hace el +1 de una serie según su guía de capítulos. */
+export type NextStep =
+  | { kind: "next"; season: number; episode: number }
+  | { kind: "finish" }
+  | { kind: "uptodate"; date: string | null };
+
+export function nextStep(g: Pick<Game, "season" | "episode" | "episodes">): NextStep {
+  const s = g.season ?? 1;
+  const e = g.episode ?? 0;
+  const guide = g.episodes;
+  if (!guide?.seasons.length) return { kind: "next", season: s, episode: e + 1 };
+  const cur = guide.seasons.find((x) => x.number === s);
+  if (cur && e < cur.aired) return { kind: "next", season: s, episode: e + 1 };
+  const later = guide.seasons.find((x) => x.number > s && x.aired > 0);
+  if (later) return { kind: "next", season: later.number, episode: 1 };
+  if (guide.ended) return { kind: "finish" };
+  return { kind: "uptodate", date: guide.nextAirDate };
+}
+
+/** "2027-01-15" → "15 ene 2027". */
+export function shortDate(d: string | null | undefined): string | null {
+  if (!d) return null;
+  const t = new Date(`${d}T12:00:00`);
+  return Number.isNaN(t.getTime()) ? d : t.toLocaleDateString("es-ES", { day: "numeric", month: "short", year: "numeric" });
 }
 
 export interface WatchInfo {

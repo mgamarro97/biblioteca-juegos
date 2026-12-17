@@ -98,6 +98,24 @@ async function load(): Promise<State> {
   // Datos guardados por versiones anteriores de la vista previa: sin tipo.
   state.games.forEach((g) => (g.kind ??= kindOf(g.platform)));
   state.wishes.forEach((w) => (w.kind ??= kindOf(w.platform)));
+  // Guía de capítulos inventada para probar el +1 (en la app sale de TMDB o de una búsqueda).
+  state.games
+    .filter((g) => g.kind === "serie" && !g.episodes)
+    .forEach((g) => {
+      const h = [...g.title].reduce((a, c) => (a * 31 + c.charCodeAt(0)) >>> 0, 7);
+      const n = Math.max(g.season ?? 1, 1) + (h % 2);
+      const ended = h % 3 === 0;
+      g.episodes = {
+        seasons: Array.from({ length: n }, (_, i) => {
+          const episodes = 6 + ((h >> i) % 5);
+          const aired = ended || i < n - 1 ? episodes : Math.max(1, episodes - 2);
+          return { number: i + 1, episodes, aired };
+        }),
+        ended,
+        nextAirDate: ended ? null : "2027-01-15",
+        updatedAt: 0,
+      };
+    });
   return state;
 }
 

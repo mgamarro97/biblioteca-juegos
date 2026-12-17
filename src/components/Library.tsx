@@ -7,6 +7,8 @@ import {
   effectiveMinutes,
   errorText,
   formatHours,
+  nextStep,
+  shortDate,
   watchedYear,
   Game,
   showsWatchOnCard,
@@ -183,14 +185,21 @@ export default function Library({
     return m;
   }, [shown, sections]);
 
-  // +1 capítulo desde la tarjeta. Si la serie estaba pendiente, pasa a "en curso".
+  // +1 capítulo desde la tarjeta: salta de temporada o da la serie por terminada según su guía.
+  // Si estaba pendiente, pasa a "en curso".
   const nextEpisode = useCallback(
     async (g: Game) => {
       const k = { platform: g.platform, externalId: g.externalId };
+      const step = nextStep(g);
       try {
-        await api.setProgress(k, g.season ?? 1, (g.episode ?? 0) + 1);
-        if (!g.status || g.status === "sin_empezar")
-          await api.setStatus(k, "jugando");
+        if (step.kind === "next") {
+          await api.setProgress(k, step.season, step.episode);
+          if (!g.status || g.status === "sin_empezar") await api.setStatus(k, "jugando");
+        } else if (step.kind === "finish") {
+          await api.setStatus(k, "completado");
+          await api.setCompletedYear(k, new Date().getFullYear());
+          notify("ok", `«${g.title}» terminada. ¡A por la siguiente!`);
+        }
         await onChanged();
       } catch (e) {
         onError(errorText(e));
@@ -390,21 +399,31 @@ const GameCard = memo(function GameCard({
 }: CardProps) {
   const isGame = kind === "juego";
   const [adding, setAdding] = useState(false);
+  const [confirming, setConfirming] = useState(false);
+  const step = kind === "serie" && g.status !== "completado" && g.status !== "completado_100" ? nextStep(g) : null;
   return (
     <div className="card-wrap">
-      {onNextEpisode && (
+      {onNextEpisode && step && step.kind !== "uptodate" && (
         <button
-          className="plus-one"
-          title={`Marcar visto el capítulo ${(g.episode ?? 0) + 1}${g.season ? ` de la temporada ${g.season}` : ""}`}
-          aria-label="Sumar un capítulo"
+          className={`plus-one ${confirming ? "confirm" : ""}`}
+          title={
+            step.kind === "next"
+              ? `Marcar visto: temporada ${step.season}, capítulo ${step.episode}`
+              : "Era el último capítulo: marcar la serie como terminada"
+          }
+          aria-label={step.kind === "next" ? "Sumar un capítulo" : "Marcar como terminada"}
           disabled={adding}
+          onMouseLeave={() => setConfirming(false)}
           onClick={async () => {
+            // Terminar la serie pide un segundo clic, por si se pulsa sin querer.
+            if (step.kind === "finish" && !confirming) return setConfirming(true);
             setAdding(true);
             await onNextEpisode(g);
             setAdding(false);
+            setConfirming(false);
           }}
         >
-          +1
+          {step.kind === "next" ? "+1" : confirming ? "¿Terminada?" : "✓ Fin"}
         </button>
       )}
       <button
@@ -438,6 +457,11 @@ const GameCard = memo(function GameCard({
             earlyAccess={g.earlyAccess}
             compact
           />
+          {step?.kind === "uptodate" && (
+            <span className="up-to-date" title="Has visto todo lo emitido">
+              Al día{step.date ? ` · nuevo cap. ${shortDate(step.date)}` : ""}
+            </span>
+          )}
           {showsWatchOnCard(g) && (
             <span
               className={`watch ${g.watch ? "" : "unknown"}`}

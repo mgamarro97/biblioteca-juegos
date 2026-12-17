@@ -11,7 +11,8 @@ No lanza ni instala juegos. Todo se guarda en local, en una base SQLite dentro d
 - Juegos, series y películas en una sola app, con un selector para cambiar de categoría.
 - Juegos de **Steam** y **Epic Games** con sus horas (un decimal), más los de tu **Excel** de seguimiento y los que añadas a mano con el botón **+**.
 - Estado, año de completado, notas, etiquetas, consola y horas manuales en cada ficha.
-- Series con temporada y capítulo, y un botón **+1** en la tarjeta para sumar un capítulo.
+- Series con temporada y capítulo (selectores con solo los valores válidos) y un botón **+1** en la tarjeta que salta de temporada, avisa cuando vas al día y da la serie por terminada en el último capítulo. Los capítulos de cada temporada salen de TMDB o de una búsqueda web.
+- Nombre editable a mano desde la ficha (✎).
 - Series y películas agrupadas en secciones por año.
 - Portadas y fichas de IGDB (juegos) y TMDB (series y películas), con dónde verlas en streaming.
 - Tráileres de YouTube y fecha de salida; los early access cuentan como no salidos hasta la 1.0.

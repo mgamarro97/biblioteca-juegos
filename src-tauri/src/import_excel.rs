@@ -615,6 +615,7 @@ mod tests {
             early_access: None,
             excel_year: None,
             modified_at: None,
+            episodes: None,
         }
     }
 

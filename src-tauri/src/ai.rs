@@ -6,6 +6,7 @@ use serde_json::Value;
 use crate::error::{AppError, AppResult};
 use crate::ollama::{self, ChatMessage, Trailer};
 use crate::tmdb::WatchInfo;
+use crate::episodes::{self, EpisodeGuide};
 use crate::gemini;
 
 pub const OLLAMA: &str = "ollama";
@@ -70,5 +71,27 @@ impl Engine {
             Engine::Ollama { .. } => Err(Self::no_search()),
             Engine::Gemini { key, model } => gemini::find_trailer(http, key, model, kind, title, year).await,
         }
+    }
+
+    /// Guía de capítulos de una serie buscada en la web.
+    pub async fn find_episodes(&self, http: &reqwest::Client, title: &str, year: Option<i64>, today: &str) -> AppResult<EpisodeGuide> {
+        let text = match self {
+            Engine::Gemini { key, model } => {
+                let ask = episodes::model_prompt(title, year, today, None);
+                let req = gemini::Request { messages: vec![("user", &ask)], search: true, temperature: Some(0.0), ..Default::default() };
+                gemini::generate(http, key, model, &req).await?
+            }
+            Engine::Ollama { search_key: Some(k), .. } => {
+                let results = ollama::web_search(http, k, &format!("{title} serie temporadas número de episodios")).await?;
+                let ctx: String = results
+                    .iter()
+                    .take(8)
+                    .map(|r| format!("- {} — {}\n", r.title, r.content.chars().take(500).collect::<String>().replace('\n', " ")))
+                    .collect();
+                self.complete_json(http, &episodes::model_prompt(title, year, today, Some(&ctx)), episodes::schema()).await?
+            }
+            Engine::Ollama { .. } => return Err(Self::no_search()),
+        };
+        episodes::parse_model(&text, crate::db::now())
     }
 }
