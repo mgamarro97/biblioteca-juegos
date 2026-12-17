@@ -1,6 +1,6 @@
 # Guía de configuración
 
-Todo lo que hay que preparar para usar la Biblioteca de juegos, en el orden recomendado. Ninguna de estas claves sale
+Todo lo que hay que preparar para usar Media Tracker, en el orden recomendado. Ninguna de estas claves sale
 de tu ordenador: se guardan en la base de datos local de la app.
 
 | Paso | Necesario para | Obligatorio |

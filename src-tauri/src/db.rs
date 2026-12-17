@@ -460,7 +460,9 @@ impl Db {
                     u.console, m.igdb_id, m.name, m.cover_url, m.release_year, m.genres, m.summary, m.platforms,
                     u.season, u.episode, w.data, tr.url,
                     COALESCE(tr.release_date, m.release_date, CAST(m.release_year AS TEXT)), tr.updated_at, m.release_date,
-                    tr.early_access, u.excel_year, md.at
+                    tr.early_access, u.excel_year,
+                    -- Sin fecha guardada: 1 de enero del año del Excel y, si no hay, la última partida.
+                    COALESCE(md.at, CAST(strftime('%s', printf('%04d-01-01', u.excel_year), 'utc') AS INTEGER), g.last_played)
              FROM games g
              LEFT JOIN modified md ON md.platform = g.platform AND md.external_id = g.external_id
              LEFT JOIN trailer tr ON tr.platform = g.platform AND tr.external_id = g.external_id
@@ -648,6 +650,30 @@ impl Db {
             })
         })?;
         Ok(rows.collect::<Result<_, _>>()?)
+    }
+
+    /// Fechas de última modificación guardadas, para dejarlas como estaban tras una importación.
+    pub fn modified_snapshot(&self) -> AppResult<Vec<(String, String, i64)>> {
+        let conn = self.conn();
+        let mut stmt = conn.prepare("SELECT platform, external_id, at FROM modified")?;
+        let rows = stmt.query_map([], |r| Ok((r.get(0)?, r.get(1)?, r.get(2)?)))?;
+        Ok(rows.collect::<Result<_, _>>()?)
+    }
+
+    /// Vuelve a dejar las fechas de última modificación de `snapshot`. Lo que no estaba queda
+    /// sin fecha guardada (se muestra el 1 de enero del año del Excel).
+    pub fn restore_modified(&self, snapshot: &[(String, String, i64)]) -> AppResult<()> {
+        let mut conn = self.conn();
+        let tx = conn.transaction()?;
+        tx.execute("DELETE FROM modified", [])?;
+        {
+            let mut ins = tx.prepare("INSERT INTO modified (platform, external_id, at) VALUES (?1, ?2, ?3)")?;
+            for (p, id, at) in snapshot {
+                ins.execute(params![p, id, at])?;
+            }
+        }
+        tx.commit()?;
+        Ok(())
     }
 
     /// Id de Steam y si está en Steam, ya comprobados, de un deseado.
@@ -1073,6 +1099,12 @@ mod tests {
         reset(&db);
         db.add_tag("steam", "1", "rpg").unwrap();
         assert!(at(&db).unwrap() > 1);
+        // Sin fecha: el 1 de enero del año del Excel.
+        db.conn().execute("DELETE FROM modified", []).unwrap();
+        db.set_excel_year("steam", "1", 2021).unwrap();
+        db.conn().execute("DELETE FROM modified", []).unwrap();
+        let t = at(&db).unwrap();
+        assert!((1609372800..=1609545600).contains(&t), "{t}");
     }
 
     #[test]

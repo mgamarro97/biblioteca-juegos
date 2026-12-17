@@ -293,7 +293,11 @@ fn preview_excel_import(state: State<'_, AppState>, path: String) -> AppResult<I
 fn apply_excel_import(state: State<'_, AppState>, path: String) -> AppResult<import_excel::ImportSummary> {
     let sheets = read_excel(&path)?;
     let preview = import_excel::build_preview(&sheets, &state.db.list_games()?);
-    import_excel::apply(&state.db, &preview)
+    // Importar no cuenta como modificación: el Excel no dice cuándo cambió cada cosa.
+    let before = state.db.modified_snapshot()?;
+    let summary = import_excel::apply(&state.db, &preview)?;
+    state.db.restore_modified(&before)?;
+    Ok(summary)
 }
 
 /// Sincroniza solo las listas de deseados de las tiendas conectadas.
@@ -1386,7 +1390,7 @@ pub fn run() {
             std::fs::create_dir_all(&dir)?;
             let db = Db::open(&dir.join("biblioteca.sqlite3"))?;
             let http = reqwest::Client::builder()
-                .user_agent("biblioteca-juegos/0.1")
+                .user_agent("media-tracker/0.1")
                 .timeout(Duration::from_secs(30))
                 .build()?;
             app.manage(AppState { db, http, igdb: igdb::Igdb::new(), tmdb: tmdb::Tmdb::new() });

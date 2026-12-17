@@ -201,7 +201,10 @@ export function priceText(r: PriceSync): string {
 /** Fecha y hora de la última modificación, o null si no se sabe. */
 export function modifiedText(at: number | null | undefined): string | null {
   if (!at) return null;
-  return new Date(at * 1000).toLocaleString("es-ES", { dateStyle: "medium", timeStyle: "short" });
+  const d = new Date(at * 1000);
+  // Fechas aproximadas (1 de enero del año del Excel): solo el día.
+  if (d.getHours() === 0 && d.getMinutes() === 0) return d.toLocaleDateString("es-ES", { dateStyle: "medium" });
+  return d.toLocaleString("es-ES", { dateStyle: "medium", timeStyle: "short" });
 }
 
 /** Año de una serie o película para agruparla: el de completado o, si no, el de la hoja del Excel. */

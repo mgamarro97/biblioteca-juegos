@@ -1,4 +1,4 @@
-# Biblioteca de juegos
+# Media Tracker
 
 App de escritorio para Windows que junta en un solo sitio tus juegos (de tus tiendas, con sus horas), tus series y
 tus películas, y te deja añadir tu propio estado, año de completado, notas y etiquetas. También lleva tus listas de
