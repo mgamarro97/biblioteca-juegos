@@ -310,6 +310,21 @@ las bibliotecas de Steam (`steamapps`, en todos los discos que tengas añadidos)
 - Si un juego de Steam no está instalado, la ficha muestra **Instalar con Steam**, que abre el diálogo de instalación.
 - Hace falta tener el juego sincronizado desde esa tienda (un juego solo del Excel no sabe qué id tiene en Steam).
 
+### Avisos (campana 🔔)
+
+La campana de arriba a la derecha junta lo que conviene saber, sin notificaciones de Windows. Se comprueba al abrir la
+app (a los pocos segundos) y cada 6 horas mientras está abierta, o al pulsar **Comprobar ahora** en la campana.
+
+- **Estrenos**: el día que sale un deseado (juego, serie o película) o algo que tienes sin empezar. Hace falta la fecha
+  completa (día, mes y año); las fechas de los deseados de juegos se rellenan solas una vez al día.
+- **Capítulos nuevos** de las series que estás viendo, en pausa o al día. Necesita **TMDB** y que la serie tenga su
+  ficha; la guía de capítulos se lee como mucho una vez al día por serie (antes si ya tocaba un capítulo anunciado).
+- **Bajadas de precio** de los juegos deseados de PC: un 5 % o más respecto a la última vez, o cuando llegan al mínimo
+  histórico. Necesita la clave de **gg.deals**; los precios se leen como mucho cada 12 horas.
+
+La primera vez solo se apunta cómo está todo, para no llenar la campana: avisa de lo que cambie a partir de ahí. Cada
+aviso sale una vez; **Borrar todos** los quita sin que vuelvan. Cada tipo se apaga en **Ajustes → Avisos**.
+
 ### Corregir datos con el asistente
 
 En la barra ✨ (también en Backlog) puedes decir qué está mal y lo corrige: «El nombre bueno es Hades II», «Silksong

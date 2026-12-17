@@ -8,6 +8,7 @@ import SettingsView from "./components/SettingsView";
 import { isPreview, resetPreview } from "./preview";
 import "./styles.css";
 import Toasts, { notify } from "./components/Notice";
+import AlertsBell from "./components/AlertsBell";
 
 type Tab = "biblioteca" | "backlog" | "deseados" | "ajustes";
 
@@ -147,6 +148,7 @@ export default function App() {
           )}
         </nav>
         <div className="topbar-actions" ref={setSlot} />
+        <AlertsBell onNew={reload} onError={setError} />
         <button
           className={`settings-btn ${activeTab === "ajustes" ? "active" : ""}`}
           onClick={() => setTab("ajustes")}

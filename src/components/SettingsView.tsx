@@ -3,6 +3,7 @@ import { open } from "@tauri-apps/plugin-dialog";
 import {
   priceText,
   AiProvider,
+  AlertsConfig,
   PSN_NPSSO_URL,
   XboxCode,
   api,
@@ -43,6 +44,7 @@ export default function SettingsView({ onChanged, onError }: Props) {
   const [igdbSecret, setIgdbSecret] = useState("");
   const [tmdbKey, setTmdbKey] = useState("");
   const [ollama, setOllama] = useState<OllamaStatus | null>(null);
+  const [alertsConfig, setAlertsConfig] = useState<AlertsConfig | null>(null);
   const [ollamaUrl, setOllamaUrl] = useState("");
   const [ollamaModel, setOllamaModel] = useState("");
   const [searchKey, setSearchKey] = useState("");
@@ -60,6 +62,17 @@ export default function SettingsView({ onChanged, onError }: Props) {
     setGeminiModel((m) => m || s.geminiModel);
     api.listHidden().then(setHidden).catch(() => undefined);
     return s;
+  };
+
+  useEffect(() => {
+    api.getAlertsConfig().then(setAlertsConfig).catch(() => undefined);
+  }, []);
+
+  const toggleAlert = (key: keyof AlertsConfig) => {
+    if (!alertsConfig) return;
+    const next = { ...alertsConfig, [key]: !alertsConfig[key] };
+    setAlertsConfig(next);
+    api.saveAlertsConfig(next).catch((e) => onError(errorText(e)));
   };
 
   useEffect(() => {
@@ -398,6 +411,7 @@ export default function SettingsView({ onChanged, onError }: Props) {
     [
       "La app",
       [
+        ["avisos", "Avisos", null],
         ["actualizaciones", "Actualizaciones", null],
         ["quitados", "Elementos quitados", null],
         ["portadas", "Portadas sin IGDB", null],
@@ -1161,6 +1175,29 @@ export default function SettingsView({ onChanged, onError }: Props) {
       </Section>
 
       <h3 className="settings-group">La app</h3>
+
+      <Section id="avisos" title="Avisos" open={openSet.has("avisos")} onToggle={toggle}>
+        <p className="hint">
+          La campana 🔔 de arriba a la derecha te avisa dentro de la app. Se mira al abrirla y cada 6 horas mientras
+          esté abierta; también puedes pulsar <strong>Comprobar ahora</strong> en la campana.
+        </p>
+        {alertsConfig && (
+          <>
+            <label className="check">
+              <input type="checkbox" checked={alertsConfig.releases} onChange={() => toggleAlert("releases")} />
+              Estrenos: el día que sale algo de tus deseados o de lo que tienes sin empezar
+            </label>
+            <label className="check">
+              <input type="checkbox" checked={alertsConfig.episodes} onChange={() => toggleAlert("episodes")} />
+              Capítulos nuevos de las series que sigues (necesita TMDB)
+            </label>
+            <label className="check">
+              <input type="checkbox" checked={alertsConfig.prices} onChange={() => toggleAlert("prices")} />
+              Bajadas de precio de tus juegos deseados de un 5 % o más, o al mínimo histórico (necesita gg.deals)
+            </label>
+          </>
+        )}
+      </Section>
 
       <Section id="actualizaciones" title="Actualizaciones" open={openSet.has("actualizaciones")} onToggle={toggle}>
         <p className="hint">

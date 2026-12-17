@@ -1,7 +1,7 @@
 // Modo vista previa: cuando la interfaz se abre en un navegador normal (fuera de la app),
 // los comandos se resuelven aquí con datos de ejemplo guardados en localStorage.
 // Sirve para enseñar y revisar la UI sin instalar nada.
-import type { Game, ImportPreview, ImportSummary, Kind, OllamaStatus, PriceSync, Settings, SyncResult, Tag, Wish } from "./api";
+import type { Alert, AlertsConfig, Game, ImportPreview, ImportSummary, Kind, OllamaStatus, PriceSync, Settings, SyncResult, Tag, Wish } from "./api";
 
 const kindOf = (platform: string): Kind =>
   platform.endsWith("_serie") ? "serie" : platform.endsWith("_pelicula") ? "pelicula" : "juego";
@@ -185,6 +185,13 @@ const onlyInApp = (what: string) => Promise.reject(`${what} solo funciona en la 
 
 let previewProvider: "ollama" | "google" = "ollama";
 let previewGg: number | null = null;
+let previewAlertsConfig: AlertsConfig = { releases: true, episodes: true, prices: true };
+const hoursAgo = (h: number) => Math.floor(Date.now() / 1000) - h * 3600;
+let previewAlerts: Alert[] = [
+  { id: 3, kind: "precio", itemKind: "juego", platform: "steam", externalId: "1245620", title: "Elden Ring", text: "Baja a 23,99 € (antes 39,99 €) · mínimo histórico", createdAt: hoursAgo(1), read: false },
+  { id: 2, kind: "capitulo", itemKind: "serie", platform: "propio_serie", externalId: "severance", title: "Severance", text: "Capítulo nuevo: T2 E7", createdAt: hoursAgo(2), read: false },
+  { id: 1, kind: "estreno", itemKind: "pelicula", platform: "propio_pelicula", externalId: "dune 3", title: "Dune: Parte tres", text: "Se estrena hoy", createdAt: hoursAgo(30), read: true },
+];
 
 export async function previewInvoke<T>(cmd: string, args: Args = {}): Promise<T> {
   const s = await load();
@@ -440,6 +447,21 @@ export async function previewInvoke<T>(cmd: string, args: Args = {}): Promise<T>
     case "launch_game":
     case "install_game":
       return onlyInApp("Jugar o instalar desde la app");
+    case "list_alerts":
+      return r(previewAlerts);
+    case "check_alerts":
+      return r(0);
+    case "mark_alerts_read":
+      previewAlerts = previewAlerts.map((a) => ({ ...a, read: true }));
+      return r(undefined);
+    case "clear_alerts":
+      previewAlerts = [];
+      return r(undefined);
+    case "get_alerts_config":
+      return r(previewAlertsConfig);
+    case "save_alerts_config":
+      previewAlertsConfig = args.config as AlertsConfig;
+      return r(undefined);
     case "check_update":
     case "install_update":
       return onlyInApp("Buscar actualizaciones");

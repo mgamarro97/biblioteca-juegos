@@ -1,4 +1,5 @@
 mod ai;
+mod alerts;
 mod assistant;
 mod covers;
 mod db;
@@ -69,6 +70,9 @@ const KEY_OLLAMA_SEARCH: &str = "ollama.search_key";
 const KEY_AI_PROVIDER: &str = "ai.provider";
 const KEY_GEMINI_KEY: &str = "gemini.key";
 const KEY_GEMINI_MODEL: &str = "gemini.model";
+const KEY_ALERTS: &str = "alerts.config";
+/// Día (AAAA-MM-DD) de la última comprobación de avisos: los estrenos se avisan desde ahí hasta hoy.
+const KEY_ALERTS_DAY: &str = "alerts.last_day";
 
 #[derive(Serialize)]
 #[serde(rename_all = "camelCase")]
@@ -1675,6 +1679,10 @@ fn is_pc(console: Option<&str>) -> bool {
 /// Actualiza los precios de gg.deals de los deseados de PC y comprueba cuáles no están en Steam.
 #[tauri::command]
 async fn sync_prices(state: State<'_, AppState>) -> AppResult<PriceSync> {
+    update_prices(&state).await
+}
+
+async fn update_prices(state: &AppState) -> AppResult<PriceSync> {
     let key = state.db.get_setting(KEY_GGDEALS)?;
     let wishes: Vec<_> = state
         .db
@@ -1763,6 +1771,203 @@ async fn sync_prices(state: State<'_, AppState>) -> AppResult<PriceSync> {
         .db
         .set_setting(KEY_GGDEALS_SYNC, &db::now().to_string())?;
     Ok(report)
+}
+
+fn alerts_config(db: &Db) -> AppResult<alerts::Config> {
+    Ok(db
+        .get_setting(KEY_ALERTS)?
+        .and_then(|v| serde_json::from_str(&v).ok())
+        .unwrap_or_default())
+}
+
+#[tauri::command]
+fn get_alerts_config(state: State<'_, AppState>) -> AppResult<alerts::Config> {
+    alerts_config(&state.db)
+}
+
+#[tauri::command]
+fn save_alerts_config(state: State<'_, AppState>, config: alerts::Config) -> AppResult<()> {
+    state
+        .db
+        .set_setting(KEY_ALERTS, &serde_json::to_string(&config)?)
+}
+
+#[tauri::command]
+fn list_alerts(state: State<'_, AppState>) -> AppResult<Vec<db::AlertView>> {
+    state.db.list_alerts()
+}
+
+#[tauri::command]
+fn mark_alerts_read(state: State<'_, AppState>) -> AppResult<()> {
+    state.db.mark_alerts_read()
+}
+
+#[tauri::command]
+fn clear_alerts(state: State<'_, AppState>) -> AppResult<()> {
+    state.db.hide_alerts()
+}
+
+/// Series que sigues: las que estás viendo, en pausa o al día.
+fn follows_series(status: Option<&str>) -> bool {
+    matches!(status, Some("jugando" | "en_pausa" | "live_service"))
+}
+
+/// Actualiza en segundo plano lo que hace falta para los avisos y guarda los nuevos. La interfaz la
+/// llama al abrir la app y cada pocas horas. Lo que falla (sin red, sin claves) se salta en silencio.
+/// Devuelve cuántos avisos nuevos hay.
+#[tauri::command]
+async fn check_alerts(state: State<'_, AppState>) -> AppResult<usize> {
+    use futures_util::stream::{self, StreamExt};
+    let config = alerts_config(&state.db)?;
+    let now = db::now();
+    let today = igdb::date_from_unix(now);
+    // Sin comprobación anterior se empieza por ayer: así avisa de lo que sale hoy.
+    let since = state
+        .db
+        .get_setting(KEY_ALERTS_DAY)?
+        .unwrap_or_else(|| igdb::date_from_unix(now - 86_400));
+
+    // 1. Datos al día (cada fuente ya limita cuántas veces pregunta).
+    if config.releases {
+        update_wish_dates(&state).await;
+    }
+    if config.episodes && state.db.get_setting(KEY_TMDB)?.is_some() {
+        // Solo con TMDB: con el modelo cada serie sería una búsqueda web y saldría caro.
+        let due: Vec<(String, String, i64, String)> = state
+            .db
+            .list_games()?
+            .into_iter()
+            .filter(|g| g.kind == kinds::SERIES && follows_series(g.status.as_deref()))
+            .filter(|g| {
+                g.episodes.as_ref().is_none_or(|e| {
+                    // Una vez al día, o antes si ya debería haber salido el capítulo anunciado.
+                    let aired = e
+                        .next_air_date
+                        .as_deref()
+                        .is_some_and(|d| d <= today.as_str());
+                    now - e.updated_at > 20 * 3600 || (aired && now - e.updated_at > 3 * 3600)
+                })
+            })
+            .filter_map(|g| {
+                let id = g.meta.as_ref().map(|m| m.igdb_id).filter(|id| *id > 0)?;
+                Some((g.platform, g.external_id, id, g.title))
+            })
+            .collect();
+        let state_ref = &*state;
+        stream::iter(due)
+            .map(|(platform, id, tmdb_id, title)| async move {
+                let _ =
+                    update_episodes(state_ref, &platform, &id, Some(tmdb_id), &title, None).await;
+            })
+            .buffer_unordered(3)
+            .for_each(|_| async {})
+            .await;
+    }
+    if config.prices && state.db.get_setting(KEY_GGDEALS)?.is_some() {
+        let last = state
+            .db
+            .get_setting(KEY_GGDEALS_SYNC)?
+            .and_then(|v| v.parse::<i64>().ok())
+            .unwrap_or(0);
+        if now - last > 12 * 3600 {
+            let _ = update_prices(&state).await;
+        }
+    }
+
+    // 2. Comparar con lo visto antes.
+    let mut found: Vec<alerts::NewAlert> = Vec::new();
+    let games = state.db.list_games()?;
+    let wishes = state.db.list_wishlist()?;
+    if config.releases {
+        for g in games
+            .iter()
+            .filter(|g| matches!(g.status.as_deref(), None | Some("sin_empezar")))
+        {
+            let date = g
+                .release_date
+                .as_deref()
+                .or(g.meta.as_ref().and_then(|m| m.release_date.as_deref()));
+            if let Some(d) = date {
+                found.extend(alerts::release(
+                    &g.platform,
+                    &g.external_id,
+                    &g.title,
+                    &g.kind,
+                    d,
+                    &since,
+                    &today,
+                ));
+            }
+        }
+        for w in &wishes {
+            if let Some(d) = w.release_date.as_deref() {
+                found.extend(alerts::release(
+                    &w.platform,
+                    &w.external_id,
+                    &w.title,
+                    &w.kind,
+                    d,
+                    &since,
+                    &today,
+                ));
+            }
+        }
+    }
+    for g in games
+        .iter()
+        .filter(|g| g.kind == kinds::SERIES && follows_series(g.status.as_deref()))
+    {
+        let Some(mark) = g.episodes.as_ref().and_then(alerts::last_aired) else {
+            continue;
+        };
+        let seen = state
+            .db
+            .alert_seen(&g.platform, &g.external_id, alerts::EPISODE)?;
+        if config.episodes {
+            found.extend(alerts::episode(
+                &g.platform,
+                &g.external_id,
+                &g.title,
+                seen.as_deref(),
+                mark,
+            ));
+        }
+        // Se apunta aunque el aviso esté apagado: al encenderlo no avisa de lo ya emitido.
+        state.db.set_alert_seen(
+            &g.platform,
+            &g.external_id,
+            alerts::EPISODE,
+            &alerts::episode_value(mark),
+        )?;
+    }
+    for w in &wishes {
+        let Some(p) = w.deal.as_ref() else { continue };
+        let Some(best) = alerts::best_price(p) else {
+            continue;
+        };
+        let seen = state
+            .db
+            .alert_seen(&w.platform, &w.external_id, alerts::PRICE)?
+            .and_then(|v| v.parse::<f64>().ok());
+        if config.prices {
+            found.extend(alerts::price(
+                &w.platform,
+                &w.external_id,
+                &w.title,
+                seen,
+                p,
+            ));
+        }
+        state.db.set_alert_seen(
+            &w.platform,
+            &w.external_id,
+            alerts::PRICE,
+            &format!("{best:.2}"),
+        )?;
+    }
+    let added = state.db.add_alerts(&found)?;
+    state.db.set_setting(KEY_ALERTS_DAY, &today)?;
+    Ok(added)
 }
 
 /// Modelos de Gemini disponibles con la clave guardada.
@@ -2572,6 +2777,12 @@ pub fn run() {
             save_gemini_settings,
             list_gemini_models,
             save_ggdeals_key,
+            get_alerts_config,
+            save_alerts_config,
+            list_alerts,
+            mark_alerts_read,
+            clear_alerts,
+            check_alerts,
             sync_prices,
             list_games,
             list_wishlist,

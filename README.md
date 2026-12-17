@@ -35,7 +35,10 @@ No lanza ni instala juegos. Todo se guarda en local, en una base SQLite dentro d
 - Funciona con **Ollama** en tu PC (Qwen) o con **Google Gemini** en la nube (plan gratuito), a elegir en Ajustes.
 
 **App**
-- Avisos que se cierran solos a los 5 segundos o con la X, también al terminar una sincronización.
+- Campana 🔔 arriba a la derecha con los **estrenos** de tus deseados (y de lo que tienes sin empezar), los
+  **capítulos nuevos** de las series que sigues y las **bajadas de precio** de tus deseados (un 5 % o más, o al mínimo
+  histórico). Se mira al abrir la app y cada 6 horas; cada tipo se puede apagar en Ajustes → Avisos.
+- Mensajes que se cierran solos a los 5 segundos o con la X, también al terminar una sincronización.
 - Se actualiza sola desde las versiones de GitHub.
 
 ## Estado de las fuentes

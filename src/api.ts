@@ -259,6 +259,26 @@ export interface Deal {
   currency: string | null;
 }
 
+/** Aviso de la campana 🔔. */
+export type AlertKind = "estreno" | "capitulo" | "precio";
+export interface Alert {
+  id: number;
+  kind: AlertKind;
+  itemKind: Kind;
+  platform: string;
+  externalId: string;
+  title: string;
+  text: string;
+  createdAt: number;
+  read: boolean;
+}
+/** Qué avisos están encendidos. */
+export interface AlertsConfig {
+  releases: boolean;
+  episodes: boolean;
+  prices: boolean;
+}
+
 export interface PriceSync {
   found: number;
   missing: number;
@@ -599,6 +619,12 @@ export const api = {
   assistantPlan: (kind: Kind, message: string) => invoke<AssistantAction[]>("assistant_plan", { kind, message }),
   assistantApply: (kind: Kind, actions: AssistantAction[]) =>
     invoke<AssistantResult[]>("assistant_apply", { kind, actions }),
+  listAlerts: () => invoke<Alert[]>("list_alerts"),
+  checkAlerts: () => invoke<number>("check_alerts"),
+  markAlertsRead: () => invoke<void>("mark_alerts_read"),
+  clearAlerts: () => invoke<void>("clear_alerts"),
+  getAlertsConfig: () => invoke<AlertsConfig>("get_alerts_config"),
+  saveAlertsConfig: (config: AlertsConfig) => invoke<void>("save_alerts_config", { config }),
   checkUpdate: () => invoke<UpdateInfo>("check_update"),
   installUpdate: () => invoke<void>("install_update"),
   installedGames: () => invoke<Key[]>("installed_games"),
