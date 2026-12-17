@@ -35,6 +35,9 @@ pub struct Fields {
     /// La ficha (portada, datos) es de otro título: se borra y se vuelve a buscar.
     #[serde(default)]
     pub refetch: bool,
+    /// Con `refetch`: nombre oficial con el que buscar la ficha (sin renombrar el título).
+    #[serde(default)]
+    pub search_title: Option<String>,
 }
 
 impl Fields {
@@ -114,6 +117,8 @@ struct RawAction {
     early_access: i64,
     #[serde(default)]
     refetch: bool,
+    #[serde(default)]
+    search_title: String,
 }
 
 fn minus_one_i() -> i64 {
@@ -199,7 +204,12 @@ fn prompt(kind: &str, message: &str, titles: &[&str], this_year: i32) -> String 
          - trailer_url: enlace de YouTube del tráiler correcto, o \"\".\n\
          - early_access: 1 si dice que sigue en early access / acceso anticipado, 0 si dice que ya salió la versión \
          completa (1.0), -1 si no lo dice.\n\
-         - refetch: true si dice que la portada o la ficha son de otro juego o están mal y hay que buscarlas de nuevo.\n\
+         - refetch: true si dice que la portada o la ficha son de otro título, están mal, faltan o no muestran \
+         nada («no muestra datos», «no sale nada», «sin portada», «busca bien la ficha»…): hay que buscarlas de nuevo.\n\
+         - search_title: con refetch, el nombre oficial completo con el que se busca la ficha (el de la ficha original, \
+         en inglés o en su idioma, p. ej. «Frieren: Beyond Journey's End»; si el nombre que da está mal o es una \
+         traducción rara, el correcto: «Atelier of Witch Craft» es «Witch Hat Atelier»). \"\" si no lo sabes.\n\
+         - Si pide buscar el nombre correcto, pon además ese nombre en new_title.\n\
          No inventes datos que el mensaje no diga.\n\n",
     );
     if !titles.is_empty() {
@@ -254,6 +264,7 @@ pub async fn interpret(
                         "trailer_url": { "type": "string" },
                         "early_access": { "type": "integer", "enum": [1, 0, -1] },
                         "refetch": { "type": "boolean" },
+                        "search_title": { "type": "string" },
                     },
                     "required": ["action", "title"],
                 }
@@ -431,6 +442,7 @@ fn fields_of(a: &RawAction, kind: &str) -> Fields {
             None
         },
         refetch: a.refetch,
+        search_title: text(&a.search_title).filter(|_| a.refetch),
     }
 }
 
@@ -475,7 +487,10 @@ pub fn describe(kind: &str, f: &Fields) -> String {
         None => {}
     }
     if f.refetch {
-        parts.push("volver a buscar ficha y portada".into());
+        parts.push(match &f.search_title {
+            Some(t) => format!("buscar la ficha como «{t}»"),
+            None => "volver a buscar ficha y portada".into(),
+        });
     }
     parts.join(" · ")
 }
@@ -528,6 +543,13 @@ fn resolve(kind: &str, a: RawAction, library: &[GameView]) -> Action {
             Ok(g) => {
                 out.target = Some(item_ref(g));
                 out.summary = with_changes(format!("Actualizar «{}»", g.title));
+                // Sin cambios concretos sobre un título sin ficha, lo que falta es la ficha:
+                // se busca (no hay nada que perder).
+                if out.fields.is_empty() && g.meta.is_none() {
+                    out.fields.refetch = true;
+                    out.summary =
+                        format!("Actualizar «{}»: {}", g.title, describe(kind, &out.fields));
+                }
                 if out.fields.is_empty() {
                     out.error = Some("no hay ningún cambio que hacer".into());
                 }
@@ -779,6 +801,54 @@ mod tests {
         assert_eq!(r.fields.release_date, None);
         assert_eq!(r.fields.trailer_url, None);
         assert_eq!(r.fields.early_access, None);
+    }
+
+    #[test]
+    fn missing_card_is_searched_again() {
+        // «Frieren no muestra datos»: sin cambios concretos y sin ficha, se busca la ficha.
+        let series = vec![g("propio_serie", "Frieren")];
+        let r = resolve(kinds::SERIES, raw("update", "frieren"), &series);
+        assert!(r.error.is_none(), "{:?}", r.error);
+        assert!(r.fields.refetch);
+        assert!(r.summary.contains("volver a buscar ficha"), "{}", r.summary);
+        // Con ficha ya puesta no se toca nada si no lo pide.
+        let mut with_meta = vec![g("propio_serie", "Frieren")];
+        with_meta[0].meta = Some(crate::db::GameMeta {
+            igdb_id: 1,
+            name: "Frieren".into(),
+            cover_url: None,
+            release_year: None,
+            release_date: None,
+            genres: vec![],
+            summary: None,
+            platforms: vec![],
+            aliases: vec![],
+        });
+        let r = resolve(kinds::SERIES, raw("update", "Frieren"), &with_meta);
+        assert_eq!(r.error.as_deref(), Some("no hay ningún cambio que hacer"));
+        // El nombre oficial para buscar solo vale si se vuelve a buscar.
+        let a: RawAction = serde_json::from_value(json!({
+            "action": "update", "title": "Atelier of Witch Craft", "refetch": true,
+            "search_title": "Witch Hat Atelier", "new_title": "Witch Hat Atelier"
+        }))
+        .unwrap();
+        let r = resolve(
+            kinds::SERIES,
+            a,
+            &[g("propio_serie", "Atelier of Witch Craft")],
+        );
+        assert_eq!(r.fields.search_title.as_deref(), Some("Witch Hat Atelier"));
+        assert!(
+            r.summary
+                .contains("buscar la ficha como «Witch Hat Atelier»"),
+            "{}",
+            r.summary
+        );
+        let a: RawAction = serde_json::from_value(json!({
+            "action": "update", "title": "Hades II", "search_title": "Hades II", "status": "jugando"
+        }))
+        .unwrap();
+        assert_eq!(resolve(kinds::GAME, a, &lib()).fields.search_title, None);
     }
 
     #[test]
