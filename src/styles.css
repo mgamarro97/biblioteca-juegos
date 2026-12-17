@@ -522,3 +522,10 @@ details.section { padding: 12px 16px; margin-bottom: 10px; }
 .dash-restore button.link { background: none; border: none; padding: 0; color: var(--accent); font-size: inherit; }
 .dash-badge.uptodate { color: #7dd3fc; }
 .dash-next.later { color: #7dd3fc; font-weight: 500; }
+/* Barras de desplazamiento finas en las cajas del panel; toman el color de la caja al pasar el ratón. */
+.dashboard ::-webkit-scrollbar, .dashboard::-webkit-scrollbar { width: 6px; height: 6px; }
+.dashboard ::-webkit-scrollbar-track, .dashboard::-webkit-scrollbar-track { background: transparent; }
+.dashboard ::-webkit-scrollbar-thumb, .dashboard::-webkit-scrollbar-thumb { background: rgba(255, 255, 255, .12); border-radius: 999px; }
+.dash-section:hover ::-webkit-scrollbar-thumb { background: color-mix(in srgb, var(--sec) 45%, transparent); }
+.dashboard ::-webkit-scrollbar-thumb:hover { background: var(--sec); }
+.dashboard ::-webkit-scrollbar-button { display: none; height: 0; }
