@@ -33,6 +33,7 @@ No lanza ni instala juegos. Todo se guarda en local, en una base SQLite dentro d
 - **Backlog** con los juegos pendientes y un chat, "¿Qué juego hoy?", que te recomienda por cuál empezar.
 - **Deseados** de Steam y propios, con los precios más bajos de **gg.deals** en tienda oficial y en keyshop, el mínimo histórico, y un **!** en los juegos de PC que no están en Steam.
 - Un chat en Deseados, "¿Cuál me pillo?", que te ayuda a decidir qué comprar.
+- Los chats guardan sus conversaciones en la base local: no se pierden al cerrar la app y puedes volver a las anteriores.
 
 **Asistente**
 - Un botón ✨ abajo a la izquierda (Ctrl+K) que abre una barra flotante donde escribes en lenguaje normal para añadir, actualizar, corregir, quitar o fusionar elementos ("Me pasé Celeste al 100 %", "La portada de Hades es de otro juego", "Frieren no muestra datos").

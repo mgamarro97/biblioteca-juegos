@@ -464,6 +464,24 @@ export interface ChatMessage {
   content: string;
 }
 
+/** Conversación guardada en la base; `id` vacío si todavía no hay ninguna. */
+export interface ChatThread {
+  id: number | null;
+  messages: ChatMessage[];
+}
+
+export interface ChatSummary {
+  id: number;
+  title: string;
+  updatedAt: number;
+  messages: number;
+}
+
+export interface ChatReply {
+  chatId: number;
+  reply: string;
+}
+
 export interface MatchRef {
   platform: string;
   externalId: string;
@@ -729,7 +747,13 @@ export const api = {
   installedGames: () => invoke<Key[]>("installed_games"),
   launchGame: (k: Key) => invoke<void>("launch_game", { ...k }),
   installGame: (k: Key) => invoke<void>("install_game", { ...k }),
-  backlogChat: (messages: ChatMessage[], mode: ChatMode = "backlog") => invoke<string>("backlog_chat", { messages, mode }),
+  backlogChat: (mode: ChatMode, chatId: number | null, content: string) =>
+    invoke<ChatReply>("backlog_chat", { mode, chatId, content }),
+  chatLoad: (mode: ChatMode, chatId: number | null = null) => invoke<ChatThread>("chat_load", { mode, chatId }),
+  chatList: (mode: ChatMode) => invoke<ChatSummary[]>("chat_list", { mode }),
+  chatNew: (mode: ChatMode) => invoke<void>("chat_new", { mode }),
+  chatDelete: (mode: ChatMode, chatId: number) => invoke<void>("chat_delete", { mode, chatId }),
+  chatImport: (mode: ChatMode, messages: ChatMessage[]) => invoke<ChatThread>("chat_import", { mode, messages }),
 };
 
 export function importText(r: ImportSummary): string {

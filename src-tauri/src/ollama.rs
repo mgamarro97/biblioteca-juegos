@@ -22,7 +22,7 @@ const CHAT_TIMEOUT: Duration = Duration::from_secs(600);
 /// Descargar el modelo son varios GB.
 const PULL_TIMEOUT: Duration = Duration::from_secs(4 * 3600);
 
-#[derive(Debug, Clone, Serialize, Deserialize)]
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 pub struct ChatMessage {
     pub role: String,
     pub content: String,
