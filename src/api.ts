@@ -226,6 +226,10 @@ export function sourceLabel(g: Game): string | null {
 
 export const DEFAULT_CONSOLES = ["PC", "PS2", "PS3", "GBA", "NDS", "3DS", "Switch"];
 
+/** Backlog: pendientes (del Excel o marcados así) y juegos de tienda sin estado ni horas. */
+export const inBacklog = (g: Game) =>
+  g.status === "sin_empezar" || (g.status == null && effectiveMinutes(g) === 0);
+
 export function formatHours(minutes: number): string {
   if (minutes <= 0) return "—";
   const h = minutes / 60;

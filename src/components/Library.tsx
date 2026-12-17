@@ -21,6 +21,8 @@ import GameDetail from "./GameDetail";
 type Sort = "titulo" | "horas" | "anio" | "reciente";
 
 interface Props {
+  /** Vista de backlog: sin botón de añadir y con su propio texto vacío. */
+  backlog?: boolean;
   kind: Kind;
   games: Game[];
   tags: Tag[];
@@ -28,7 +30,7 @@ interface Props {
   onError: (e: string) => void;
 }
 
-export default function Library({ kind, games, tags, onChanged, onError }: Props) {
+export default function Library({ kind, games, tags, onChanged, onError, backlog = false }: Props) {
   const isGame = kind === "juego";
   const one = KINDS.find((k) => k.id === kind)!.one;
   const [adding, setAdding] = useState<string | null>(null);
@@ -140,6 +142,14 @@ export default function Library({ kind, games, tags, onChanged, onError }: Props
   const totalMinutes = shown.reduce((s, g) => s + effectiveMinutes(g), 0);
   const current = games.find((g) => `${g.platform}:${g.externalId}` === selected) ?? null;
 
+  if (games.length === 0 && backlog) {
+    return (
+      <div className="empty">
+        <p>Tu backlog está vacío: no tienes juegos pendientes ni sin empezar.</p>
+      </div>
+    );
+  }
+
   if (games.length === 0) {
     return (
       <div className="empty">
@@ -222,8 +232,14 @@ export default function Library({ kind, games, tags, onChanged, onError }: Props
               {syncing ? "Actualizando…" : "Actualizar dónde verlo"}
             </button>
           )}
-          {addForm}
+          {!backlog && addForm}
         </div>
+        {backlog && (
+          <p className="hint">
+            Pendientes del Excel o marcados como pendientes, y juegos de tus tiendas sin estado ni horas. Al cambiar el
+            estado o jugar, salen de aquí.
+          </p>
+        )}
         {message && <div className="banner ok">{message}</div>}
         <p className="summary">
           {shown.length} {KINDS.find((k) => k.id === kind)!.label.toLowerCase()}

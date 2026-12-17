@@ -1,12 +1,12 @@
 import { useCallback, useEffect, useState } from "react";
-import { api, errorText, Game, Kind, KINDS, Tag, Wish } from "./api";
+import { api, errorText, Game, inBacklog, Kind, KINDS, Tag, Wish } from "./api";
 import Library from "./components/Library";
 import Wishlist from "./components/Wishlist";
 import SettingsView from "./components/SettingsView";
 import { isPreview, resetPreview } from "./preview";
 import "./styles.css";
 
-type Tab = "biblioteca" | "deseados" | "ajustes";
+type Tab = "biblioteca" | "backlog" | "deseados" | "ajustes";
 
 const KIND_KEY = "biblioteca.kind";
 
@@ -54,6 +54,8 @@ export default function App() {
 
   const items = games.filter((g) => g.kind === kind);
   const wished = wishes.filter((w) => w.kind === kind);
+  const backlog = kind === "juego" ? items.filter(inBacklog) : [];
+  const activeTab = tab === "backlog" && kind !== "juego" ? "biblioteca" : tab;
 
   return (
     <div className="app">
@@ -66,13 +68,18 @@ export default function App() {
           ))}
         </select>
         <nav>
-          <button className={tab === "biblioteca" ? "active" : ""} onClick={() => setTab("biblioteca")}>
+          <button className={activeTab === "biblioteca" ? "active" : ""} onClick={() => setTab("biblioteca")}>
             Biblioteca <span className="count">{items.length}</span>
           </button>
-          <button className={tab === "deseados" ? "active" : ""} onClick={() => setTab("deseados")}>
+          {kind === "juego" && (
+            <button className={activeTab === "backlog" ? "active" : ""} onClick={() => setTab("backlog")}>
+              Backlog <span className="count">{backlog.length}</span>
+            </button>
+          )}
+          <button className={activeTab === "deseados" ? "active" : ""} onClick={() => setTab("deseados")}>
             Deseados <span className="count">{wished.length}</span>
           </button>
-          <button className={tab === "ajustes" ? "active" : ""} onClick={() => setTab("ajustes")}>
+          <button className={activeTab === "ajustes" ? "active" : ""} onClick={() => setTab("ajustes")}>
             Ajustes e importación
           </button>
         </nav>
@@ -96,13 +103,24 @@ export default function App() {
         </div>
       )}
       <main>
-        {tab === "biblioteca" && (
+        {activeTab === "biblioteca" && (
           <Library key={kind} kind={kind} games={items} tags={tags} onChanged={reload} onError={setError} />
         )}
-        {tab === "deseados" && (
+        {activeTab === "backlog" && (
+          <Library
+            key="backlog"
+            kind={kind}
+            games={backlog}
+            tags={tags}
+            onChanged={reload}
+            onError={setError}
+            backlog
+          />
+        )}
+        {activeTab === "deseados" && (
           <Wishlist key={kind} kind={kind} wishes={wished} games={items} onChanged={reload} onError={setError} />
         )}
-        {tab === "ajustes" && <SettingsView onChanged={reload} onError={setError} />}
+        {activeTab === "ajustes" && <SettingsView onChanged={reload} onError={setError} />}
       </main>
     </div>
   );
