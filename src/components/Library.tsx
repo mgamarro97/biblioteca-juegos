@@ -198,7 +198,6 @@ export default function Library({
     },
     [onChanged, onError],
   );
-  const totalMinutes = shown.reduce((s, g) => s + effectiveMinutes(g), 0);
   const current =
     games.find((g) => `${g.platform}:${g.externalId}` === selected) ?? null;
 
@@ -339,7 +338,6 @@ export default function Library({
         )}
         <p className="summary">
           {shown.length} {KINDS.find((k) => k.id === kind)!.label.toLowerCase()}
-          {isGame && ` · ${formatHours(totalMinutes)}`}
         </p>
         <div className="grid">
           {visible.map((g, i) => {
