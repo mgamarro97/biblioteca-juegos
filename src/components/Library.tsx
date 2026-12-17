@@ -44,6 +44,8 @@ interface Props {
   tags: Tag[];
   onChanged: () => Promise<void>;
   onError: (e: string) => void;
+  /** Ficha abierta al entrar (desde el panel de inicio). */
+  initialSelected?: string | null;
 }
 
 export default function Library({
@@ -53,6 +55,7 @@ export default function Library({
   onChanged,
   onError,
   backlog = false,
+  initialSelected = null,
 }: Props) {
   const isGame = kind === "juego";
   const one = KINDS.find((k) => k.id === kind)!.one;
@@ -124,7 +127,7 @@ export default function Library({
     }
   };
   const [sort, setSort] = useRemembered<Sort>(mem("sort"), kind === "juego" ? "reciente" : "titulo");
-  const [selected, setSelected] = useState<string | null>(null);
+  const [selected, setSelected] = useState<string | null>(initialSelected);
 
   const platforms = useMemo(
     () => [...new Set(games.flatMap(platformsOf))].sort(),
