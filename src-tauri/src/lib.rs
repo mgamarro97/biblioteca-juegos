@@ -10,6 +10,7 @@ mod ggdeals;
 mod hltb;
 mod igdb;
 mod import_excel;
+mod installed;
 mod kinds;
 mod nintendo;
 mod ollama;
@@ -2409,6 +2410,38 @@ async fn check_update(
     update::check(&state.http, &app.package_info().version.to_string()).await
 }
 
+/// Juegos de Steam y Epic instalados en este equipo (lee los ficheros de cada launcher).
+#[tauri::command]
+async fn installed_games() -> Vec<installed::Installed> {
+    installed::list()
+}
+
+/// Arranca un juego instalado a través de su launcher (Steam o Epic).
+#[tauri::command]
+async fn launch_game(platform: String, external_id: String) -> AppResult<()> {
+    let url = installed::launch_url(&platform, &external_id).ok_or_else(|| {
+        AppError::Invalid("Este juego ya no está instalado en este equipo.".into())
+    })?;
+    open_launcher(&url)
+}
+
+/// Abre Steam en el diálogo de instalación del juego.
+#[tauri::command]
+async fn install_game(platform: String, external_id: String) -> AppResult<()> {
+    let url = installed::install_url(&platform, &external_id).ok_or_else(|| {
+        AppError::Invalid("Solo se puede instalar desde aquí un juego de Steam.".into())
+    })?;
+    open_launcher(&url)
+}
+
+fn open_launcher(url: &str) -> AppResult<()> {
+    tauri_plugin_opener::open_url(url, None::<&str>).map_err(|e| {
+        AppError::Invalid(format!(
+            "No se pudo abrir el launcher ({e}). ¿Está instalado?"
+        ))
+    })
+}
+
 /// Descarga la última versión, lanza su instalador y cierra la app (el instalador la vuelve a abrir).
 #[tauri::command]
 async fn install_update(app: tauri::AppHandle, state: State<'_, AppState>) -> AppResult<()> {
@@ -2532,6 +2565,9 @@ pub fn run() {
             assistant_apply,
             check_update,
             install_update,
+            installed_games,
+            launch_game,
+            install_game,
         ])
         .run(tauri::generate_context!())
         .expect("error al arrancar la aplicación");

@@ -431,6 +431,15 @@ export async function previewInvoke<T>(cmd: string, args: Args = {}): Promise<T>
         modelInstalled: true,
         models: ["qwen3.5:9b"],
       } satisfies OllamaStatus);
+    case "installed_games":
+      // En la vista previa, Balatro y Hades II están «instalados».
+      return r([
+        { platform: "steam", externalId: "2379780" },
+        { platform: "steam", externalId: "1145350" },
+      ]);
+    case "launch_game":
+    case "install_game":
+      return onlyInApp("Jugar o instalar desde la app");
     case "check_update":
     case "install_update":
       return onlyInApp("Buscar actualizaciones");

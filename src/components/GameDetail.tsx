@@ -18,11 +18,14 @@ import {
   statusesFor,
   statusLabel,
   openExternal,
+  installTarget,
+  launchTarget,
   refreshText,
   Tag,
 } from "../api";
 import Cover from "./Cover";
 import { ReleaseLabel, TrailerBox } from "./Trailer";
+import { installGame, playGame, useInstalled } from "../hooks/useInstalled";
 
 interface Props {
   kind: Kind;
@@ -35,6 +38,9 @@ interface Props {
 
 export default function GameDetail({ kind, game, allTags, onClose, onChanged, onError }: Props) {
   const isGame = kind === "juego";
+  const installed = useInstalled();
+  const canPlay = isGame && launchTarget(game, installed) != null;
+  const canInstall = isGame && !canPlay && installTarget(game) != null;
   const k = { platform: game.platform, externalId: game.externalId };
   const [confirmRemove, setConfirmRemove] = useState(false);
   const [year, setYear] = useState(game.completedYear?.toString() ?? "");
@@ -210,6 +216,19 @@ export default function GameDetail({ kind, game, allTags, onClose, onChanged, on
         <ReleaseLabel date={game.releaseDate} kind={kind} earlyAccess={game.earlyAccess} />
       ) : (
         <span className="release">Fecha de salida desconocida</span>
+      )}
+      {(canPlay || canInstall) && (
+        <div className="play-row">
+          {canPlay ? (
+            <button className="primary play" onClick={() => playGame(game, installed)} title="Abrir el juego en su launcher">
+              ▶ Jugar
+            </button>
+          ) : (
+            <button onClick={() => installGame(game)} title="Abre Steam para instalarlo">
+              ⤓ Instalar con Steam
+            </button>
+          )}
+        </div>
       )}
       <button className="primary" onClick={refreshAll} disabled={refreshing} title="Ficha, portada, dónde verlo, tráiler y fecha de salida">
         {refreshing ? "Actualizando… (puede tardar un poco)" : "Actualizar todo"}

@@ -295,6 +295,18 @@ sin fecha, con la salida pendiente o en early access se completan solos:
 - Cada deseado se vuelve a mirar como mucho una vez al día.
 
 El desplegable **Más filtros** de juegos y deseados tiene **Ya a la venta**, **Early access** y **Aún no disponible**.
+En juegos tiene además **Instalados**.
+
+### Jugar a los juegos instalados
+
+La app mira qué juegos de **Steam** y **Epic** tienen instalados sus launchers en este equipo, sin conexión a internet:
+las bibliotecas de Steam (`steamapps`, en todos los discos que tengas añadidos) y la lista de instalados de Epic
+(`C:\ProgramData\Epic\UnrealEngineLauncher\LauncherInstalled.dat`). Se vuelve a mirar cada vez que vuelves a la app.
+
+- En los instalados aparece **▶ Jugar** al pasar el ratón por la tarjeta y en la ficha. Abre el juego con su launcher,
+  que se encarga de actualizarlo y de la nube de partidas.
+- Si un juego de Steam no está instalado, la ficha muestra **Instalar con Steam**, que abre el diálogo de instalación.
+- Hace falta tener el juego sincronizado desde esa tienda (un juego solo del Excel no sabe qué id tiene en Steam).
 
 ### Corregir datos con el asistente
 

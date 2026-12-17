@@ -17,7 +17,10 @@ No lanza ni instala juegos. Todo se guarda en local, en una base SQLite dentro d
 - Portadas y fichas de IGDB (juegos) y TMDB (series y películas), con dónde verlas en streaming.
 - Tráileres de YouTube y fecha de salida; los early access cuentan como no salidos hasta la 1.0. En deseados, la fecha
   de salida y la de la 1.0 de los early access se rellenan solas al sincronizar.
-- Filtros por plataforma, estado, etiqueta y "Más filtros" con casillas (ya a la venta, early access).
+- Filtros por plataforma, estado, etiqueta y "Más filtros" con casillas (ya a la venta, early access, aún no
+  disponible, **instalados**).
+- **▶ Jugar** en los juegos de Steam y Epic instalados en el equipo (al pasar el ratón por la tarjeta y en la ficha):
+  los abre su launcher. Los de Steam sin instalar tienen **Instalar con Steam** en la ficha.
 - Orden por título, horas, año, **última vez jugado** (por defecto en juegos) o **última modificación**, que la app guarda sola.
 - **Actualizar todo** en cada ficha: busca de nuevo portada, tráiler, fecha y early access, y propone el nombre oficial si el tuyo no coincide.
 - Quitar elementos de las vistas sin que vuelvan al sincronizar (se recuperan en Ajustes).
