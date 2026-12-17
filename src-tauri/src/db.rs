@@ -101,6 +101,16 @@ CREATE TABLE IF NOT EXISTS trailer (
     early_access INTEGER,
     PRIMARY KEY (platform, external_id)
 );
+-- Fichas parecidas para series y películas sin coincidencia exacta de nombre, para que el usuario
+-- elija la buena. dismissed = 1 cuando dijo que no es ninguna.
+CREATE TABLE IF NOT EXISTS meta_candidates (
+    platform    TEXT NOT NULL,
+    external_id TEXT NOT NULL,
+    data        TEXT NOT NULL,
+    dismissed   INTEGER NOT NULL DEFAULT 0,
+    updated_at  INTEGER NOT NULL,
+    PRIMARY KEY (platform, external_id)
+);
 -- Elementos que el usuario ha quitado de las vistas: no vuelven aunque se sincronice.
 CREATE TABLE IF NOT EXISTS hidden (
     platform     TEXT NOT NULL,
@@ -1142,6 +1152,7 @@ impl Db {
             "modified",
             "alerts",
             "alert_seen",
+            "meta_candidates",
         ] {
             tx.execute(
                 &format!("DELETE FROM {table} WHERE platform = ?1 AND external_id = ?2"),
@@ -1184,7 +1195,68 @@ impl Db {
                     .map(|v| serde_json::to_string(v).unwrap_or_default())
             ],
         )?;
+        // Ya tiene ficha: sobran los candidatos.
+        self.conn().execute(
+            "DELETE FROM meta_candidates WHERE platform = ?1 AND external_id = ?2",
+            params![platform, external_id],
+        )?;
         Ok(())
+    }
+
+    /// Guarda las fichas parecidas de un elemento sin ficha. Si el usuario ya dijo que no es
+    /// ninguna, se respeta y no se vuelven a proponer.
+    pub fn set_candidates(
+        &self,
+        platform: &str,
+        external_id: &str,
+        candidates: &[GameMeta],
+    ) -> AppResult<()> {
+        if candidates.is_empty() {
+            return Ok(());
+        }
+        self.conn().execute(
+            "INSERT INTO meta_candidates (platform, external_id, data, updated_at) VALUES (?1, ?2, ?3, ?4)
+             ON CONFLICT(platform, external_id) DO UPDATE SET data = excluded.data, updated_at = excluded.updated_at
+             WHERE dismissed = 0",
+            params![platform, external_id, serde_json::to_string(candidates)?, now()],
+        )?;
+        Ok(())
+    }
+
+    /// El usuario dice que no es ninguna de las fichas propuestas.
+    pub fn dismiss_candidates(&self, platform: &str, external_id: &str) -> AppResult<()> {
+        self.conn().execute(
+            "UPDATE meta_candidates SET dismissed = 1 WHERE platform = ?1 AND external_id = ?2",
+            params![platform, external_id],
+        )?;
+        Ok(())
+    }
+
+    /// Candidatos pendientes de elegir: (plataforma, id, fichas) de elementos que siguen sin ficha.
+    pub fn pending_candidates(&self) -> AppResult<Vec<(String, String, Vec<GameMeta>)>> {
+        let conn = self.conn();
+        let mut stmt = conn.prepare(
+            "SELECT c.platform, c.external_id, c.data FROM meta_candidates c
+             WHERE c.dismissed = 0 AND NOT EXISTS (
+               SELECT 1 FROM game_meta m WHERE m.platform = c.platform AND m.external_id = c.external_id)
+             ORDER BY c.updated_at DESC",
+        )?;
+        let rows = stmt.query_map([], |r| {
+            Ok((
+                r.get::<_, String>(0)?,
+                r.get::<_, String>(1)?,
+                r.get::<_, String>(2)?,
+            ))
+        })?;
+        let mut out = Vec::new();
+        for row in rows {
+            let (platform, external_id, data) = row?;
+            // Un JSON roto no debe impedir ver el resto.
+            if let Ok(list) = serde_json::from_str::<Vec<GameMeta>>(&data) {
+                out.push((platform, external_id, list));
+            }
+        }
+        Ok(out)
     }
 
     pub fn clear_meta(&self, platform: &str, external_id: &str) -> AppResult<()> {
@@ -1728,6 +1800,40 @@ mod tests {
         db.conn().execute("DELETE FROM modified", []).unwrap();
         let t = at(&db).unwrap();
         assert!((1609372800..=1609545600).contains(&t), "{t}");
+    }
+
+    #[test]
+    fn candidates_wait_until_chosen_or_dismissed() {
+        let db = Db::open_in_memory().unwrap();
+        let meta = |id: i64| GameMeta {
+            igdb_id: id,
+            name: format!("Serie {id}"),
+            cover_url: None,
+            release_year: Some(2026),
+            release_date: None,
+            genres: Vec::new(),
+            summary: None,
+            platforms: Vec::new(),
+            aliases: Vec::new(),
+            videos: None,
+        };
+        db.set_candidates("manual_serie", "a", &[meta(1), meta(2)])
+            .unwrap();
+        db.set_candidates("manual_serie", "b", &[meta(3)]).unwrap();
+        db.set_candidates("manual_serie", "c", &[]).unwrap();
+        assert_eq!(db.pending_candidates().unwrap().len(), 2);
+        // Elegir una ficha la quita de pendientes.
+        db.set_meta("manual_serie", "a", &meta(2)).unwrap();
+        // «No es ninguna» se respeta aunque se vuelva a buscar.
+        db.dismiss_candidates("manual_serie", "b").unwrap();
+        db.set_candidates("manual_serie", "b", &[meta(4)]).unwrap();
+        assert!(db.pending_candidates().unwrap().is_empty());
+        db.clear_meta("manual_serie", "a").unwrap();
+        db.set_candidates("manual_serie", "a", &[meta(5)]).unwrap();
+        let pending = db.pending_candidates().unwrap();
+        assert_eq!(pending[0].2[0].igdb_id, 5);
+        db.delete_game("manual_serie", "a").unwrap();
+        assert!(db.pending_candidates().unwrap().is_empty());
     }
 
     #[test]

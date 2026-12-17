@@ -209,7 +209,10 @@ deseados, con los mismos filtros, estados, notas y etiquetas. Con **Añadir** pu
 Excel ni en ninguna tienda; lo añadido a mano se puede quitar desde su ficha.
 
 
-- Series y películas: con TMDB conectado, pulsa **Buscar fichas de series** o **de películas**.
+- Series y películas: con TMDB conectado, pulsa **Buscar fichas de series** o **de películas** (también lo hace
+  **Actualizar todo**). Se comparan el nombre en español, en inglés y el original. Las que no coinciden con ninguno
+  quedan en **Ajustes → TMDB → Pendientes de elegir ficha** y en la propia ficha («¿Es alguna de estas?») con las 3
+  fichas más parecidas: elige la buena con un clic o pulsa **No es ninguna** y no se vuelven a proponer.
 - Juegos: con IGDB conectado, pulsa **Buscar fichas de juegos que faltan**. Tarda unos minutos con 300 juegos (IGDB permite 4
   consultas por segundo). Solo guarda coincidencias exactas de nombre, también con nombres en otros idiomas.
 - Para los que no encuentre, abre el juego en la biblioteca y pulsa **Buscar ficha y portada**: puedes cambiar el
