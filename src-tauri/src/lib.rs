@@ -1365,6 +1365,56 @@ struct MetaSummary {
     not_found: usize,
 }
 
+/// Serie o película sin ficha con las fichas parecidas que encontró TMDB.
+#[derive(Serialize)]
+#[serde(rename_all = "camelCase")]
+struct MetaCandidates {
+    platform: String,
+    external_id: String,
+    title: String,
+    kind: String,
+    candidates: Vec<GameMeta>,
+}
+
+/// Series y películas sin ficha con candidatos pendientes de elegir.
+#[tauri::command]
+fn list_meta_candidates(state: State<'_, AppState>) -> AppResult<Vec<MetaCandidates>> {
+    let pending = state.db.pending_candidates()?;
+    if pending.is_empty() {
+        return Ok(Vec::new());
+    }
+    let games = state.db.list_games()?;
+    Ok(pending
+        .into_iter()
+        .filter_map(|(platform, external_id, candidates)| {
+            // Solo los que siguen en la biblioteca (al juntar tiendas, el id puede cambiar).
+            let g = games.iter().find(|g| {
+                (g.platform == platform && g.external_id == external_id)
+                    || g.sources
+                        .iter()
+                        .any(|s| s.platform == platform && s.external_id == external_id)
+            })?;
+            Some(MetaCandidates {
+                title: g.title.clone(),
+                kind: g.kind.clone(),
+                platform,
+                external_id,
+                candidates,
+            })
+        })
+        .collect())
+}
+
+/// El usuario dice que no es ninguna de las fichas propuestas: no se vuelven a proponer.
+#[tauri::command]
+fn dismiss_meta_candidates(
+    state: State<'_, AppState>,
+    platform: String,
+    external_id: String,
+) -> AppResult<()> {
+    state.db.dismiss_candidates(&platform, &external_id)
+}
+
 /// Busca la ficha de todos los elementos de un tipo que no tienen (IGDB para juegos,
 /// TMDB para series y películas). Solo guarda coincidencias exactas de nombre.
 #[tauri::command]
@@ -1414,7 +1464,17 @@ async fn fetch_missing_metadata(
                 }
                 summary.found += 1;
             }
-            None => summary.not_found += 1,
+            None => {
+                summary.not_found += 1;
+                // Series y películas: guarda las más parecidas para que el usuario elija.
+                if kind != kinds::GAME {
+                    state.db.set_candidates(
+                        &g.platform,
+                        &g.external_id,
+                        &tmdb::candidates(&found, &g.title),
+                    )?;
+                }
+            }
         }
         // IGDB admite 4 peticiones por segundo; TMDB, unas 40.
         tokio::time::sleep(Duration::from_millis(if kind == kinds::GAME {
@@ -1531,7 +1591,22 @@ async fn search_any(
         }
     } else {
         match state.db.get_setting(KEY_TMDB)? {
-            Some(key) => state.tmdb.search(&state.http, &key, kind, title).await,
+            Some(key) => {
+                let mut found = state
+                    .tmdb
+                    .search(&state.http, &key, kind, title, "es-ES")
+                    .await?;
+                // Sin coincidencia exacta, prueba también con los nombres en inglés (una petición más).
+                if igdb::pick_best(&found, title, None).is_none()
+                    && let Ok(english) = state
+                        .tmdb
+                        .search(&state.http, &key, kind, title, "en-US")
+                        .await
+                {
+                    tmdb::merge_english(&mut found, english);
+                }
+                Ok(found)
+            }
             None if required => Err(AppError::Invalid(
                 "Conecta TMDB en Ajustes para buscar fichas de series y películas".into(),
             )),
@@ -1549,7 +1624,7 @@ async fn save_tmdb_settings(state: State<'_, AppState>, key: String) -> AppResul
     }
     state
         .tmdb
-        .search(&state.http, &key, kinds::MOVIE, "Akira")
+        .search(&state.http, &key, kinds::MOVIE, "Akira", "es-ES")
         .await?;
     state.db.set_setting(KEY_TMDB, &key)
 }
@@ -3073,6 +3148,8 @@ pub fn run() {
             add_item,
             delete_item,
             search_metadata,
+            list_meta_candidates,
+            dismiss_meta_candidates,
             apply_metadata,
             clear_metadata,
             set_console,

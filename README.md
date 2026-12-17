@@ -17,7 +17,9 @@ No lanza ni instala juegos. Todo se guarda en local, en una base SQLite dentro d
 - Series con temporada y capítulo (selectores con solo los valores válidos) y un botón **+1** en la tarjeta que salta de temporada, avisa cuando vas al día y da la serie por terminada en el último capítulo. Los capítulos de cada temporada salen de TMDB o de una búsqueda web. Si hay una **temporada nueva anunciada**, la tarjeta lo dice («✦ T4 anunciada · mar 2027»), también en series terminadas o pendientes (no en las abandonadas); con TMDB se revisa una vez por semana.
 - Nombre editable a mano desde la ficha (✎).
 - Series y películas agrupadas en secciones por año (plegables). Arriba del todo, en «Próximamente», las que aún no se han estrenado (fecha de estreno futura o, en series, temporada nueva anunciada) y no tienen año; en películas, después van las pendientes en «Por ver».
-- Portadas y fichas de IGDB (juegos) y TMDB (series y películas), con dónde verlas en streaming.
+- Portadas y fichas de IGDB (juegos) y TMDB (series y películas), con dónde verlas en streaming. Las series y
+  películas cuyo nombre no coincide exactamente (por ejemplo, escrito en inglés) se proponen con las 3 fichas más
+  parecidas para elegir con un clic.
 - Tráileres de YouTube y fecha de salida; los early access cuentan como no salidos hasta la 1.0. En deseados, la fecha
   de salida y la de la 1.0 de los early access se rellenan solas al sincronizar. En los juegos con ficha de IGDB,
   sus tráileres y vídeos se muestran en un carrusel en la ficha.

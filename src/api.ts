@@ -252,6 +252,15 @@ export interface Video {
   name: string | null;
 }
 
+/** Serie o película sin ficha con las fichas parecidas que encontró TMDB, para elegir la buena. */
+export interface MetaCandidates {
+  platform: string;
+  externalId: string;
+  title: string;
+  kind: Kind;
+  candidates: GameMeta[];
+}
+
 export interface Wish {
   kind: Kind;
   platform: string;
@@ -703,6 +712,8 @@ export const api = {
   searchMetadata: (kind: Kind, title: string) => invoke<GameMeta[]>("search_metadata", { kind, title }),
   applyMetadata: (k: Key, meta: GameMeta) => invoke<void>("apply_metadata", { ...k, meta }),
   clearMetadata: (k: Key) => invoke<void>("clear_metadata", { ...k }),
+  listMetaCandidates: () => invoke<MetaCandidates[]>("list_meta_candidates"),
+  dismissMetaCandidates: (k: Key) => invoke<void>("dismiss_meta_candidates", { ...k }),
   setConsole: (k: Key, console: string | null) => invoke<void>("set_console", { ...k, console }),
   syncWatch: (kind: Kind) => invoke<{ updated: number; withoutMeta: number }>("sync_watch", { kind }),
   refreshWatch: (k: Key) => invoke<void>("refresh_watch", { ...k }),
