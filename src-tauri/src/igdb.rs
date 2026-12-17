@@ -72,6 +72,20 @@ struct ApiPlatform {
     name: Option<String>,
 }
 
+/// Segundos Unix a "AAAA-MM-DD" (UTC), con el algoritmo de días civiles de Howard Hinnant.
+pub fn date_from_unix(ts: i64) -> String {
+    let z = ts.div_euclid(86_400) + 719_468;
+    let era = z.div_euclid(146_097);
+    let doe = z - era * 146_097;
+    let yoe = (doe - doe / 1460 + doe / 36_524 - doe / 146_096) / 365;
+    let doy = doe - (365 * yoe + yoe / 4 - yoe / 100);
+    let mp = (5 * doy + 2) / 153;
+    let d = doy - (153 * mp + 2) / 5 + 1;
+    let m = if mp < 10 { mp + 3 } else { mp - 9 };
+    let y = yoe + era * 400 + i64::from(m <= 2);
+    format!("{y:04}-{m:02}-{d:02}")
+}
+
 fn year_from_unix(ts: i64) -> i64 {
     // 365,2425 días por año: suficiente para sacar el año.
     1970 + (ts as f64 / 31_556_952.0).floor() as i64
@@ -94,6 +108,7 @@ pub fn parse_games(body: &str) -> AppResult<Vec<GameMeta>> {
                 name: g.name,
                 cover_url: g.cover.and_then(|c| c.image_id).map(|id| cover_url(&id)),
                 release_year: g.first_release_date.map(year_from_unix),
+                release_date: g.first_release_date.map(date_from_unix),
                 genres: g.genres.into_iter().filter_map(|n| n.name).collect(),
                 summary: g.summary,
                 platforms,
@@ -199,6 +214,9 @@ mod tests {
         let gs = &games[0];
         assert_eq!(gs.cover_url.as_deref(), Some("https://images.igdb.com/igdb/image/upload/t_cover_big/co2abc.jpg"));
         assert_eq!(gs.release_year, Some(2001));
+        assert_eq!(gs.release_date.as_deref(), Some("2001-08-01"));
+        assert_eq!(date_from_unix(0), "1970-01-01");
+        assert_eq!(date_from_unix(1_709_251_200), "2024-03-01");
         assert_eq!(gs.genres, vec!["Role-playing (RPG)"]);
         assert_eq!(gs.platforms, vec!["GBA"], "Wii U no es una consola de la app");
         assert!(games[2].platforms.is_empty());

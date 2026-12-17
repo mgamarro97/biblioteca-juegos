@@ -185,11 +185,16 @@ de juegos, series y películas. El modelo solo elige entre los vídeos de YouTub
 se inventa enlaces, pero puede escoger uno que no sea el oficial: en la ficha puedes buscar otra vez o pegar tú el
 enlace con **Editar**.
 
-- En la ficha de cualquier juego, serie o película: bloque **Tráiler** → **Buscar**. La miniatura abre el visor
-  (Esc para cerrar); **Abrir en YouTube** lo abre en el navegador.
+- En la ficha de cualquier juego, serie o película, **Actualizar todo** busca de una vez la ficha y la portada
+  (si no las tiene), dónde verlo (series y películas), el tráiler y la fecha de salida. Cada parte va por su lado:
+  si una falla, las demás se guardan, y debajo del botón se ve qué se ha conseguido y qué no. En Deseados, cada
+  tarjeta tiene su botón **Actualizar**.
+- La miniatura del tráiler abre el visor (Esc para cerrar); **Abrir en YouTube** lo abre en el navegador.
+- La fecha de salida sale en todas las tarjetas y fichas. Si la ficha de IGDB o TMDB tiene la fecha exacta, manda
+  sobre la de la búsqueda; si solo tiene el año, se usa el año.
 - **Buscar tráileres** en Backlog (juegos), en la biblioteca de series y películas (lo pendiente) y en Deseados busca
   de una vez los que aún no se han buscado.
-- Las fechas futuras salen en las tarjetas ("Sale en marzo de 2027", "Se estrena el …").
+- Las fechas futuras se resaltan ("Sale en marzo de 2027", "Se estrena el …").
 
 ## Dónde se guardan tus datos
 

@@ -71,7 +71,6 @@ export function ReleaseLabel({ date, kind }: { date: string | null | undefined; 
 }
 
 interface BoxProps {
-  kind: Kind;
   platform: string;
   externalId: string;
   title: string;
@@ -82,30 +81,13 @@ interface BoxProps {
 }
 
 /** Bloque de la ficha: tráiler, fecha de salida, búsqueda con el modelo local y edición a mano. */
-export function TrailerBox({ kind, platform, externalId, title, trailerUrl, releaseDate, onChanged, onError }: BoxProps) {
+export function TrailerBox({ platform, externalId, title, trailerUrl, releaseDate, onChanged, onError }: BoxProps) {
   const [playing, setPlaying] = useState(false);
   const [busy, setBusy] = useState(false);
   const [editing, setEditing] = useState(false);
   const [url, setUrl] = useState(trailerUrl ?? "");
   const [date, setDate] = useState(releaseDate ?? "");
-  const [message, setMessage] = useState<string | null>(null);
   const k = { platform, externalId };
-
-  const search = async () => {
-    setBusy(true);
-    setMessage(null);
-    try {
-      const r = await api.findTrailer(k);
-      setUrl(r.url ?? "");
-      setDate(r.releaseDate ?? "");
-      if (!r.url) setMessage("No he encontrado un tráiler claro. Puedes pegar el enlace a mano.");
-      await onChanged();
-    } catch (e) {
-      onError(errorText(e));
-    } finally {
-      setBusy(false);
-    }
-  };
 
   const save = async () => {
     setBusy(true);
@@ -125,24 +107,15 @@ export function TrailerBox({ kind, platform, externalId, title, trailerUrl, rele
       <div className="watch-head">
         <strong>Tráiler</strong>
         <div className="chat-actions">
-          <button onClick={search} disabled={busy} title="Busca en la web con el modelo local">
-            {busy ? "Buscando…" : trailerUrl ? "Buscar otra vez" : "Buscar"}
-          </button>
           <button onClick={() => setEditing((v) => !v)} disabled={busy}>
             {editing ? "Cancelar" : "Editar"}
           </button>
         </div>
       </div>
       {trailerUrl && <TrailerThumb url={trailerUrl} title={title} onPlay={() => setPlaying(true)} />}
-      {releaseDate && (
-        <p>
-          <ReleaseLabel date={releaseDate} kind={kind} />
-        </p>
+      {!trailerUrl && !editing && (
+        <p className="hint">Sin tráiler todavía. Pulsa Actualizar todo o pega un enlace de YouTube en Editar.</p>
       )}
-      {!trailerUrl && !releaseDate && !editing && (
-        <p className="hint">Sin tráiler todavía. Pulsa Buscar o pega un enlace de YouTube en Editar.</p>
-      )}
-      {message && <p className="hint">{message}</p>}
       {editing && (
         <>
           <label>

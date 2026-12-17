@@ -324,6 +324,7 @@ export const api = {
   saveOllamaSearchKey: (key: string) => invoke<void>("save_ollama_search_key", { key }),
   setExcelSource: (source: string) => invoke<void>("set_excel_source", { source }),
   syncExcelSource: (force: boolean) => invoke<ExcelSync>("sync_excel_source", { force }),
+  refreshItem: (k: Key) => invoke<{ updated: string[]; missing: string[] }>("refresh_item", { ...k }),
   findTrailer: (k: Key) => invoke<{ url: string | null; releaseDate: string | null }>("find_trailer", { ...k }),
   setTrailer: (k: Key, url: string | null, releaseDate: string | null) =>
     invoke<void>("set_trailer", { ...k, url, releaseDate }),
@@ -378,6 +379,14 @@ export function isUpcoming(date: string | null | undefined): boolean {
   const [y, m, d] = date.split("-").map(Number);
   const end = new Date(y, m ? (d ? m - 1 : m) : 12, d ?? 0, 23, 59);
   return end.getTime() > Date.now();
+}
+
+/** Mensaje tras "Actualizar todo" en un título. */
+export function refreshText(r: { updated: string[]; missing: string[] }): string {
+  const parts = [];
+  if (r.updated.length) parts.push(`Actualizado: ${r.updated.join(", ")}.`);
+  if (r.missing.length) parts.push(`Sin datos: ${r.missing.join("; ")}.`);
+  return parts.join(" ") || "Nada que actualizar.";
 }
 
 export function errorText(e: unknown): string {

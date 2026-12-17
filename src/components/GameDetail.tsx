@@ -13,10 +13,11 @@ import {
   statusesFor,
   statusLabel,
   openExternal,
+  refreshText,
   Tag,
 } from "../api";
 import Cover from "./Cover";
-import { TrailerBox } from "./Trailer";
+import { ReleaseLabel, TrailerBox } from "./Trailer";
 
 interface Props {
   kind: Kind;
@@ -48,6 +49,21 @@ export default function GameDetail({ kind, game, allTags, onClose, onChanged, on
   const [searchText, setSearchText] = useState<string | null>(null);
   const [results, setResults] = useState<GameMeta[] | null>(null);
   const [searching, setSearching] = useState(false);
+  const [refreshing, setRefreshing] = useState(false);
+  const [refreshMsg, setRefreshMsg] = useState<string | null>(null);
+
+  const refreshAll = async () => {
+    setRefreshing(true);
+    setRefreshMsg(null);
+    try {
+      setRefreshMsg(refreshText(await api.refreshItem(k)));
+      await onChanged();
+    } catch (e) {
+      onError(errorText(e));
+    } finally {
+      setRefreshing(false);
+    }
+  };
 
   const search = async () => {
     if (!searchText?.trim()) return;
@@ -117,12 +133,21 @@ export default function GameDetail({ kind, game, allTags, onClose, onChanged, on
         {sourceLabel(game) && (
           <span className={`platform p-${kind === "serie" ? "progress" : game.platform}`}>{sourceLabel(game)}</span>
         )}
-        {game.meta?.releaseYear && <span>{game.meta.releaseYear}</span>}
         {isGame && !game.platform.startsWith("manual") && !isOwn(game.platform) && (
           <span>{formatHours(game.playtimeMinutes)} según la tienda</span>
         )}
         {game.lastPlayed && <span>Última vez: {new Date(game.lastPlayed * 1000).toLocaleDateString("es-ES")}</span>}
       </p>
+      {game.releaseDate ? (
+        <ReleaseLabel date={game.releaseDate} kind={kind} />
+      ) : (
+        <span className="release">Fecha de salida desconocida</span>
+      )}
+
+      <button className="primary" onClick={refreshAll} disabled={refreshing} title="Ficha, portada, dónde verlo, tráiler y fecha de salida">
+        {refreshing ? "Actualizando… (puede tardar un poco)" : "Actualizar todo"}
+      </button>
+      {refreshMsg && <p className="hint">{refreshMsg}</p>}
 
       {game.meta && (
         <div className="meta-info">
@@ -136,7 +161,7 @@ export default function GameDetail({ kind, game, allTags, onClose, onChanged, on
         {searchText == null ? (
           <div className="actions">
             <button onClick={() => (setSearchText(game.title), setResults(null))}>
-              {game.meta ? "Cambiar ficha" : "Buscar ficha y portada"}
+              {game.meta ? "Cambiar ficha" : "Elegir ficha a mano"}
             </button>
             {game.meta && <button onClick={() => run(() => api.clearMetadata(k))}>Quitar ficha</button>}
           </div>
@@ -195,7 +220,6 @@ export default function GameDetail({ kind, game, allTags, onClose, onChanged, on
       )}
 
       <TrailerBox
-        kind={kind}
         platform={game.platform}
         externalId={game.externalId}
         title={game.title}
@@ -209,9 +233,8 @@ export default function GameDetail({ kind, game, allTags, onClose, onChanged, on
         <div className="watch-box">
           <div className="watch-head">
             <strong>Dónde verla</strong>
-            <button onClick={() => run(() => api.refreshWatch(k))}>Actualizar</button>
           </div>
-          {!game.watch && <p className="hint">Sin datos todavía. Pulsa Actualizar.</p>}
+          {!game.watch && <p className="hint">Sin datos todavía. Pulsa Actualizar todo.</p>}
           {game.watch && (
             <>
               {[

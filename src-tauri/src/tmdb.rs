@@ -66,6 +66,7 @@ pub fn parse_search(body: &str, genres: &HashMap<i64, String>) -> AppResult<Vec<
                 name,
                 cover_url: i.poster_path.as_deref().map(poster_url),
                 release_year: date.get(..4).and_then(|y| y.parse().ok()),
+                release_date: (date.len() == 10).then(|| date.clone()),
                 genres: i.genre_ids.iter().filter_map(|g| genres.get(g).cloned()).collect(),
                 summary: i.overview.filter(|o| !o.trim().is_empty()),
                 platforms: Vec::new(),
@@ -246,6 +247,7 @@ mod tests {
         .unwrap();
         assert_eq!(movies[0].name, "Akira");
         assert_eq!(movies[0].release_year, Some(1988));
+        assert_eq!(movies[0].release_date.as_deref(), Some("1988-07-16"));
         assert_eq!(movies[0].cover_url.as_deref(), Some("https://image.tmdb.org/t/p/w342/abc.jpg"));
         assert_eq!(movies[0].genres, vec!["Animación", "Ciencia ficción"]);
         assert_eq!(movies[0].aliases, vec!["アキラ"]);

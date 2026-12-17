@@ -86,6 +86,7 @@ CREATE TABLE IF NOT EXISTS game_meta (
     genres       TEXT,
     summary      TEXT,
     platforms    TEXT,
+    release_date TEXT,
     PRIMARY KEY (platform, external_id)
 );
 -- Tráiler de YouTube y fecha de salida de un juego (buscados con el modelo local o puestos a mano).
@@ -171,6 +172,9 @@ pub struct GameMeta {
     pub name: String,
     pub cover_url: Option<String>,
     pub release_year: Option<i64>,
+    /// Fecha completa de salida o estreno (AAAA-MM-DD), si la fuente la da.
+    #[serde(default)]
+    pub release_date: Option<String>,
     pub genres: Vec<String>,
     pub summary: Option<String>,
     /// Consolas en las que salió, con los nombres cortos de la app (PS2, GBA…).
@@ -226,6 +230,7 @@ fn migrate(conn: &Connection) -> AppResult<()> {
         ("user_data", "season", "INTEGER"),
         ("user_data", "episode", "INTEGER"),
         ("wishlist", "console", "TEXT"),
+        ("game_meta", "release_date", "TEXT"),
     ];
     for (table, col, ty) in wanted {
         let exists: bool = conn.query_row(
@@ -361,7 +366,8 @@ impl Db {
                     (SELECT group_concat(t.name, char(31)) FROM game_tags gt JOIN tags t ON t.id = gt.tag_id
                       WHERE gt.platform = g.platform AND gt.external_id = g.external_id),
                     u.console, m.igdb_id, m.name, m.cover_url, m.release_year, m.genres, m.summary, m.platforms,
-                    u.season, u.episode, w.data, tr.url, tr.release_date, tr.updated_at
+                    u.season, u.episode, w.data, tr.url,
+                    COALESCE(tr.release_date, m.release_date, CAST(m.release_year AS TEXT)), tr.updated_at, m.release_date
              FROM games g
              LEFT JOIN trailer tr ON tr.platform = g.platform AND tr.external_id = g.external_id
              LEFT JOIN watch w ON w.platform = g.platform AND w.external_id = g.external_id
@@ -402,6 +408,7 @@ impl Db {
                         name: r.get(13)?,
                         cover_url: r.get(14)?,
                         release_year: r.get(15)?,
+                        release_date: r.get(25)?,
                         genres: split_list(r.get(16)?),
                         summary: r.get(17)?,
                         platforms: split_list(r.get(18)?),
@@ -603,8 +610,8 @@ impl Db {
 
     pub fn set_meta(&self, platform: &str, external_id: &str, meta: &GameMeta) -> AppResult<()> {
         self.conn().execute(
-            "INSERT OR REPLACE INTO game_meta (platform, external_id, igdb_id, name, cover_url, release_year, genres, summary, platforms)
-             VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9)",
+            "INSERT OR REPLACE INTO game_meta (platform, external_id, igdb_id, name, cover_url, release_year, genres, summary, platforms, release_date)
+             VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10)",
             params![
                 platform,
                 external_id,
@@ -614,7 +621,8 @@ impl Db {
                 meta.release_year,
                 join_list(&meta.genres),
                 meta.summary,
-                join_list(&meta.platforms)
+                join_list(&meta.platforms),
+                meta.release_date
             ],
         )?;
         Ok(())
@@ -923,6 +931,7 @@ mod tests {
             name: "Golden Sun".into(),
             cover_url: Some("https://images.igdb.com/x.jpg".into()),
             release_year: Some(2001),
+            release_date: Some("2001-08-01".into()),
             genres: vec!["RPG".into()],
             summary: None,
             platforms: vec!["GBA".into()],

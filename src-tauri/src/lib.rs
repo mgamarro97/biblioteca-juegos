@@ -671,30 +671,161 @@ struct TrailerView {
     release_date: Option<String>,
 }
 
-/// Título, año, tráiler y fecha guardados de un elemento de la biblioteca o de los deseados.
-type ItemInfo = (String, Option<i64>, Option<String>, Option<String>);
+/// Lo que hace falta saber de un elemento de la biblioteca o de los deseados para actualizarlo.
+struct Item {
+    title: String,
+    console: Option<String>,
+    is_wish: bool,
+    meta: Option<GameMeta>,
+    cover_url: Option<String>,
+    trailer_url: Option<String>,
+    release_date: Option<String>,
+}
 
-fn lookup_item(db: &Db, platform: &str, external_id: &str) -> AppResult<ItemInfo> {
+fn lookup_item(db: &Db, platform: &str, external_id: &str) -> AppResult<Item> {
     if let Some(g) = db.list_games()?.into_iter().find(|g| g.platform == platform && g.external_id == external_id) {
-        let year = g.meta.as_ref().and_then(|m| m.release_year);
-        return Ok((g.title, year, g.trailer_url, g.release_date));
+        return Ok(Item {
+            title: g.title,
+            console: g.console,
+            is_wish: false,
+            meta: g.meta,
+            cover_url: g.cover_url,
+            trailer_url: g.trailer_url,
+            release_date: g.release_date,
+        });
     }
     if let Some(w) = db.list_wishlist()?.into_iter().find(|w| w.platform == platform && w.external_id == external_id) {
-        return Ok((w.title, None, w.trailer_url, w.release_date));
+        return Ok(Item {
+            title: w.title,
+            console: w.console,
+            is_wish: true,
+            meta: None,
+            cover_url: w.cover_url,
+            trailer_url: w.trailer_url,
+            release_date: w.release_date,
+        });
     }
     Err(AppError::Invalid("No encuentro ese elemento".into()))
 }
 
 /// Busca con el modelo local el tráiler de YouTube y la fecha de salida, y los guarda.
-/// Si no encuentra algo, se mantiene lo que hubiera (por ejemplo un enlace puesto a mano).
+/// La fecha exacta de la ficha (IGDB o TMDB) manda sobre la de la búsqueda. Si no encuentra
+/// algo, se mantiene lo que hubiera (por ejemplo un enlace puesto a mano).
 async fn search_trailer(state: &AppState, platform: &str, external_id: &str) -> AppResult<TrailerView> {
     let (url, model, key) = search_config(&state.db)?;
-    let (title, year, old_url, old_date) = lookup_item(&state.db, platform, external_id)?;
+    let item = lookup_item(&state.db, platform, external_id)?;
     let kind = kinds::kind_of(platform);
-    let found = ollama::find_trailer(&state.http, &url, &model, &key, kind, &title, year).await?;
-    let view = TrailerView { url: found.url.or(old_url), release_date: found.release_date.or(old_date) };
+    let year = item.meta.as_ref().and_then(|m| m.release_year);
+    let found = ollama::find_trailer(&state.http, &url, &model, &key, kind, &item.title, year).await?;
+    let exact = item.meta.as_ref().and_then(|m| m.release_date.clone());
+    let view = TrailerView {
+        url: found.url.or(item.trailer_url),
+        release_date: exact.or(found.release_date).or(item.release_date),
+    };
     state.db.set_trailer(platform, external_id, view.url.as_deref(), view.release_date.as_deref())?;
     Ok(view)
+}
+
+#[derive(Serialize)]
+#[serde(rename_all = "camelCase")]
+struct RefreshReport {
+    /// Lo que se ha conseguido: "ficha", "portada", "dónde verlo", "tráiler", "fecha".
+    updated: Vec<String>,
+    /// Lo que no se pudo, con el motivo.
+    missing: Vec<String>,
+}
+
+/// Actualiza de una vez todo lo de un título: ficha y portada, dónde verlo, tráiler y fecha de salida.
+/// Cada paso es independiente: si uno falla, los demás siguen.
+#[tauri::command]
+async fn refresh_item(state: State<'_, AppState>, platform: String, external_id: String) -> AppResult<RefreshReport> {
+    let kind = kinds::kind_of(&platform);
+    let mut report = RefreshReport { updated: Vec::new(), missing: Vec::new() };
+    let item = lookup_item(&state.db, &platform, &external_id)?;
+
+    // 1. Ficha (IGDB o TMDB). La que ya hubiera elegida se respeta.
+    let mut meta = item.meta.clone();
+    if meta.is_none() {
+        match find_meta(&state, kind, &item.title, item.console.as_deref()).await {
+            Ok(Some(m)) => {
+                if !item.is_wish {
+                    save_meta(&state.db, &platform, &external_id, item.console.as_deref(), &m)?;
+                }
+                report.updated.push("ficha".into());
+                meta = Some(m);
+            }
+            Ok(None) => report.missing.push(if (kind == kinds::GAME && igdb_credentials(&state.db)?.is_none())
+                || (kind != kinds::GAME && state.db.get_setting(KEY_TMDB)?.is_none())
+            {
+                "ficha (conecta IGDB o TMDB en Ajustes)".into()
+            } else {
+                "ficha (sin coincidencia exacta: búscala a mano)".into()
+            }),
+            Err(e) => report.missing.push(format!("ficha ({e})")),
+        }
+    }
+
+    // 2. Portada: la de la ficha; en juegos sin ficha, la de la tienda de Steam.
+    if item.cover_url.is_none() {
+        let mut cover = meta.as_ref().and_then(|m| m.cover_url.clone());
+        if cover.is_none() && kind == kinds::GAME {
+            cover = covers::find_cover(&state.http, &item.title).await.ok().flatten();
+        }
+        match cover {
+            Some(c) => {
+                if item.is_wish {
+                    state.db.set_wish_cover(&platform, &external_id, &c)?;
+                } else if meta.as_ref().and_then(|m| m.cover_url.as_ref()).is_none() {
+                    // La portada de la ficha ya se muestra sola; la de Steam hay que guardarla.
+                    state.db.set_cover(&platform, &external_id, &c)?;
+                }
+                report.updated.push("portada".into());
+            }
+            None => report.missing.push("portada".into()),
+        }
+    }
+
+    // 3. Dónde verlo (series y películas).
+    if kind != kinds::GAME {
+        let tmdb_id = meta.as_ref().map(|m| m.igdb_id);
+        let year = meta.as_ref().and_then(|m| m.release_year);
+        match update_watch(&state, kind, &platform, &external_id, tmdb_id, &item.title, year).await {
+            Ok(true) => report.updated.push("dónde verlo".into()),
+            Ok(false) => report.missing.push("dónde verlo (conecta TMDB o la búsqueda web de Ollama)".into()),
+            Err(e) => report.missing.push(format!("dónde verlo ({e})")),
+        }
+    }
+
+    // 4. Tráiler y fecha de salida. Sin búsqueda web, al menos la fecha de la ficha.
+    let exact = meta.as_ref().and_then(|m| m.release_date.clone());
+    if state.db.get_setting(KEY_OLLAMA_SEARCH)?.is_some() {
+        match search_trailer(&state, &platform, &external_id).await {
+            Ok(t) => {
+                if t.url.is_some() {
+                    report.updated.push("tráiler".into());
+                } else {
+                    report.missing.push("tráiler (no hay uno claro: pega el enlace con Editar)".into());
+                }
+                // Para los deseados, la fecha de la ficha no se guarda en otro sitio.
+                if item.is_wish && exact.is_some() && t.release_date != exact {
+                    state.db.set_trailer(&platform, &external_id, t.url.as_deref(), exact.as_deref())?;
+                }
+            }
+            Err(e) => report.missing.push(format!("tráiler ({e})")),
+        }
+    } else {
+        report.missing.push("tráiler (conecta la búsqueda web de Ollama en Ajustes)".into());
+        if item.is_wish && exact.is_some() {
+            state.db.set_trailer(&platform, &external_id, item.trailer_url.as_deref(), exact.as_deref())?;
+        }
+    }
+    let date = lookup_item(&state.db, &platform, &external_id)?.release_date;
+    if date.is_some() {
+        report.updated.push("fecha".into());
+    } else {
+        report.missing.push("fecha de salida".into());
+    }
+    Ok(report)
 }
 
 #[tauri::command]
@@ -821,6 +952,7 @@ pub fn run() {
             find_trailer,
             set_trailer,
             fetch_missing_trailers,
+            refresh_item,
         ])
         .run(tauri::generate_context!())
         .expect("error al arrancar la aplicación");

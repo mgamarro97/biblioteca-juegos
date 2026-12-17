@@ -6,7 +6,6 @@ import {
   formatHours,
   Game,
   showsWatchOnCard,
-  isUpcoming,
   Kind,
   KINDS,
   PLATFORM_LABELS,
@@ -277,7 +276,6 @@ export default function Library({ kind, games, tags, onChanged, onError, backlog
                       <span className={`platform p-${g.kind === "serie" ? "progress" : g.platform}`}>{sourceLabel(g)}</span>
                     )}
                     {isGame && <span>{formatHours(effectiveMinutes(g))}</span>}
-                    {!isGame && g.meta?.releaseYear && <span>{g.meta.releaseYear}</span>}
                   </span>
                   {g.status && (
                     <span className={`status s-${g.status}`}>
@@ -285,7 +283,7 @@ export default function Library({ kind, games, tags, onChanged, onError, backlog
                       {g.completedYear ? ` · ${g.completedYear}` : ""}
                     </span>
                   )}
-                  {isUpcoming(g.releaseDate) && <ReleaseLabel date={g.releaseDate} kind={kind} />}
+                  <ReleaseLabel date={g.releaseDate} kind={kind} />
                   {showsWatchOnCard(g) && (
                     <span className={`watch ${g.watch ? "" : "unknown"}`} title={watchSummary(g.watch) ?? undefined}>
                       {g.watch ? watchSummary(g.watch) : "Dónde verlo: sin datos"}

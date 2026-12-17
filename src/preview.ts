@@ -280,6 +280,8 @@ export async function previewInvoke<T>(cmd: string, args: Args = {}): Promise<T>
       return r({ configured: false, imported: false, summary: null, linked: 0 });
     case "set_excel_source":
       return onlyInApp("Vincular el Excel");
+    case "refresh_item":
+      return onlyInApp("Actualizar un título");
     case "find_trailer":
     case "fetch_missing_trailers":
       return onlyInApp("Buscar tráileres con el modelo local");
