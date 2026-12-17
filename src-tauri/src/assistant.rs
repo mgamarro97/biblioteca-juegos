@@ -1122,6 +1122,7 @@ mod tests {
             summary: None,
             platforms: vec![],
             aliases: vec![],
+            videos: None,
         });
         let r = resolve(kinds::SERIES, raw("update", "Frieren"), &with_meta);
         assert_eq!(r.error.as_deref(), Some("no hay ningún cambio que hacer"));

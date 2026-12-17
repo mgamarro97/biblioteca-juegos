@@ -20,7 +20,24 @@ interface State {
 const SAMPLE: State = {
   games: [
     sample("steam", "2379780", "Balatro", 21000, "completado_100", 2025, ["roguelike"]),
-    sample("steam", "1145350", "Hades II", 13000, "live_service", 2025, ["roguelike"]),
+    {
+      ...sample("steam", "1145350", "Hades II", 13000, "live_service", 2025, ["roguelike"]),
+      // Varios vídeos de IGDB: la ficha los muestra en carrusel.
+      meta: {
+        igdbId: 1,
+        name: "Hades II",
+        coverUrl: null,
+        releaseYear: 2025,
+        genres: ["Roguelike", "Acción"],
+        summary: "Melínoe, princesa del inframundo, se enfrenta al Titán del Tiempo.",
+        platforms: ["PC", "Switch"],
+        videos: [
+          { id: "l-iHDj3EwdI", name: "Launch Trailer" },
+          { id: "jFzLUiUoq5A", name: "Early Access Trailer" },
+          { id: "Hq4b0V0QqNc", name: "Gameplay" },
+        ],
+      },
+    },
     sample("steam", "1030300", "Hollow Knight: Silksong", 8300, "completado_100", 2025, ["metroidvania"]),
     sample("steam", "2246340", "Monster Hunter Wilds", 2350, "completado", 2025, []),
     sample("manual", "nier automata", "NieR: Automata", 2085, "jugando", null, []),

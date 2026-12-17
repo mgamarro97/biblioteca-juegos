@@ -88,6 +88,7 @@ CREATE TABLE IF NOT EXISTS game_meta (
     summary      TEXT,
     platforms    TEXT,
     release_date TEXT,
+    videos       TEXT,
     PRIMARY KEY (platform, external_id)
 );
 -- Tráiler de YouTube y fecha de salida de un juego (buscados con el modelo local o puestos a mano).
@@ -328,6 +329,20 @@ pub struct GameMeta {
     /// Otros nombres del juego (traducciones, regiones). Solo para buscar; no se guarda.
     #[serde(default)]
     pub aliases: Vec<String>,
+    /// Vídeos de YouTube de la ficha de IGDB (tráileres primero). `None` si no se han leído
+    /// todavía (fichas guardadas antes de esta versión, o de TMDB).
+    #[serde(default)]
+    pub videos: Option<Vec<Video>>,
+}
+
+/// Vídeo de YouTube de una ficha.
+#[derive(Debug, Clone, Serialize, Deserialize, PartialEq)]
+#[serde(rename_all = "camelCase")]
+pub struct Video {
+    /// Identificador del vídeo en YouTube.
+    pub id: String,
+    /// Nombre que le da IGDB («Launch Trailer», «Gameplay»…).
+    pub name: Option<String>,
 }
 
 /// Elemento quitado de las vistas.
@@ -415,6 +430,7 @@ fn migrate(conn: &Connection) -> AppResult<()> {
         ("trailer", "early_access", "INTEGER"),
         ("user_data", "excel_year", "INTEGER"),
         ("user_data", "title_override", "TEXT"),
+        ("game_meta", "videos", "TEXT"),
     ];
     for (table, col, ty) in wanted {
         let exists: bool = conn.query_row(
@@ -572,7 +588,8 @@ impl Db {
                     COALESCE(md.at, CAST(strftime('%s', printf('%04d-01-01', u.excel_year), 'utc') AS INTEGER), g.last_played),
                     (SELECT data FROM episodes e WHERE e.platform = g.platform AND e.external_id = g.external_id),
                     ach.unlocked, ach.total,
-                    (SELECT data FROM hltb h WHERE h.platform = g.platform AND h.external_id = g.external_id)
+                    (SELECT data FROM hltb h WHERE h.platform = g.platform AND h.external_id = g.external_id),
+                    m.videos
              FROM games g
              LEFT JOIN modified md ON md.platform = g.platform AND md.external_id = g.external_id
              LEFT JOIN achievements ach ON ach.platform = g.platform AND ach.external_id = g.external_id
@@ -637,6 +654,9 @@ impl Db {
                         summary: r.get(17)?,
                         platforms: split_list(r.get(18)?),
                         aliases: Vec::new(),
+                        videos: r
+                            .get::<_, Option<String>>(33)?
+                            .and_then(|j| serde_json::from_str(&j).ok()),
                     }),
                     None => None,
                 },
@@ -963,8 +983,8 @@ impl Db {
             params![from.0, from.1, to.0, to.1],
         )?;
         tx.execute(
-            "INSERT OR IGNORE INTO game_meta (platform, external_id, igdb_id, name, cover_url, release_year, genres, summary, platforms, release_date)
-             SELECT ?3, ?4, igdb_id, name, cover_url, release_year, genres, summary, platforms, release_date
+            "INSERT OR IGNORE INTO game_meta (platform, external_id, igdb_id, name, cover_url, release_year, genres, summary, platforms, release_date, videos)
+             SELECT ?3, ?4, igdb_id, name, cover_url, release_year, genres, summary, platforms, release_date, videos
              FROM game_meta WHERE platform = ?1 AND external_id = ?2",
             params![from.0, from.1, to.0, to.1],
         )?;
@@ -1118,8 +1138,8 @@ impl Db {
 
     pub fn set_meta(&self, platform: &str, external_id: &str, meta: &GameMeta) -> AppResult<()> {
         self.conn().execute(
-            "INSERT OR REPLACE INTO game_meta (platform, external_id, igdb_id, name, cover_url, release_year, genres, summary, platforms, release_date)
-             VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10)",
+            "INSERT OR REPLACE INTO game_meta (platform, external_id, igdb_id, name, cover_url, release_year, genres, summary, platforms, release_date, videos)
+             VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11)",
             params![
                 platform,
                 external_id,
@@ -1130,7 +1150,10 @@ impl Db {
                 join_list(&meta.genres),
                 meta.summary,
                 join_list(&meta.platforms),
-                meta.release_date
+                meta.release_date,
+                meta.videos
+                    .as_ref()
+                    .map(|v| serde_json::to_string(v).unwrap_or_default())
             ],
         )?;
         Ok(())
@@ -1974,6 +1997,10 @@ mod tests {
             summary: None,
             platforms: vec!["GBA".into()],
             aliases: vec![],
+            videos: Some(vec![Video {
+                id: "abc123".into(),
+                name: Some("Trailer".into()),
+            }]),
         };
         db.set_meta("manual", "golden sun", &meta).unwrap();
         db.set_console("manual", "golden sun", Some("GBA")).unwrap();

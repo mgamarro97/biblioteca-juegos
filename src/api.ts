@@ -242,6 +242,14 @@ export interface GameMeta {
   summary: string | null;
   platforms: string[];
   aliases?: string[];
+  /** Vídeos de YouTube de la ficha de IGDB, con los tráileres primero. `null` si no se han leído. */
+  videos?: Video[] | null;
+}
+
+export interface Video {
+  /** Identificador del vídeo en YouTube. */
+  id: string;
+  name: string | null;
 }
 
 export interface Wish {

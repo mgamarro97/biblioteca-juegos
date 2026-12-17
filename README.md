@@ -19,7 +19,8 @@ No lanza ni instala juegos. Todo se guarda en local, en una base SQLite dentro d
 - Series y películas agrupadas en secciones por año (plegables). Arriba del todo, en «Próximamente», las que aún no se han estrenado (fecha de estreno futura o, en series, temporada nueva anunciada) y no tienen año; en películas, después van las pendientes en «Por ver».
 - Portadas y fichas de IGDB (juegos) y TMDB (series y películas), con dónde verlas en streaming.
 - Tráileres de YouTube y fecha de salida; los early access cuentan como no salidos hasta la 1.0. En deseados, la fecha
-  de salida y la de la 1.0 de los early access se rellenan solas al sincronizar.
+  de salida y la de la 1.0 de los early access se rellenan solas al sincronizar. En los juegos con ficha de IGDB,
+  sus tráileres y vídeos se muestran en un carrusel en la ficha.
 - Filtros con casillas por plataforma, consola, servicio, estado y etiqueta: empiezan con todo marcado, se
   desmarca lo que no quieres ver, **Marcar todo** lo recupera y **solo** (al pasar el ratón) deja una única opción.
   Además, "Más filtros" (ya a la venta, early access, aún no disponible, **instalados**).
