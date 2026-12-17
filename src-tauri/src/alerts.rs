@@ -20,6 +20,10 @@ pub struct Config {
     pub releases: bool,
     pub episodes: bool,
     pub prices: bool,
+    /// Notificación de Windows cuando la app no está delante (minimizada o detrás de otra ventana).
+    pub notify: bool,
+    /// Al cerrar con la X, la app sigue en segundo plano con un icono junto al reloj.
+    pub background: bool,
 }
 
 impl Default for Config {
@@ -28,6 +32,8 @@ impl Default for Config {
             releases: true,
             episodes: true,
             prices: true,
+            notify: true,
+            background: true,
         }
     }
 }
@@ -201,6 +207,22 @@ pub fn price(
     })
 }
 
+/// Título y texto de la notificación de Windows: el aviso tal cual si es uno, o un resumen.
+pub fn notification(added: &[NewAlert]) -> (String, String) {
+    match added {
+        [a] => (a.title.clone(), a.text.clone()),
+        _ => {
+            let mut names: Vec<&str> = added.iter().take(3).map(|a| a.title.as_str()).collect();
+            names.dedup();
+            let more = if added.len() > 3 { " y más" } else { "" };
+            (
+                format!("{} avisos nuevos", added.len()),
+                format!("{}{more}", names.join(", ")),
+            )
+        }
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -326,6 +348,20 @@ mod tests {
     #[test]
     fn config_defaults_to_everything_on() {
         let c: Config = serde_json::from_str(r#"{"prices": false}"#).unwrap();
-        assert!(c.releases && c.episodes && !c.prices);
+        assert!(c.releases && c.episodes && !c.prices && c.notify && c.background);
+    }
+
+    #[test]
+    fn notification_summarises_several_alerts() {
+        let a = |t: &str| {
+            release("p", t, t, "juego", "2026-12-17", "2026-12-16", "2026-12-17").unwrap()
+        };
+        assert_eq!(
+            notification(&[a("Hades")]),
+            ("Hades".into(), "Sale hoy".into())
+        );
+        let (title, body) = notification(&[a("A"), a("B"), a("C"), a("D")]);
+        assert_eq!(title, "4 avisos nuevos");
+        assert_eq!(body, "A, B, C y más");
     }
 }

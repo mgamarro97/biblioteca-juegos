@@ -312,8 +312,12 @@ las bibliotecas de Steam (`steamapps`, en todos los discos que tengas añadidos)
 
 ### Avisos (campana 🔔)
 
-La campana de arriba a la derecha junta lo que conviene saber, sin notificaciones de Windows. Se comprueba al abrir la
-app (a los pocos segundos) y cada 6 horas mientras está abierta, o al pulsar **Comprobar ahora** en la campana.
+La campana de arriba a la derecha junta lo que conviene saber. Se comprueba al abrir la app (a los pocos segundos) y
+cada 6 horas, también con la app minimizada o en segundo plano, o al pulsar **Comprobar ahora** en la campana. Si la
+app no está delante, sale además una notificación de Windows (si son varios, una sola con el resumen).
+
+Al cerrar con la X la app **sigue en segundo plano** con su icono junto al reloj: clic para abrirla, clic derecho →
+**Salir** para cerrarla del todo. Consume muy poco: no hace nada entre comprobación y comprobación.
 
 - **Estrenos**: el día que sale un deseado (juego, serie o película) o algo que tienes sin empezar. Hace falta la fecha
   completa (día, mes y año); las fechas de los deseados de juegos se rellenan solas una vez al día.
@@ -323,7 +327,8 @@ app (a los pocos segundos) y cada 6 horas mientras está abierta, o al pulsar **
   histórico. Necesita la clave de **gg.deals**; los precios se leen como mucho cada 12 horas.
 
 La primera vez solo se apunta cómo está todo, para no llenar la campana: avisa de lo que cambie a partir de ahí. Cada
-aviso sale una vez; **Borrar todos** los quita sin que vuelvan. Cada tipo se apaga en **Ajustes → Avisos**.
+aviso sale una vez; **Borrar todos** los quita sin que vuelvan. En **Ajustes → Avisos** se apaga cada tipo, la
+notificación de Windows y el segundo plano (entonces la X cierra la app).
 
 ### Corregir datos con el asistente
 

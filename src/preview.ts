@@ -236,7 +236,7 @@ const onlyInApp = (what: string) => Promise.reject(`${what} solo funciona en la 
 
 let previewProvider: "ollama" | "google" = "ollama";
 let previewGg: number | null = null;
-let previewAlertsConfig: AlertsConfig = { releases: true, episodes: true, prices: true };
+let previewAlertsConfig: AlertsConfig = { releases: true, episodes: true, prices: true, notify: true, background: true };
 const hoursAgo = (h: number) => Math.floor(Date.now() / 1000) - h * 3600;
 let previewAlerts: Alert[] = [
   { id: 3, kind: "precio", itemKind: "juego", platform: "steam", externalId: "1245620", title: "Elden Ring", text: "Baja a 23,99 € (antes 39,99 €) · mínimo histórico", createdAt: hoursAgo(1), read: false },

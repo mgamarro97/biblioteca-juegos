@@ -971,17 +971,23 @@ impl Db {
         Ok(())
     }
 
-    /// Guarda los avisos que no existían ya (por `key`). Devuelve cuántos son nuevos.
-    pub fn add_alerts(&self, alerts: &[crate::alerts::NewAlert]) -> AppResult<usize> {
+    /// Guarda los avisos que no existían ya (por `key`). Devuelve los nuevos.
+    pub fn add_alerts(
+        &self,
+        alerts: Vec<crate::alerts::NewAlert>,
+    ) -> AppResult<Vec<crate::alerts::NewAlert>> {
         let mut conn = self.conn();
         let tx = conn.transaction()?;
-        let mut added = 0;
+        let mut added = Vec::new();
         for a in alerts {
-            added += tx.execute(
+            let n = tx.execute(
                 "INSERT OR IGNORE INTO alerts (key, kind, platform, external_id, title, text, created_at)
                  VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7)",
                 params![a.key, a.kind, a.platform, a.external_id, a.title, a.text, now()],
             )?;
+            if n > 0 {
+                added.push(a);
+            }
         }
         tx.commit()?;
         Ok(added)
@@ -1572,8 +1578,8 @@ mod tests {
             "2026-12-17",
         )
         .unwrap();
-        assert_eq!(db.add_alerts(std::slice::from_ref(&a)).unwrap(), 1);
-        assert_eq!(db.add_alerts(std::slice::from_ref(&a)).unwrap(), 0);
+        assert_eq!(db.add_alerts(vec![a.clone()]).unwrap().len(), 1);
+        assert!(db.add_alerts(vec![a.clone()]).unwrap().is_empty());
         let list = db.list_alerts().unwrap();
         assert_eq!(list.len(), 1);
         assert_eq!(list[0].item_kind, "serie");
@@ -1582,9 +1588,8 @@ mod tests {
         assert!(db.list_alerts().unwrap()[0].read);
         db.hide_alerts().unwrap();
         assert!(db.list_alerts().unwrap().is_empty());
-        assert_eq!(
-            db.add_alerts(&[a]).unwrap(),
-            0,
+        assert!(
+            db.add_alerts(vec![a]).unwrap().is_empty(),
             "borrado de la campana no vuelve"
         );
         db.set_alert_seen("steam", "1", "precio", "9.99").unwrap();

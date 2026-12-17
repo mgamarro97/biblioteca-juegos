@@ -1178,8 +1178,8 @@ export default function SettingsView({ onChanged, onError }: Props) {
 
       <Section id="avisos" title="Avisos" open={openSet.has("avisos")} onToggle={toggle}>
         <p className="hint">
-          La campana 🔔 de arriba a la derecha te avisa dentro de la app. Se mira al abrirla y cada 6 horas mientras
-          esté abierta; también puedes pulsar <strong>Comprobar ahora</strong> en la campana.
+          La campana 🔔 de arriba a la derecha junta los avisos. Se mira al abrir la app y cada 6 horas, también con
+          la app minimizada o en segundo plano; también puedes pulsar <strong>Comprobar ahora</strong> en la campana.
         </p>
         {alertsConfig && (
           <>
@@ -1194,6 +1194,14 @@ export default function SettingsView({ onChanged, onError }: Props) {
             <label className="check">
               <input type="checkbox" checked={alertsConfig.prices} onChange={() => toggleAlert("prices")} />
               Bajadas de precio de tus juegos deseados de un 5 % o más, o al mínimo histórico (necesita gg.deals)
+            </label>
+            <label className="check">
+              <input type="checkbox" checked={alertsConfig.notify} onChange={() => toggleAlert("notify")} />
+              Notificación de Windows cuando la app no está delante
+            </label>
+            <label className="check">
+              <input type="checkbox" checked={alertsConfig.background} onChange={() => toggleAlert("background")} />
+              Al cerrar con la X, seguir en segundo plano con un icono junto al reloj (clic derecho → Salir para cerrarla del todo)
             </label>
           </>
         )}

@@ -1,9 +1,9 @@
 import { useCallback, useEffect, useRef, useState } from "react";
+import { listen } from "@tauri-apps/api/event";
 import { Alert, AlertKind, api, errorText } from "../api";
+import { isPreview } from "../preview";
 
 const ICONS: Record<AlertKind, string> = { estreno: "📅", capitulo: "📺", precio: "💸" };
-// Mientras la app está abierta se vuelve a mirar cada 6 horas.
-const EVERY_MS = 6 * 60 * 60 * 1000;
 
 function when(ts: number): string {
   const d = new Date(ts * 1000);
@@ -40,16 +40,19 @@ export default function AlertsBell({ onNew, onError }: { onNew: () => void; onEr
     [load, onNew, onError],
   );
 
+  // La comprobación la hace la app por detrás (al abrir y cada 6 horas, también minimizada); aquí solo
+  // se recarga la campana cuando avisa de que hay algo nuevo.
   useEffect(() => {
     load();
-    // Se espera un poco para no competir con la carga de la biblioteca al abrir.
-    const first = window.setTimeout(() => check(false), 5000);
-    const every = window.setInterval(() => check(false), EVERY_MS);
+    if (isPreview) return;
+    const off = listen("alerts-changed", () => {
+      load();
+      onNew();
+    });
     return () => {
-      window.clearTimeout(first);
-      window.clearInterval(every);
+      off.then((f) => f());
     };
-  }, [load, check]);
+  }, [load, onNew]);
 
   const unread = alerts.filter((a) => !a.read).length;
 
@@ -106,7 +109,7 @@ export default function AlertsBell({ onNew, onError }: { onNew: () => void; onEr
           {alerts.length === 0 ? (
             <p className="hint">
               Sin avisos todavía. Aquí verás cuándo sale algo de tus deseados, los capítulos nuevos de tus series y las
-              bajadas de precio. Se mira al abrir la app y cada 6 horas.
+              bajadas de precio. Se mira al abrir la app y cada 6 horas, también con la app minimizada o junto al reloj.
             </p>
           ) : (
             <ul className="alerts-list">
