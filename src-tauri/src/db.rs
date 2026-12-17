@@ -115,6 +115,16 @@ CREATE TABLE IF NOT EXISTS watch (
     data        TEXT NOT NULL,
     PRIMARY KEY (platform, external_id)
 );
+-- Precios de gg.deals de los deseados y si el juego está en Steam.
+CREATE TABLE IF NOT EXISTS deal (
+    platform     TEXT NOT NULL,
+    external_id  TEXT NOT NULL,
+    steam_app_id TEXT,
+    on_steam     INTEGER,
+    prices       TEXT,
+    updated_at   INTEGER NOT NULL,
+    PRIMARY KEY (platform, external_id)
+);
 CREATE TABLE IF NOT EXISTS settings (
     key   TEXT PRIMARY KEY,
     value TEXT NOT NULL
@@ -231,6 +241,10 @@ pub struct WishView {
     pub release_date: Option<String>,
     pub trailer_checked_at: Option<i64>,
     pub early_access: Option<bool>,
+    /// Precios de gg.deals (mínimo en tiendas oficiales y en keyshops).
+    pub deal: Option<crate::ggdeals::Prices>,
+    /// Si el juego está en Steam (`None` = sin comprobar).
+    pub on_steam: Option<bool>,
 }
 
 #[derive(Debug, Serialize, PartialEq)]
@@ -548,14 +562,16 @@ impl Db {
             "SELECT wishlist.platform, wishlist.external_id, title, added_at, priority, price, original_price, discount_pct,
                     cover_url, store_url, store_label, notes, console,
                     (SELECT data FROM watch w WHERE w.platform = wishlist.platform AND w.external_id = wishlist.external_id),
-                    tr.url, tr.release_date, tr.updated_at, tr.early_access
+                    tr.url, tr.release_date, tr.updated_at, tr.early_access, d.prices, d.on_steam
              FROM wishlist
              LEFT JOIN trailer tr ON tr.platform = wishlist.platform AND tr.external_id = wishlist.external_id
+             LEFT JOIN deal d ON d.platform = wishlist.platform AND d.external_id = wishlist.external_id
              WHERE NOT EXISTS (SELECT 1 FROM hidden h WHERE h.wish = 1 AND h.platform = wishlist.platform AND h.external_id = wishlist.external_id)
              ORDER BY COALESCE(priority, 1e9), title COLLATE NOCASE",
         )?;
         let rows = stmt.query_map([], |r| {
             let platform: String = r.get(0)?;
+            let platform_is_steam = platform == crate::steam::PLATFORM;
             Ok(WishView {
                 kind: crate::kinds::kind_of(&platform).to_owned(),
                 platform,
@@ -576,9 +592,44 @@ impl Db {
                 release_date: r.get(15)?,
                 trailer_checked_at: r.get(16)?,
                 early_access: r.get(17)?,
+                deal: r.get::<_, Option<String>>(18)?.and_then(|j| serde_json::from_str(&j).ok()),
+                on_steam: if platform_is_steam { Some(true) } else { r.get(19)? },
             })
         })?;
         Ok(rows.collect::<Result<_, _>>()?)
+    }
+
+    /// Id de Steam y si está en Steam, ya comprobados, de un deseado.
+    pub fn deal_lookup(&self, platform: &str, external_id: &str) -> AppResult<Option<(Option<String>, Option<bool>)>> {
+        Ok(self
+            .conn()
+            .query_row(
+                "SELECT steam_app_id, on_steam FROM deal WHERE platform = ?1 AND external_id = ?2",
+                params![platform, external_id],
+                |r| Ok((r.get(0)?, r.get(1)?)),
+            )
+            .optional()?)
+    }
+
+    /// Guarda si el deseado está en Steam (y con qué id).
+    pub fn set_on_steam(&self, platform: &str, external_id: &str, app_id: Option<&str>) -> AppResult<()> {
+        self.conn().execute(
+            "INSERT INTO deal (platform, external_id, steam_app_id, on_steam, updated_at) VALUES (?1, ?2, ?3, ?4, ?5)
+             ON CONFLICT(platform, external_id) DO UPDATE SET steam_app_id = ?3, on_steam = ?4, updated_at = ?5",
+            params![platform, external_id, app_id, app_id.is_some(), now()],
+        )?;
+        Ok(())
+    }
+
+    /// Guarda los precios de gg.deals (`None` = gg.deals no lo conoce).
+    pub fn set_prices(&self, platform: &str, external_id: &str, prices: Option<&crate::ggdeals::Prices>) -> AppResult<()> {
+        let json = prices.map(serde_json::to_string).transpose()?;
+        self.conn().execute(
+            "INSERT INTO deal (platform, external_id, prices, updated_at) VALUES (?1, ?2, ?3, ?4)
+             ON CONFLICT(platform, external_id) DO UPDATE SET prices = ?3, updated_at = ?4",
+            params![platform, external_id, json, now()],
+        )?;
+        Ok(())
     }
 
     /// Copia estado, año, notas, horas y etiquetas de un juego a otro, sin pisar
@@ -1005,6 +1056,21 @@ mod tests {
         db.replace_wishlist("steam", &[w("2", Some(1)), w("3", None)]).unwrap();
         let ids: Vec<_> = db.list_wishlist().unwrap().into_iter().map(|w| w.external_id).collect();
         assert_eq!(ids, vec!["2", "3"]);
+    }
+
+    #[test]
+    fn deals_and_steam_check() {
+        let db = Db::open_in_memory().unwrap();
+        let id = db.add_manual_wish("juego", "Alan Wake 2", None, None, None, None).unwrap();
+        let platform = db.list_wishlist().unwrap()[0].platform.clone();
+        assert_eq!(db.list_wishlist().unwrap()[0].on_steam, None);
+        db.set_on_steam(&platform, &id, None).unwrap();
+        let p = crate::ggdeals::Prices { retail: Some("39.99".into()), keyshop: Some("31.10".into()), ..Default::default() };
+        db.set_prices(&platform, &id, Some(&p)).unwrap();
+        let w = &db.list_wishlist().unwrap()[0];
+        assert_eq!(w.on_steam, Some(false));
+        assert_eq!(w.deal.as_ref(), Some(&p));
+        assert_eq!(db.deal_lookup(&platform, &id).unwrap(), Some((None, Some(false))));
     }
 
     #[test]

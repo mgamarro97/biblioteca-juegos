@@ -1,7 +1,7 @@
 // Modo vista previa: cuando la interfaz se abre en un navegador normal (fuera de la app),
 // los comandos se resuelven aquí con datos de ejemplo guardados en localStorage.
 // Sirve para enseñar y revisar la UI sin instalar nada.
-import type { Game, ImportPreview, ImportSummary, Kind, OllamaStatus, Settings, SyncResult, Tag, Wish } from "./api";
+import type { Game, ImportPreview, ImportSummary, Kind, OllamaStatus, PriceSync, Settings, SyncResult, Tag, Wish } from "./api";
 
 const kindOf = (platform: string): Kind =>
   platform.endsWith("_serie") ? "serie" : platform.endsWith("_pelicula") ? "pelicula" : "juego";
@@ -130,6 +130,7 @@ async function update(args: Args, f: (g: Game) => void) {
 const onlyInApp = (what: string) => Promise.reject(`${what} solo funciona en la app instalada. Esto es una vista previa.`);
 
 let previewProvider: "ollama" | "google" = "ollama";
+let previewGg: number | null = null;
 
 export async function previewInvoke<T>(cmd: string, args: Args = {}): Promise<T> {
   const s = await load();
@@ -148,6 +149,8 @@ export async function previewInvoke<T>(cmd: string, args: Args = {}): Promise<T>
         aiProvider: previewProvider,
         geminiKeySet: false,
         geminiModel: "gemini-3.5-flash-lite",
+        ggdealsKeySet: previewGg != null,
+        ggdealsLastSync: previewGg,
         appVersion: "vista previa",
         consoles: ["PC", "PS2", "PS3", "GBA", "NDS", "3DS", "Switch"],
       } satisfies Settings);
@@ -214,6 +217,36 @@ export async function previewInvoke<T>(cmd: string, args: Args = {}): Promise<T>
       return onlyInApp("Importar el Excel") as Promise<T & ImportSummary>;
     case "sync_wishlists":
       return onlyInApp("Sincronizar deseados");
+    case "save_ggdeals_key":
+      previewGg = String(args.key ?? "").trim() ? Math.floor(Date.now() / 1000) : null;
+      return r(undefined);
+    case "sync_prices": {
+      // Precios inventados a partir del título: en la app vienen de gg.deals.
+      await new Promise((ok) => setTimeout(ok, 600));
+      let found = 0;
+      let notOnSteam = 0;
+      for (const w of s.wishes) {
+        if (w.kind !== "juego" || (w.console && w.console.toLowerCase() !== "pc")) continue;
+        const h = [...w.title].reduce((a, c) => (a * 31 + c.charCodeAt(0)) >>> 0, 7);
+        w.onSteam = w.platform === "steam" ? true : h % 2 !== 0;
+        if (!w.onSteam) notOnSteam++;
+        if (previewGg == null) continue;
+        const retail = 10 + (h % 50) + 0.99;
+        const key = retail * (0.55 + (h % 30) / 100);
+        w.deal = {
+          url: `https://gg.deals/game/${w.title.toLowerCase().replace(/[^a-z0-9]+/g, "-").replace(/^-|-$/g, "")}/`,
+          retail: retail.toFixed(2),
+          keyshop: key.toFixed(2),
+          histRetail: (retail * 0.6).toFixed(2),
+          histKeyshop: (key * 0.8).toFixed(2),
+          currency: "EUR",
+        };
+        found++;
+      }
+      if (previewGg != null) previewGg = Math.floor(Date.now() / 1000);
+      save();
+      return r({ found, missing: 0, notOnSteam, keySet: previewGg != null } satisfies PriceSync);
+    }
     case "add_wish": {
       const title = String(args.title ?? "").trim();
       if (!title) return Promise.reject("Escribe el nombre del juego");

@@ -608,7 +608,7 @@ pub fn wishlist_prompt(games: &[GameView], wishes: &[crate::db::WishView], today
         "Eres un amigo que ayuda a Mario a decidir qué juego comprarse de su lista de deseados. Hoy es {today}. \
          Responde siempre en español, breve y con naturalidad, como hablaría un colega que sabe de juegos. \
          Recomienda solo juegos de la lista DESEADOS, escribiendo su título tal cual aparece, y da una razón corta \
-         para cada uno: precio y rebaja, si ya ha salido o sigue en early access (eso cuenta como no salido), y lo \
+         para cada uno: precio (en tienda oficial y en keyshop, y si está cerca de su mínimo histórico), si ya ha salido o sigue en early access (eso cuenta como no salido), y lo \
          que encaja con los juegos a los que más ha jugado. No inventes precios, fechas ni juegos que no estén en la lista.\n\n"
     );
     out.push_str(&format!("DESEADOS ({} juegos):\n", wishes.len()));
@@ -621,6 +621,23 @@ pub fn wishlist_prompt(games: &[GameView], wishes: &[crate::db::WishView], today
             (Some(p), Some(d)) => parts.push(format!("{p} (-{d}%{})", w.original_price.as_ref().map(|o| format!(", antes {o}")).unwrap_or_default())),
             (Some(p), None) => parts.push(p.clone()),
             _ => {}
+        }
+        if let Some(d) = &w.deal {
+            let cur = d.currency.as_deref().unwrap_or("EUR");
+            let price = |v: &Option<String>, h: &Option<String>| match (v, h) {
+                (Some(v), Some(h)) => Some(format!("{v} {cur} (mínimo histórico {h})")),
+                (Some(v), None) => Some(format!("{v} {cur}")),
+                _ => None,
+            };
+            if let Some(p) = price(&d.retail, &d.hist_retail) {
+                parts.push(format!("mejor precio en tienda oficial: {p}"));
+            }
+            if let Some(p) = price(&d.keyshop, &d.hist_keyshop) {
+                parts.push(format!("en keyshop: {p}"));
+            }
+        }
+        if w.on_steam == Some(false) {
+            parts.push("no está en Steam".into());
         }
         if w.early_access == Some(true) {
             parts.push("early access, sin versión 1.0".into());

@@ -1,6 +1,7 @@
 import { useEffect, useState } from "react";
 import { open } from "@tauri-apps/plugin-dialog";
 import {
+  priceText,
   AiProvider,
   api,
   enrichAfterImport,
@@ -41,6 +42,7 @@ export default function SettingsView({ onChanged, onError }: Props) {
   const [ollamaModel, setOllamaModel] = useState("");
   const [searchKey, setSearchKey] = useState("");
   const [geminiKey, setGeminiKey] = useState("");
+  const [ggKey, setGgKey] = useState("");
   const [geminiModels, setGeminiModels] = useState<GeminiModel[]>([]);
   const [geminiModel, setGeminiModel] = useState("");
   const [hidden, setHidden] = useState<HiddenItem[]>([]);
@@ -139,6 +141,26 @@ export default function SettingsView({ onChanged, onError }: Props) {
       const name =
         models.find((m) => m.id === s.geminiModel)?.name ?? s.geminiModel;
       return `Google Gemini conectado: se usará ${name}.`;
+    });
+
+  const saveGg = () =>
+    task("gg-save", async () => {
+      await api.saveGgdealsKey(ggKey);
+      setGgKey("");
+      const r = await api.syncPrices();
+      return `gg.deals conectado: ${r.found} deseados con precio.`;
+    });
+
+  const syncGg = () =>
+    task("gg-sync", async () => {
+      const r = await api.syncPrices();
+      return priceText(r);
+    });
+
+  const removeGg = () =>
+    task("gg-remove", async () => {
+      await api.saveGgdealsKey("");
+      return "Clave de gg.deals borrada.";
     });
 
   const restore = (h: HiddenItem) =>
@@ -646,6 +668,43 @@ export default function SettingsView({ onChanged, onError }: Props) {
               : "Buscar fichas de películas"}
           </button>
         </div>
+      </section>
+
+      <section className="panel">
+        <h2>Precios (gg.deals)</h2>
+        <p className="hint">
+          Muestra en Deseados lo más barato ahora en tiendas oficiales y en keyshops (tiendas de claves), en euros.
+          Gratis:{" "}
+          <a href="#" onClick={(e) => (e.preventDefault(), openExternal("https://gg.deals/settings/"))}>
+            entra en gg.deals y genera tu clave en Ajustes
+          </a>
+          . Solo se envían los juegos de tu lista de deseados de PC.
+        </p>
+        <label>
+          Clave de gg.deals{" "}
+          {settings?.ggdealsKeySet && <span className="hint">(guardada; déjala vacía para mantenerla)</span>}
+          <input type="password" value={ggKey} onChange={(e) => setGgKey(e.target.value)} autoComplete="off" />
+        </label>
+        <div className="actions">
+          <button className="primary" onClick={saveGg} disabled={!!busy || !ggKey.trim()}>
+            {busy === "gg-save" ? "Comprobando…" : "Guardar y comprobar"}
+          </button>
+          {settings?.ggdealsKeySet && (
+            <>
+              <button onClick={syncGg} disabled={!!busy}>
+                {busy === "gg-sync" ? "Buscando precios…" : "Actualizar precios"}
+              </button>
+              <button onClick={removeGg} disabled={!!busy}>
+                Borrar clave
+              </button>
+            </>
+          )}
+        </div>
+        {settings?.ggdealsLastSync && (
+          <p className="hint">
+            Última actualización: {new Date(settings.ggdealsLastSync * 1000).toLocaleString("es-ES")}
+          </p>
+        )}
       </section>
 
       <section className="panel">

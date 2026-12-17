@@ -24,6 +24,7 @@ import Cover from "./Cover";
 import { ReleaseLabel } from "./Trailer";
 import LibraryAssistant from "./LibraryAssistant";
 import GameDetail from "./GameDetail";
+import { InTopbar, PlusButton } from "./Topbar";
 import { useIncremental } from "../hooks/useIncremental";
 import { notify } from "./Notice";
 
@@ -72,32 +73,17 @@ export default function Library({
   };
 
   const addForm = (
-    <form className="add-item" onSubmit={addItem}>
-      {adding == null ? (
-        <button type="button" className="primary" onClick={() => setAdding("")}>
-          Añadir {one}
-        </button>
-      ) : (
-        <>
-          <input
-            autoFocus
-            placeholder="Nombre"
-            value={adding}
-            onChange={(e) => setAdding(e.target.value)}
-          />
-          <button
-            type="submit"
-            className="primary"
-            disabled={saving || !adding.trim()}
-          >
+    <InTopbar>
+      <PlusButton label={`Añadir ${one}`} active={adding != null} onClick={() => setAdding((a) => (a == null ? "" : null))} />
+      {adding != null && (
+        <form className="add-pop" onSubmit={addItem} onKeyDown={(e) => e.key === "Escape" && setAdding(null)}>
+          <input autoFocus placeholder="¿Cómo se llama?" value={adding} onChange={(e) => setAdding(e.target.value)} />
+          <button type="submit" className="primary" disabled={saving || !adding.trim()}>
             {saving ? "Añadiendo…" : "Añadir"}
           </button>
-          <button type="button" onClick={() => setAdding(null)}>
-            Cancelar
-          </button>
-        </>
+        </form>
       )}
-    </form>
+    </InTopbar>
   );
   const [query, setQuery] = useState("");
   const [platform, setPlatform] = useState("");
@@ -217,7 +203,7 @@ export default function Library({
         <p>
           Importa tu Excel desde <strong>Ajustes</strong> (⚙ arriba a la
           derecha)
-          {isGame ? ", conecta Steam" : ""} o añade uno a mano.
+          {isGame ? ", conecta Steam" : ""} o añade uno a mano con el + de arriba.
         </p>
         {addForm}
       </div>

@@ -1,7 +1,8 @@
 import { FormEvent, useMemo, useState } from "react";
-import { api, availability, Availability, AVAILABILITY_FILTERS, DEFAULT_CONSOLES, errorText, Game, isOwn, Kind, openExternal, PLATFORM_LABELS, Wish, watchSummary } from "../api";
+import { api, availability, isPcWish, money, priceText, Availability, AVAILABILITY_FILTERS, DEFAULT_CONSOLES, errorText, Game, isOwn, Kind, openExternal, PLATFORM_LABELS, Wish, watchSummary } from "../api";
 import Cover from "./Cover";
 import { ReleaseLabel, TrailerPlayer } from "./Trailer";
+import { InTopbar, PlusButton } from "./Topbar";
 import { useIncremental } from "../hooks/useIncremental";
 import { notify } from "./Notice";
 
@@ -21,7 +22,33 @@ const norm = (t: string) =>
     .replace(/[^\p{L}\p{N}]+/gu, " ")
     .trim();
 
-const wishSource = (w: Wish) => (isOwn(w.platform) || w.platform === "manual" ? "Propio" : PLATFORM_LABELS[w.platform] ?? w.platform);
+
+/** Lo más barato en tienda oficial y en keyshop; el mínimo histórico, al pasar el ratón. */
+function DealPrices({ w }: { w: Wish }) {
+  const d = w.deal!;
+  const cur = d.currency;
+  const hist = [
+    d.histRetail && `tienda ${money(d.histRetail, cur)}`,
+    d.histKeyshop && `keyshop ${money(d.histKeyshop, cur)}`,
+  ].filter(Boolean);
+  const tip = `${hist.length ? `Mínimo histórico: ${hist.join(" · ")}. ` : ""}Abrir en gg.deals`;
+  const open = () => d.url && openExternal(d.url);
+  if (!d.retail && !d.keyshop) return <span className="hint">Sin precio en gg.deals</span>;
+  return (
+    <button type="button" className="deal" title={tip} onClick={open}>
+      {d.retail && (
+        <span>
+          <small>Tienda</small> {money(d.retail, cur)}
+        </span>
+      )}
+      {d.keyshop && (
+        <span>
+          <small>Keyshop</small> {money(d.keyshop, cur)}
+        </span>
+      )}
+    </button>
+  );
+}
 
 export default function Wishlist({ kind, wishes, games, onChanged, onError }: Props) {
   const isGame = kind === "juego";
@@ -70,8 +97,14 @@ export default function Wishlist({ kind, wishes, games, onChanged, onError }: Pr
         const r = await api.syncWatch(kind);
         return `Actualizado dónde ver ${r.updated} títulos.`;
       }
-      const n = await api.syncWishlists();
-      return `Deseados de Steam sincronizados: ${n}.`;
+      let steam = "";
+      try {
+        steam = `Deseados de Steam: ${await api.syncWishlists()}.`;
+      } catch (e) {
+        notify("error", errorText(e));
+      }
+      const prices = await api.syncPrices();
+      return `${steam} ${priceText(prices)}`.trim();
     });
 
   const submit = (e: FormEvent) => {
@@ -121,9 +154,9 @@ export default function Wishlist({ kind, wishes, games, onChanged, onError }: Pr
         <button onClick={sync} disabled={busy}>
           {busy ? "Un momento…" : isGame ? "Sincronizar deseados" : "Actualizar dónde verlo"}
         </button>
-        <button className="primary" onClick={() => setAdding((a) => !a)} disabled={busy}>
-          {adding ? "Cancelar" : "Añadir deseado"}
-        </button>
+        <InTopbar>
+          <PlusButton label={isGame ? "Añadir a deseados" : "Añadir a mi lista"} active={adding} onClick={() => setAdding((a) => !a)} />
+        </InTopbar>
       </div>
 
       {adding && (
@@ -190,17 +223,26 @@ export default function Wishlist({ kind, wishes, games, onChanged, onError }: Pr
         {visible.map((w) => (
           <div key={`${w.platform}:${w.externalId}`} className="card">
             <Cover url={w.coverUrl} title={w.title} />
+            {isGame && isPcWish(w) && w.onSteam === false && (
+              <span className="corner-flag" title="No está en Steam">
+                !
+              </span>
+            )}
             <div className="card-body">
               <span className="title" title={w.title}>
                 {w.title}
               </span>
               <span className="meta">
-                <span className={`platform p-${w.platform}`}>{wishSource(w)}</span>
-                {w.console && <span>{w.console}</span>}
-                {w.storeLabel && <span>{w.storeLabel}</span>}
-                {w.price && <span>{w.price}</span>}
-                {w.discountPct ? <span className="discount">-{w.discountPct}%</span> : null}
-                {w.originalPrice && w.discountPct ? <span className="old-price">{w.originalPrice}</span> : null}
+                {w.console && !isPcWish(w) && <span>{w.console}</span>}
+                {isGame && w.deal ? (
+                  <DealPrices w={w} />
+                ) : (
+                  <>
+                    {w.price && <span>{w.price}</span>}
+                    {w.discountPct ? <span className="discount">-{w.discountPct}%</span> : null}
+                    {w.originalPrice && w.discountPct ? <span className="old-price">{w.originalPrice}</span> : null}
+                  </>
+                )}
               </span>
               {!isGame && watchSummary(w.watch) && <span className="watch">{watchSummary(w.watch)}</span>}
               <ReleaseLabel date={w.releaseDate} kind={kind} earlyAccess={w.earlyAccess} compact />

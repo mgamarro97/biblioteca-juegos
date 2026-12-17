@@ -4,6 +4,7 @@ mod assistant;
 mod epic;
 mod ai;
 mod gemini;
+mod ggdeals;
 mod error;
 mod igdb;
 mod import_excel;
@@ -33,6 +34,8 @@ struct AppState {
 }
 
 const KEY_STEAM_API: &str = "steam.api_key";
+const KEY_GGDEALS: &str = "ggdeals.api_key";
+const KEY_GGDEALS_SYNC: &str = "ggdeals.last_sync";
 const KEY_STEAM_ID: &str = "steam.id";
 const KEY_STEAM_SYNC: &str = "steam.last_sync";
 const KEY_EPIC_REFRESH: &str = "epic.refresh_token";
@@ -68,6 +71,8 @@ struct Settings {
     ai_provider: String,
     gemini_key_set: bool,
     gemini_model: String,
+    ggdeals_key_set: bool,
+    ggdeals_last_sync: Option<i64>,
     /// Versión instalada de la app.
     app_version: String,
     consoles: Vec<&'static str>,
@@ -90,6 +95,8 @@ fn get_settings(app: tauri::AppHandle, state: State<'_, AppState>) -> AppResult<
         ai_provider: ai_provider(&state.db)?,
         gemini_key_set: state.db.get_setting(KEY_GEMINI_KEY)?.is_some(),
         gemini_model: state.db.get_setting(KEY_GEMINI_MODEL)?.unwrap_or_else(|| gemini::DEFAULT_MODEL.into()),
+        ggdeals_key_set: state.db.get_setting(KEY_GGDEALS)?.is_some(),
+        ggdeals_last_sync: state.db.get_setting(KEY_GGDEALS_SYNC)?.and_then(|v| v.parse().ok()),
         app_version: app.package_info().version.to_string(),
         consoles: igdb::CONSOLES.iter().map(|c| c.0).collect(),
     })
@@ -798,6 +805,108 @@ async fn save_gemini_settings(state: State<'_, AppState>, key: Option<String>, m
     Ok(models)
 }
 
+/// Guarda la clave de gg.deals tras probarla con un juego (Portal 2). Vacía = borrarla.
+#[tauri::command]
+async fn save_ggdeals_key(state: State<'_, AppState>, key: String) -> AppResult<()> {
+    let key = key.trim();
+    if key.is_empty() {
+        return state.db.delete_setting(KEY_GGDEALS);
+    }
+    ggdeals::fetch(&state.http, key, ggdeals::By::SteamApp, &["620".into()]).await?;
+    state.db.set_setting(KEY_GGDEALS, key)
+}
+
+#[derive(Serialize, Default)]
+#[serde(rename_all = "camelCase")]
+struct PriceSync {
+    /// Deseados de PC con precio en gg.deals.
+    found: usize,
+    /// Deseados de PC que gg.deals no conoce.
+    missing: usize,
+    /// Deseados de PC que no están en Steam.
+    not_on_steam: usize,
+    /// Hay clave de gg.deals (sin ella solo se comprueba Steam).
+    key_set: bool,
+}
+
+/// Un deseado es de PC si no tiene consola o la consola es PC.
+fn is_pc(console: Option<&str>) -> bool {
+    console.map(str::trim).is_none_or(|c| c.is_empty() || c.eq_ignore_ascii_case("pc"))
+}
+
+/// Actualiza los precios de gg.deals de los deseados de PC y comprueba cuáles no están en Steam.
+#[tauri::command]
+async fn sync_prices(state: State<'_, AppState>) -> AppResult<PriceSync> {
+    let key = state.db.get_setting(KEY_GGDEALS)?;
+    let wishes: Vec<_> = state
+        .db
+        .list_wishlist()?
+        .into_iter()
+        .filter(|w| w.kind == "juego" && is_pc(w.console.as_deref()))
+        .collect();
+    let mut report = PriceSync { key_set: key.is_some(), ..Default::default() };
+    // id de Steam o slug → deseados que lo usan.
+    let mut by_steam: std::collections::HashMap<String, Vec<(String, String)>> = Default::default();
+    let mut by_slug: std::collections::HashMap<String, Vec<(String, String)>> = Default::default();
+    for w in &wishes {
+        let target = (w.platform.clone(), w.external_id.clone());
+        if w.platform == steam::PLATFORM {
+            by_steam.entry(w.external_id.clone()).or_default().push(target);
+            continue;
+        }
+        let (mut app, mut on) = state.db.deal_lookup(&w.platform, &w.external_id)?.unwrap_or((None, None));
+        if on.is_none() {
+            // Si Steam no responde se deja sin comprobar y se reintenta la próxima vez.
+            if let Ok(found) = ggdeals::steam_app_for(&state.http, &w.title).await {
+                state.db.set_on_steam(&w.platform, &w.external_id, found.as_deref())?;
+                on = Some(found.is_some());
+                app = found;
+            }
+        }
+        if on == Some(false) {
+            report.not_on_steam += 1;
+        }
+        match app {
+            Some(id) => by_steam.entry(id).or_default().push(target),
+            None => {
+                let slug = ggdeals::slug(&w.title);
+                if !slug.is_empty() {
+                    by_slug.entry(slug).or_default().push(target);
+                }
+            }
+        }
+    }
+    let Some(key) = key else {
+        return Ok(report);
+    };
+    let mut batches: Vec<(ggdeals::By, Vec<String>)> = Vec::new();
+    for (by, map) in [(ggdeals::By::SteamApp, &by_steam), (ggdeals::By::Slug, &by_slug)] {
+        let ids: Vec<String> = map.keys().cloned().collect();
+        batches.extend(ids.chunks(ggdeals::BATCH).map(|c| (by, c.to_vec())));
+    }
+    for (i, (by, ids)) in batches.into_iter().enumerate() {
+        if i > 0 {
+            // La API admite 100 juegos por minuto.
+            tokio::time::sleep(std::time::Duration::from_secs(61)).await;
+        }
+        let prices = ggdeals::fetch(&state.http, &key, by, &ids).await?;
+        let map = if by == ggdeals::By::SteamApp { &by_steam } else { &by_slug };
+        for id in &ids {
+            let p = prices.get(id).cloned().flatten();
+            for (platform, external_id) in &map[id] {
+                state.db.set_prices(platform, external_id, p.as_ref())?;
+                if p.is_some() {
+                    report.found += 1;
+                } else {
+                    report.missing += 1;
+                }
+            }
+        }
+    }
+    state.db.set_setting(KEY_GGDEALS_SYNC, &db::now().to_string())?;
+    Ok(report)
+}
+
 /// Modelos de Gemini disponibles con la clave guardada.
 #[tauri::command]
 async fn list_gemini_models(state: State<'_, AppState>) -> AppResult<Vec<gemini::Model>> {
@@ -1294,6 +1403,8 @@ pub fn run() {
             set_ai_provider,
             save_gemini_settings,
             list_gemini_models,
+            save_ggdeals_key,
+            sync_prices,
             list_games,
             list_wishlist,
             list_tags,

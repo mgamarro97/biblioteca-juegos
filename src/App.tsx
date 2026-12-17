@@ -2,6 +2,7 @@ import { useCallback, useEffect, useState } from "react";
 import { api, errorText, Game, inBacklog, Kind, KINDS, Tag, Wish } from "./api";
 import Library from "./components/Library";
 import BacklogChat, { CHAT_TEXT } from "./components/BacklogChat";
+import { TopbarSlot } from "./components/Topbar";
 import Wishlist from "./components/Wishlist";
 import SettingsView from "./components/SettingsView";
 import { isPreview, resetPreview } from "./preview";
@@ -30,6 +31,7 @@ export default function App() {
   const [wishes, setWishes] = useState<Wish[]>([]);
   const [tags, setTags] = useState<Tag[]>([]);
   const setError = useCallback((e: string) => notify("error", e), []);
+  const [slot, setSlot] = useState<HTMLDivElement | null>(null);
   const [chatOpen, setChatOpenState] = useState(() => {
     try {
       return localStorage.getItem(CHAT_KEY) !== "0";
@@ -92,6 +94,7 @@ export default function App() {
   const wishLabel = kind === "juego" ? "Deseados" : "Mi lista";
 
   return (
+    <TopbarSlot.Provider value={slot}>
     <div className="app">
       <header className="topbar">
         <select className="kind-select" value={kind} onChange={(e) => setKind(e.target.value as Kind)} aria-label="Categoría">
@@ -116,6 +119,7 @@ export default function App() {
             </button>
           )}
         </nav>
+        <div className="topbar-actions" ref={setSlot} />
         <button
           className={`settings-btn ${activeTab === "ajustes" ? "active" : ""}`}
           onClick={() => setTab("ajustes")}
@@ -198,5 +202,6 @@ export default function App() {
         {activeTab === "ajustes" && <SettingsView onChanged={reload} onError={setError} />}
       </main>
     </div>
+    </TopbarSlot.Provider>
   );
 }

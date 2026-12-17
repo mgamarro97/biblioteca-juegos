@@ -151,7 +151,51 @@ export interface Wish {
   releaseDate?: string | null;
   trailerCheckedAt?: number | null;
   earlyAccess?: boolean | null;
+  /** Precios de gg.deals: lo más barato ahora en tiendas oficiales y en keyshops. */
+  deal?: Deal | null;
+  /** Si está en Steam (null = sin comprobar). */
+  onSteam?: boolean | null;
 }
+
+export interface Deal {
+  url: string | null;
+  retail: string | null;
+  keyshop: string | null;
+  histRetail: string | null;
+  histKeyshop: string | null;
+  currency: string | null;
+}
+
+export interface PriceSync {
+  found: number;
+  missing: number;
+  notOnSteam: number;
+  keySet: boolean;
+}
+
+/** "19.99" + "EUR" → "19,99 €". */
+export function money(value: string | null | undefined, currency: string | null | undefined): string | null {
+  if (!value) return null;
+  const n = Number(value);
+  if (!Number.isFinite(n)) return value;
+  try {
+    return n.toLocaleString("es-ES", { style: "currency", currency: currency || "EUR" });
+  } catch {
+    return `${value} ${currency ?? ""}`.trim();
+  }
+}
+
+/** Resumen de una actualización de precios, para el aviso. */
+export function priceText(r: PriceSync): string {
+  const parts: string[] = [];
+  if (r.keySet) parts.push(r.found ? `Precios al día para ${r.found} juegos.` : "gg.deals no ha encontrado precios.");
+  if (r.keySet && r.missing) parts.push(`${r.missing} no aparecen en gg.deals.`);
+  if (r.notOnSteam) parts.push(`${r.notOnSteam} no están en Steam (los marco con !).`);
+  return parts.join(" ") || "Todo al día.";
+}
+
+/** Un deseado es de PC si no tiene consola o la consola es PC. */
+export const isPcWish = (w: Wish) => !w.console?.trim() || w.console.trim().toLowerCase() === "pc";
 
 export interface NewWish {
   kind: Kind;
@@ -179,6 +223,8 @@ export interface Settings {
   aiProvider: AiProvider;
   geminiKeySet: boolean;
   geminiModel: string;
+  ggdealsKeySet: boolean;
+  ggdealsLastSync: number | null;
   appVersion: string;
   consoles: string[];
 }
@@ -330,8 +376,9 @@ export function showsWatchOnCard(g: Game): boolean {
 
 export function formatHours(minutes: number): string {
   if (minutes <= 0) return "—";
-  const h = minutes / 60;
-  return `${h >= 10 ? Math.round(h) : h.toFixed(1).replace(".", ",")} h`;
+  // Siempre con un decimal: 95 min → "1,6 h".
+  const h = Math.round(minutes / 6) / 10;
+  return `${h.toLocaleString("es-ES", { minimumFractionDigits: 1, maximumFractionDigits: 1 })} h`;
 }
 
 type Key = { platform: string; externalId: string };
@@ -361,6 +408,8 @@ export const api = {
   previewExcelImport: (path: string) => invoke<ImportPreview>("preview_excel_import", { path }),
   applyExcelImport: (path: string) => invoke<ImportSummary>("apply_excel_import", { path }),
   syncWishlists: () => invoke<number>("sync_wishlists"),
+  syncPrices: () => invoke<PriceSync>("sync_prices"),
+  saveGgdealsKey: (key: string) => invoke<void>("save_ggdeals_key", { key }),
   addWish: (w: NewWish) => invoke<void>("add_wish", { ...w }),
   removeWish: (platform: string, externalId: string) => invoke<void>("remove_wish", { platform, externalId }),
   listHidden: () => invoke<HiddenItem[]>("list_hidden"),
