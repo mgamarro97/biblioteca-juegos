@@ -572,6 +572,15 @@ export interface UpdateInfo {
   installerUrl: string | null;
 }
 
+/** Consultas a la API de GitHub (sin clave: 60 por hora y conexión). */
+export interface GitHubRateLimit {
+  limit: number;
+  remaining: number;
+  used: number;
+  /** Cuándo se renueva (segundos Unix). */
+  reset: number;
+}
+
 export interface SyncResult {
   games: number;
   wishlist: number;
@@ -747,6 +756,7 @@ export const api = {
   saveAlertsConfig: (config: AlertsConfig) => invoke<void>("save_alerts_config", { config }),
   checkUpdate: () => invoke<UpdateInfo>("check_update"),
   installUpdate: () => invoke<void>("install_update"),
+  githubRateLimit: () => invoke<GitHubRateLimit>("github_rate_limit"),
   installedGames: () => invoke<Key[]>("installed_games"),
   launchGame: (k: Key) => invoke<void>("launch_game", { ...k }),
   installGame: (k: Key) => invoke<void>("install_game", { ...k }),

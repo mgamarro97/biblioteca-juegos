@@ -22,6 +22,7 @@ import {
   statusLabel,
 } from "../api";
 import GeminiQuota from "./GeminiQuota";
+import GitHubQuota from "./GitHubQuota";
 import { PendingMetaList } from "./MetaCandidates";
 import { isPreview } from "../preview";
 import { notify } from "./Notice";
@@ -56,6 +57,8 @@ export default function SettingsView({ onChanged, onError }: Props) {
   const [geminiModel, setGeminiModel] = useState("");
   const [hidden, setHidden] = useState<HiddenItem[]>([]);
   const [update, setUpdate] = useState<UpdateInfo | null>(null);
+  // Sube tras cada búsqueda para que el contador de GitHub se vuelva a leer.
+  const [ghRefresh, setGhRefresh] = useState(0);
 
   const load = async () => {
     const s = await api.getSettings();
@@ -133,9 +136,13 @@ export default function SettingsView({ onChanged, onError }: Props) {
 
   const checkUpdate = () =>
     task("update-check", async () => {
-      const u = await api.checkUpdate();
-      setUpdate(u);
-      return updateText(u);
+      try {
+        const u = await api.checkUpdate();
+        setUpdate(u);
+        return updateText(u);
+      } finally {
+        setGhRefresh((n) => n + 1);
+      }
     });
 
   const installUpdate = () =>
@@ -1266,6 +1273,7 @@ export default function SettingsView({ onChanged, onError }: Props) {
         {update?.available && update.notes && (
           <p className="hint">Novedades: {update.notes}</p>
         )}
+        <GitHubQuota refresh={ghRefresh} />
       </Section>
 
       <Section id="quitados" title="Elementos quitados" open={openSet.has("quitados")} onToggle={toggle}>

@@ -50,7 +50,7 @@ No lanza ni instala juegos. Todo se guarda en local, en una base SQLite dentro d
 - Al cerrar con la X sigue en segundo plano con un icono junto al reloj (clic derecho → Salir para cerrarla).
   Todo se puede apagar en Ajustes → Avisos.
 - Mensajes que se cierran solos a los 5 segundos o con la X, también al terminar una sincronización.
-- Se actualiza sola desde las versiones de GitHub.
+- Se actualiza sola desde las versiones de GitHub, y en Ajustes muestra cuántas consultas a GitHub quedan esta hora.
 
 ## Estado de las fuentes
 

@@ -697,6 +697,8 @@ export async function previewInvoke<T>(cmd: string, args: Args = {}): Promise<T>
     case "save_alerts_config":
       previewAlertsConfig = args.config as AlertsConfig;
       return r(undefined);
+    case "github_rate_limit":
+      return r({ limit: 60, remaining: 57, used: 3, reset: Math.floor(Date.now() / 1000) + 41 * 60 });
     case "check_update":
     case "install_update":
       return onlyInApp("Buscar actualizaciones");
