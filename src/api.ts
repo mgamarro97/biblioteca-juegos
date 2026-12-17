@@ -412,6 +412,7 @@ export interface AssistantFields {
   trailerUrl?: string | null;
   earlyAccess?: boolean | null;
   refetch?: boolean;
+  searchTitle?: string | null;
 }
 
 export interface AssistantAction {

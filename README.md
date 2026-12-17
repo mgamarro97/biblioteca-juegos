@@ -31,7 +31,7 @@ No lanza ni instala juegos. Todo se guarda en local, en una base SQLite dentro d
 - Un chat en Deseados, "¿Cuál me pillo?", que te ayuda a decidir qué comprar.
 
 **Asistente**
-- Una barra ✨ donde escribes en lenguaje normal para añadir, actualizar, corregir, quitar o fusionar elementos ("Me pasé Celeste al 100 %", "La portada de Hades es de otro juego").
+- Un botón ✨ abajo a la izquierda (Ctrl+K) que abre una barra flotante donde escribes en lenguaje normal para añadir, actualizar, corregir, quitar o fusionar elementos ("Me pasé Celeste al 100 %", "La portada de Hades es de otro juego", "Frieren no muestra datos").
 - Funciona con **Ollama** en tu PC (Qwen) o con **Google Gemini** en la nube (plan gratuito), a elegir en Ajustes.
 
 **App**

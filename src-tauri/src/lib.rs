@@ -2321,10 +2321,18 @@ async fn apply_action(
             let t = target()?;
             apply_fields(&state.db, &t.platform, &t.external_id, &a.fields)?;
             if a.fields.refetch {
-                // La ficha era de otro título: se borra y se busca de nuevo (con el nombre corregido si lo hay).
+                // La ficha falta o era de otro título: se borra y se busca de nuevo, con el nombre
+                // oficial que haya dado el asistente o, si no, con el guardado (ya corregido si lo hay).
                 state.db.clear_meta(&t.platform, &t.external_id)?;
+                let found =
+                    refetch_meta(state, kind, &t.platform, &t.external_id, &a.fields).await?;
                 let report = refresh(state, &t.platform, &t.external_id).await?;
-                return Ok(Some(refresh_text(&report)));
+                let text = [found, refresh_text(&report)]
+                    .into_iter()
+                    .filter(|t| !t.is_empty())
+                    .collect::<Vec<_>>()
+                    .join(". ");
+                return Ok(Some(text));
             }
             Ok(None)
         }
@@ -2361,6 +2369,48 @@ async fn apply_action(
         }
         other => Err(AppError::Invalid(format!("Acción desconocida: {other}"))),
     }
+}
+
+/// Busca la ficha de un título que el usuario ha pedido arreglar, con más manga ancha que la
+/// actualización normal. Devuelve qué ficha se ha puesto, o nada si no hay ninguna.
+async fn refetch_meta(
+    state: &AppState,
+    kind: &str,
+    platform: &str,
+    external_id: &str,
+    f: &assistant::Fields,
+) -> AppResult<String> {
+    let item = lookup_item(&state.db, platform, external_id)?;
+    // Primero el nombre oficial que propone el asistente; luego el guardado.
+    let mut queries: Vec<(&str, bool)> = Vec::new();
+    if let Some(q) = &f.search_title {
+        queries.push((q.as_str(), true));
+    }
+    if f.search_title.as_deref() != Some(item.title.as_str()) {
+        queries.push((item.title.as_str(), false));
+    }
+    for (query, trust_first) in queries {
+        let found = search_any(state, kind, query, false).await?;
+        if let Some(m) =
+            igdb::pick_lenient(&found, query, item.console.as_deref(), trust_first).cloned()
+        {
+            if !item.is_wish {
+                save_meta(
+                    &state.db,
+                    platform,
+                    external_id,
+                    item.console.as_deref(),
+                    &m,
+                )?;
+            }
+            let year = m
+                .release_year
+                .map(|y| format!(" ({y})"))
+                .unwrap_or_default();
+            return Ok(format!("ficha encontrada: «{}»{year}", m.name));
+        }
+    }
+    Ok(String::new())
 }
 
 fn refresh_text(r: &RefreshReport) -> String {

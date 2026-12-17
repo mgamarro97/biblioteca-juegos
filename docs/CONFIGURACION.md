@@ -252,8 +252,10 @@ enlace con **Editar**.
 
 ### Asistente de la biblioteca
 
-En **Biblioteca** (Juegos, Series y Películas) hay una barra ✨ para hablar con el modelo local. Escribe lo que
-quieras y él lo convierte en acciones:
+En **Biblioteca** (Juegos, Series y Películas) hay un botón ✨ abajo a la izquierda (o **Ctrl+K**) que abre una barra
+flotante para hablar con el modelo local; **Esc** la cierra. Las respuestas salen como avisos encima de la barra, sin
+mover la lista: los que siguen en curso se quedan hasta que terminan y los terminados se van solos a los 8 segundos.
+Escribe lo que quieras y él lo convierte en acciones:
 
 - **Añadir:** "añade Celeste, terminado en 2024 al 100% en Switch, 30 h". Crea el título con esos datos y busca
   solo la ficha, la portada, dónde verlo, el tráiler y la fecha de salida.
@@ -312,8 +314,9 @@ las bibliotecas de Steam (`steamapps`, en todos los discos que tengas añadidos)
 
 En la barra ✨ (también en Backlog) puedes decir qué está mal y lo corrige: «El nombre bueno es Hades II», «Silksong
 salió el 4 de septiembre de 2025», «Hollow Knight Silksong ya no está en early access», «El tráiler de Hades es
-https://youtu.be/…» o «La portada de Control es de otro juego» (borra la ficha y la busca de nuevo). La barra y los
-filtros se quedan fijos arriba al hacer scroll.
+https://youtu.be/…» o «La portada de Control es de otro juego» (borra la ficha y la busca de nuevo). Si a un título le falta la ficha,
+basta con «Frieren no muestra datos»: la busca con su nombre oficial y te dice cuál ha puesto. Si el nombre que tienes
+no es el bueno, añade «busca el nombre correcto» («Atelier of Witch Craft» pasa a «Witch Hat Atelier»).
 
 ### Quitar elementos
 
