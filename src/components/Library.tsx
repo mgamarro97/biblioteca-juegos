@@ -152,7 +152,7 @@ export default function Library({ kind, games, tags, onChanged, onError, backlog
       <div className="empty">
         <p>No hay nada aquí todavía.</p>
         <p>
-          Importa tu Excel desde <strong>Ajustes e importación</strong>
+          Importa tu Excel desde <strong>Ajustes</strong> (⚙ arriba a la derecha)
           {isGame ? ", conecta Steam" : ""} o añade uno a mano.
         </p>
         {addForm}

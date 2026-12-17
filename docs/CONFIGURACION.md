@@ -27,7 +27,7 @@ verde, dentro de `instalador-windows`.)
 **Actualizar sin reinstalar a mano**
 
 Solo hace falta instalar a mano la primera vez. Después, al abrir la app aparece un aviso cuando hay una versión
-nueva, y en **Ajustes e importación → Actualizaciones** está **Buscar actualización**. **Instalar y reiniciar**
+nueva, y en **Ajustes (⚙) → Actualizaciones** está **Buscar actualización**. **Instalar y reiniciar**
 descarga el instalador, lo instala encima y vuelve a abrir la app. Tus datos están aparte (en `%APPDATA%`) y no se
 tocan. Cada cambio subido a `main` o a `fase-1-steam-excel` publica una versión nueva (`0.1.N`) automáticamente.
 
@@ -53,7 +53,7 @@ npm run tauri build    # crea el instalador en src-tauri/target/release/bundle
    Copia la clave (32 caracteres).
 2. Busca tu perfil: es la dirección de tu perfil de Steam, por ejemplo `https://steamcommunity.com/id/tunombre/`
    o `https://steamcommunity.com/profiles/7656119…`. Vale pegar la URL entera.
-3. En la app, ve a **Ajustes e importación → Steam**, pega la clave y el perfil y pulsa **Guardar**.
+3. En la app, ve a **Ajustes (⚙) → Steam**, pega la clave y el perfil y pulsa **Guardar**.
 4. Pulsa **Sincronizar biblioteca y deseados**.
 
 Si Steam no devuelve juegos o deseados, revisa la privacidad de tu perfil en
@@ -73,7 +73,7 @@ PS2, PS3, GBA, NDS, 3DS y Switch. Es gratis.
    - **Categoría:** Application Integration
    - **Tipo de cliente:** Confidential
 3. Abre la aplicación creada, copia el **Client ID** y pulsa **Nuevo secreto** para obtener el **Client Secret**.
-4. En la app, ve a **Ajustes e importación → Fichas y portadas**, pega los dos valores y pulsa
+4. En la app, ve a **Ajustes (⚙) → Fichas y portadas**, pega los dos valores y pulsa
    **Guardar y comprobar**. Si algo está mal, la app lo dice en ese momento.
 
 El secreto solo se muestra una vez en Twitch. Si lo pierdes, genera otro y vuelve a guardarlo en la app.
@@ -91,12 +91,12 @@ Como los catálogos cambian, en Series y Películas hay un botón **Actualizar d
 2. Ve a <https://www.themoviedb.org/settings/api> y pide una clave de tipo **Developer** (uso personal). Te pedirá una
    descripción corta y una web: vale cualquier texto y `http://localhost`.
 3. Copia la **API Key** (o el **API Read Access Token**, la app acepta los dos).
-4. En la app, ve a **Ajustes e importación → Fichas y pósters de series y películas**, pégala y pulsa
+4. En la app, ve a **Ajustes (⚙) → Fichas y pósters de series y películas**, pégala y pulsa
    **Guardar y comprobar**.
 
 ## 4. Importar tu Excel
 
-En **Ajustes e importación → Importar desde Excel**, pulsa **Elegir fichero .xlsx**. Antes de guardar nada verás
+En **Ajustes (⚙) → Importar desde Excel**, pulsa **Elegir fichero .xlsx**. Antes de guardar nada verás
 una vista previa con todos los juegos y los avisos.
 
 Formato que entiende:
@@ -148,7 +148,7 @@ backlog y los 40 juegos a los que más has jugado, con sus géneros, etiquetas y
 
 1. Descarga Ollama para Windows desde <https://ollama.com/download> e instálalo. Se queda abierto en la bandeja del
    sistema y escucha en `http://localhost:11434`.
-2. En la app, ve a **Ajustes e importación → Chat del backlog** y pulsa **Descargar modelo**. Son varios GB, así que
+2. En la app, ve a **Ajustes (⚙) → Chat del backlog** y pulsa **Descargar modelo**. Son varios GB, así que
    tarda unos minutos. También puedes hacerlo desde una terminal con `ollama pull qwen3.5:9b`.
 3. Abre **Backlog** y pregunta, por ejemplo, "Tengo un par de horas esta tarde, ¿a qué juego?".
 

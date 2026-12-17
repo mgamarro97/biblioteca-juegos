@@ -220,3 +220,6 @@ button.danger { border-color: #7a3a3a; color: #f0a0a0; align-self: flex-start; }
 .assistant .actions { display: flex; gap: 8px; align-items: center; margin-top: 8px; }
 .banner.update { background: #1f3350; cursor: default; }
 .banner.update button { margin-left: 6px; padding: 2px 10px; }
+.settings-btn { margin-left: auto; background: none; border: none; color: var(--muted); padding: 6px; border-radius: 8px; display: flex; align-items: center; }
+.settings-btn:hover:not(:disabled) { color: var(--text); background: var(--panel-2); }
+.settings-btn.active { color: var(--text); background: var(--panel-2); }

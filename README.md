@@ -40,7 +40,7 @@ npm run tauri build    # crear el instalador
 ## Steam
 
 1. Pide una clave API en <https://steamcommunity.com/dev/apikey> (en dominio vale `localhost`).
-2. En **Ajustes e importación**, pega la clave y tu perfil (SteamID64, URL del perfil o tu nombre de URL personalizada).
+2. En **Ajustes** (icono ⚙ arriba a la derecha), pega la clave y tu perfil (SteamID64, URL del perfil o tu nombre de URL personalizada).
 3. Pulsa **Sincronizar biblioteca y deseados**.
 
 La clave se guarda solo en la base local. Las horas de Steam son el total de la cuenta.
@@ -52,7 +52,7 @@ Las portadas, el año, los géneros y las consolas salen de [IGDB](https://www.i
 
 1. Entra en <https://dev.twitch.tv/console/apps/create> (necesita una cuenta de Twitch con verificación en dos pasos).
 2. Nombre cualquiera, URL de redirección `http://localhost`, categoría "Application Integration", tipo "Confidential".
-3. Copia el Client ID, genera un Client Secret y pégalos en **Ajustes e importación**.
+3. Copia el Client ID, genera un Client Secret y pégalos en **Ajustes** (icono ⚙ arriba a la derecha).
 
 "Buscar fichas que faltan" rellena las de todos los juegos cuyo nombre coincide exactamente (también con nombres
 alternativos, como los títulos en español). Para el resto, abre el juego y usa "Buscar ficha y portada". Cada juego
