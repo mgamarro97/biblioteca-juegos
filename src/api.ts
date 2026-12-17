@@ -653,6 +653,7 @@ export function availability(item: { releaseDate?: string | null; earlyAccess?: 
 export const AVAILABILITY_FILTERS: [Availability, string][] = [
   ["a_la_venta", "Ya a la venta"],
   ["early_access", "Early access"],
+  ["proximamente", "Aún no disponible"],
 ];
 
 export interface HiddenItem {
