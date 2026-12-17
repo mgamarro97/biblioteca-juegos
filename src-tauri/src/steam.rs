@@ -16,9 +16,14 @@ use crate::error::{AppError, AppResult};
 const API: &str = "https://api.steampowered.com";
 pub const PLATFORM: &str = "steam";
 
+/// Dirección clásica de la cabecera. Steam ya no la sirve para los juegos que
+/// han cambiado sus imágenes desde 2024 (ahora van en una ruta con un código);
+/// para esos se usa [`StoreItem::header_url`].
 pub fn cover_url(appid: u64) -> String {
     format!("https://cdn.akamai.steamstatic.com/steam/apps/{appid}/header.jpg")
 }
+
+const ASSETS_BASE: &str = "https://shared.akamai.steamstatic.com/store_item_assets/";
 
 pub fn store_url(appid: u64) -> String {
     format!("https://store.steampowered.com/app/{appid}/")
@@ -280,7 +285,28 @@ pub async fn fetch_owned_games(
         .map_err(map_status)?
         .text()
         .await?;
-    parse_owned_games(&body)
+    let mut games = parse_owned_games(&body)?;
+    // La dirección real de la portada la da la tienda; si no responde, se queda la clásica.
+    let ids: Vec<u64> = games
+        .iter()
+        .filter_map(|g| g.external_id.parse().ok())
+        .collect();
+    let details = fetch_store_items(client, &ids, false).await;
+    apply_store_covers(&mut games, &details);
+    Ok(games)
+}
+
+/// Cambia la portada clásica por la que da la tienda, si la da.
+pub fn apply_store_covers(games: &mut [SyncedGame], details: &[StoreItem]) {
+    for g in games {
+        if let Some(url) = details
+            .iter()
+            .find(|d| d.appid.map(|a| a.to_string()).as_deref() == Some(g.external_id.as_str()))
+            .and_then(StoreItem::header_url)
+        {
+            g.cover_url = Some(url);
+        }
+    }
 }
 
 // ---------- Logros ----------
@@ -369,6 +395,27 @@ pub struct StoreItem {
     pub name: Option<String>,
     pub best_purchase_option: Option<PurchaseOption>,
     pub is_free: Option<bool>,
+    pub assets: Option<StoreAssets>,
+}
+
+#[derive(Deserialize, Debug, Default)]
+pub struct StoreAssets {
+    /// Plantilla del tipo `steam/apps/123/<código>/${FILENAME}?t=…`.
+    pub asset_url_format: Option<String>,
+    pub header: Option<String>,
+}
+
+impl StoreItem {
+    /// Dirección actual de la imagen de cabecera según la tienda.
+    pub fn header_url(&self) -> Option<String> {
+        let a = self.assets.as_ref()?;
+        let format = a.asset_url_format.as_deref().filter(|f| !f.is_empty())?;
+        let header = a.header.as_deref().filter(|h| !h.is_empty())?;
+        Some(format!(
+            "{ASSETS_BASE}{}",
+            format.replace("${FILENAME}", header)
+        ))
+    }
 }
 
 #[derive(Deserialize, Debug, Default)]
@@ -405,7 +452,9 @@ pub fn build_wishlist(items: Vec<WishlistItem>, details: &[StoreItem]) -> Vec<Sy
                 },
                 original_price: price_opt.and_then(|p| p.formatted_original_price.clone()),
                 discount_pct: price_opt.and_then(|p| p.discount_pct).filter(|d| *d > 0),
-                cover_url: Some(cover_url(it.appid)),
+                cover_url: d
+                    .and_then(StoreItem::header_url)
+                    .or_else(|| Some(cover_url(it.appid))),
                 store_url: Some(store_url(it.appid)),
             }
         })
@@ -427,27 +476,41 @@ pub async fn fetch_wishlist(
         .text()
         .await?;
     let items = parse_wishlist(&body)?;
+    let ids: Vec<u64> = items.iter().map(|i| i.appid).collect();
+    let details = fetch_store_items(client, &ids, true).await;
+    Ok(build_wishlist(items, &details))
+}
 
+/// Fichas de la tienda (nombre, imágenes y, si se pide, precios), de 100 en 100.
+/// Lo que falle se omite: quien llama tiene siempre un valor de reserva.
+pub async fn fetch_store_items(
+    client: &reqwest::Client,
+    appids: &[u64],
+    prices: bool,
+) -> Vec<StoreItem> {
     let mut details = Vec::new();
-    for chunk in items.chunks(100) {
+    for chunk in appids.chunks(100) {
         let input = json!({
-            "ids": chunk.iter().map(|i| json!({ "appid": i.appid })).collect::<Vec<_>>(),
+            "ids": chunk.iter().map(|id| json!({ "appid": id })).collect::<Vec<_>>(),
             "context": { "language": "spanish", "country_code": "ES" },
-            "data_request": { "include_all_purchase_options": true }
+            "data_request": { "include_all_purchase_options": prices, "include_assets": true }
         });
-        let res = client
+        let Ok(res) = client
             .get(format!("{API}/IStoreBrowseService/GetItems/v1/"))
             .query(&[("input_json", input.to_string())])
             .send()
-            .await?;
-        // Si falla la consulta de nombres, la lista se guarda igualmente con los ids.
+            .await
+        else {
+            continue;
+        };
         if let Ok(res) = res.error_for_status()
-            && let Ok(items) = parse_store_items(&res.text().await?)
+            && let Ok(body) = res.text().await
+            && let Ok(items) = parse_store_items(&body)
         {
             details.extend(items);
         }
     }
-    Ok(build_wishlist(items, &details))
+    details
 }
 
 #[cfg(test)]
@@ -524,6 +587,45 @@ mod tests {
         assert_eq!(w[1].price.as_deref(), Some("Gratis"));
         assert_eq!(w[1].priority, None);
         assert_eq!(w[2].title, "App 3");
+    }
+
+    #[test]
+    fn store_cover_with_new_path() {
+        // Juego con imágenes en la ruta nueva (con código) y otro sin ficha en la tienda.
+        let details = parse_store_items(
+            r#"{"response":{"store_items":[
+              {"appid":3527290,"success":1,"name":"Nuevo","assets":{
+                "asset_url_format":"steam/apps/3527290/a1b2c3d4/${FILENAME}?t=1734000000",
+                "main_capsule":"capsule_616x353.jpg","header":"header.jpg","library_capsule":"library_600x900.jpg"}},
+              {"appid":10,"success":21}
+            ]}}"#,
+        )
+        .unwrap();
+        assert_eq!(
+            details[0].header_url().as_deref(),
+            Some(
+                "https://shared.akamai.steamstatic.com/store_item_assets/steam/apps/3527290/a1b2c3d4/header.jpg?t=1734000000"
+            )
+        );
+        assert_eq!(details[1].header_url(), None);
+
+        let body = r#"{"response":{"game_count":2,"games":[
+            {"appid":3527290,"name":"Nuevo","playtime_forever":5},
+            {"appid":10,"name":"Viejo","playtime_forever":7}]}}"#;
+        let mut games = parse_owned_games(body).unwrap();
+        apply_store_covers(&mut games, &details);
+        assert!(games[0].cover_url.as_deref().unwrap().contains("a1b2c3d4"));
+        assert_eq!(games[1].cover_url, Some(cover_url(10)));
+
+        let w = build_wishlist(
+            vec![WishlistItem {
+                appid: 3527290,
+                priority: None,
+                date_added: None,
+            }],
+            &details,
+        );
+        assert!(w[0].cover_url.as_deref().unwrap().contains("a1b2c3d4"));
     }
 
     #[test]

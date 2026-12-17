@@ -513,7 +513,7 @@ const GameCard = memo(function GameCard({
         className={`card ${selected ? "selected" : ""} ${g.status === "completado_100" ? "gold" : ""}`}
         onClick={() => onSelect(id)}
       >
-        <Cover url={g.coverUrl} title={g.title} />
+        <Cover url={g.coverUrl} title={g.title} fallback={g.meta?.coverUrl} />
         <div className="card-body">
           <span className="title" title={g.title}>
             {isGame && allAchievements(g) && (

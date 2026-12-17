@@ -166,7 +166,7 @@ export default function GameDetail({ kind, game, allTags, onClose, onChanged, on
       <button className="close" onClick={onClose} aria-label="Cerrar">
         ×
       </button>
-      <Cover url={game.coverUrl} title={game.title} />
+      <Cover url={game.coverUrl} title={game.title} fallback={game.meta?.coverUrl} />
       {editingName == null ? (
         <h2 className="editable-title">
           {game.title}

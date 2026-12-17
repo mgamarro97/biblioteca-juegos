@@ -560,7 +560,7 @@ function PlayingCard({
       )}
       {menu === "quitar" && <RemoveMenu anchor={actions} kind="juego" onHide={onHide} onStatus={onStatus} onClose={close} />}
       <button className="dash-card" onClick={onOpen}>
-        <Cover url={g.coverUrl} title={g.title} />
+        <Cover url={g.coverUrl} title={g.title} fallback={g.meta?.coverUrl} />
         <div className="dash-body">
           <span className="title" title={g.title}>{g.title}</span>
           <span className="meta">
@@ -629,7 +629,7 @@ function SeriesCard({
       </div>
       {menuOpen && <RemoveMenu anchor={actions} kind="serie" onHide={onHide} onStatus={onStatus} onClose={close} />}
       <button className="dash-card" onClick={onOpen}>
-        <Cover url={g.coverUrl} title={g.title} />
+        <Cover url={g.coverUrl} title={g.title} fallback={g.meta?.coverUrl} />
         <span className={`dash-badge ${pending ? "new" : "uptodate"}`}>
           {pending === 0 ? "Al día" : pending === 1 ? "1 capítulo" : `${pending} capítulos`}
         </span>
