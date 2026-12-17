@@ -32,7 +32,7 @@ const SAMPLE: State = {
     serie("the bear", "The Bear", "jugando", 3, 4, [10, 10, 10], true, null),
     serie("severance", "Severance", "live_service", 2, 10, [9, 10], false, "2027-01-15"),
     serie("andor", "Andor", "en_pausa", 1, 9, [12, 12], true, null),
-    // Temporadas nuevas anunciadas: una terminada con fecha y una pendiente sin fecha.
+    // Temporadas nuevas anunciadas: una terminada con fecha y una pendiente sin fecha (sin año: «Próximamente»).
     {
       ...serie("ted lasso", "Ted Lasso", "completado", 3, 12, [10, 12, 12], false, null),
       completedYear: 2026,
@@ -59,7 +59,8 @@ const SAMPLE: State = {
     sample("manual_serie", "frieren", "Frieren", 0, "completado", 2026, []),
     // Sin coincidencia exacta en TMDB: tiene fichas parecidas pendientes de elegir.
     sample("manual_serie", "daemons", "Daemons of the Shadow Realm", 0, "jugando", null, []),
-    // Películas: las pendientes salen en «Por ver», antes de las secciones por año.
+    // Películas: las que aún no se han estrenado salen en «Próximamente»; las pendientes, en «Por ver».
+    { ...sample("manual_pelicula", "proyecto hail mary", "Proyecto Hail Mary", 0, "sin_empezar", null, []), releaseDate: inDays(40) },
     sample("manual_pelicula", "dune 2", "Dune: Parte dos", 0, "sin_empezar", null, []),
     sample("manual_pelicula", "past lives", "Vidas pasadas", 0, "sin_empezar", null, []),
     sample("manual_pelicula", "anora", "Anora", 0, "completado", 2026, []),

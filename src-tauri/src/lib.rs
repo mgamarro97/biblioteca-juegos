@@ -2950,7 +2950,7 @@ fn open_launcher(url: &str) -> AppResult<()> {
     })
 }
 
-/// Descarga la última versión, lanza su instalador y cierra la app (el instalador la vuelve a abrir).
+/// Descarga la última versión, lanza su instalador y cierra la app al momento (el instalador la vuelve a abrir).
 #[tauri::command]
 async fn install_update(app: tauri::AppHandle, state: State<'_, AppState>) -> AppResult<()> {
     let info = update::check(&state.http, &app.package_info().version.to_string()).await?;
@@ -2960,8 +2960,12 @@ async fn install_update(app: tauri::AppHandle, state: State<'_, AppState>) -> Ap
     };
     let path = update::download(&state.http, &url, &info.latest).await?;
     update::launch_installer(&path)?;
-    app.exit(0);
-    Ok(())
+    // Se sale en seco, como el actualizador oficial de Tauri. Con `app.exit` la app se cerraba
+    // poco a poco (ventana, WebView2, icono de la bandeja) y a veces seguía viva cuando el
+    // instalador iba a sustituirla: el instalador se quedaba esperando y no volvía a abrirla.
+    // SQLite ya tiene todo guardado; solo se quita antes el icono para que no quede uno fantasma.
+    let _ = app.remove_tray_by_id("principal");
+    std::process::exit(0)
 }
 
 /// Una vuelta del chat del backlog: recibe la conversación y devuelve la respuesta.
