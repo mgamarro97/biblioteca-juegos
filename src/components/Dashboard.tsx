@@ -209,7 +209,7 @@ function PlayingCard({ g, onOpen }: { g: Game; onOpen: () => void }) {
   const last = since(g.lastPlayed);
   return (
     <button className="dash-card" onClick={onOpen}>
-      <Cover url={g.coverUrl} title={g.title} />
+      <Cover url={g.coverUrl} title={g.title} fallback={g.meta?.coverUrl} />
       <div className="dash-body">
         <span className="title" title={g.title}>{g.title}</span>
         <span className="meta">
@@ -261,7 +261,7 @@ function SeriesCard({
         </button>
       )}
       <button className="dash-card" onClick={onOpen}>
-        <Cover url={g.coverUrl} title={g.title} />
+        <Cover url={g.coverUrl} title={g.title} fallback={g.meta?.coverUrl} />
         <span className="dash-badge new">{pending === 1 ? "1 capítulo" : `${pending} capítulos`}</span>
         <div className="dash-body">
           <span className="title" title={g.title}>{g.title}</span>
