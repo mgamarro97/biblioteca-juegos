@@ -29,6 +29,21 @@ const SAMPLE: State = {
     serie("the bear", "The Bear", "jugando", 3, 4, [10, 10, 10], true, null),
     serie("severance", "Severance", "live_service", 2, 10, [9, 10], false, "2027-01-15"),
     serie("andor", "Andor", "en_pausa", 1, 9, [12, 12], true, null),
+    // Terminadas: con datos de dónde verla se ve en la tarjeta; sin datos, no sale el aviso.
+    {
+      ...sample("manual_serie", "death note", "Death Note", 0, "completado", 2026, []),
+      watch: {
+        tmdbId: 13916,
+        country: "ES",
+        link: null,
+        flatrate: ["Netflix", "Crunchyroll"],
+        free: [],
+        rent: [],
+        buy: [],
+        updatedAt: Math.floor(Date.now() / 1000),
+      },
+    },
+    sample("manual_serie", "frieren", "Frieren", 0, "completado", 2026, []),
   ],
   wishes: [
     {
