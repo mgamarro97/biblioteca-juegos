@@ -193,7 +193,6 @@ button.danger { border-color: #7a3a3a; color: #f0a0a0; align-self: flex-start; }
 .chat-input textarea { flex: 1; resize: none; }
 .chat-open { position: absolute; left: 20px; bottom: 20px; border-radius: 20px; padding: 8px 16px; background: var(--accent); color: #0b1220; border-color: var(--accent); font-weight: 600; box-shadow: 0 4px 14px rgba(0,0,0,.4); }
 .ok-text { color: var(--ok); margin: 0; font-size: 13px; }
-.banner.sync { background: #1f3a26; }
 
 /* Tráileres */
 .trailer-box label { display: flex; flex-direction: column; gap: 4px; color: var(--muted); font-size: 13px; }
@@ -208,3 +207,14 @@ button.danger { border-color: #7a3a3a; color: #f0a0a0; align-self: flex-start; }
 .player { width: min(1100px, 92vw); background: var(--panel); border: 1px solid var(--line); border-radius: 10px; overflow: hidden; display: flex; flex-direction: column; }
 .player-head { display: flex; justify-content: space-between; align-items: center; padding: 10px 14px; }
 .player iframe { width: 100%; aspect-ratio: 16 / 9; border: 0; background: #000; }
+
+/* Asistente de la biblioteca */
+.assistant { margin: 4px 0 10px; display: flex; flex-direction: column; gap: 8px; }
+.assistant-input { display: flex; gap: 8px; align-items: center; background: var(--panel); border: 1px solid var(--line); border-radius: 8px; padding: 6px 8px; }
+.assistant-input input { flex: 1; border: none; background: transparent; }
+.assistant-input input:focus { outline: none; }
+.assistant-icon { font-size: 16px; }
+.assistant-turn { display: flex; flex-direction: column; gap: 6px; }
+.assistant-turn .bubble { max-width: 100%; }
+.assistant-actions { margin: 0; padding: 0; list-style: none; display: flex; flex-direction: column; gap: 4px; }
+.assistant .actions { display: flex; gap: 8px; align-items: center; margin-top: 8px; }

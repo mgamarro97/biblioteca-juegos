@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useState } from "react";
-import { api, enrichAfterImport, errorText, Game, importText, inBacklog, Kind, KINDS, Tag, Wish } from "./api";
+import { api, errorText, Game, inBacklog, Kind, KINDS, Tag, Wish } from "./api";
 import Library from "./components/Library";
 import BacklogChat from "./components/BacklogChat";
 import Wishlist from "./components/Wishlist";
@@ -10,8 +10,6 @@ import "./styles.css";
 type Tab = "biblioteca" | "backlog" | "deseados" | "ajustes";
 
 const KIND_KEY = "biblioteca.kind";
-// Evita sincronizar dos veces si React monta la app dos veces (modo estricto en desarrollo).
-let startupSyncStarted = false;
 const CHAT_KEY = "biblioteca.chatOpen";
 
 function savedKind(): Kind {
@@ -31,7 +29,6 @@ export default function App() {
   const [wishes, setWishes] = useState<Wish[]>([]);
   const [tags, setTags] = useState<Tag[]>([]);
   const [error, setError] = useState<string | null>(null);
-  const [notice, setNotice] = useState<string | null>(null);
   const [chatOpen, setChatOpenState] = useState(() => {
     try {
       return localStorage.getItem(CHAT_KEY) !== "0";
@@ -71,27 +68,6 @@ export default function App() {
 
   useEffect(() => {
     reload();
-  }, [reload]);
-
-  // Al abrir: si hay un Excel vinculado (Drive o ruta local) y ha cambiado, se reimporta.
-  useEffect(() => {
-    if (isPreview || startupSyncStarted) return;
-    startupSyncStarted = true;
-    (async () => {
-      try {
-        const r = await api.syncExcelSource(false);
-        if (!r.imported || !r.summary) return;
-        setNotice(`Excel actualizado al abrir: ${importText(r.summary)}`);
-        await reload();
-        const extra = await enrichAfterImport(await api.getSettings());
-        if (extra) {
-          setNotice((n) => (n ?? "") + extra);
-          await reload();
-        }
-      } catch (e) {
-        setError(`No se pudo sincronizar el Excel vinculado: ${errorText(e)}`);
-      }
-    })();
   }, [reload]);
 
   const items = games.filter((g) => g.kind === kind);
@@ -137,11 +113,6 @@ export default function App() {
           >
             Restablecer datos
           </button>
-        </div>
-      )}
-      {notice && (
-        <div className="banner sync" onClick={() => setNotice(null)}>
-          {notice}
         </div>
       )}
       {error && (

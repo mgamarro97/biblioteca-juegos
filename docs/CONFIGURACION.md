@@ -11,7 +11,7 @@ de tu ordenador: se guardan en la base de datos local de la app.
 | [3b. Conectar TMDB](#3b-conectar-tmdb) | Pósters y fichas de series y películas | Muy recomendable |
 | [4. Importar tu Excel](#4-importar-tu-excel) | Historial de juegos, series y películas | No |
 | [5. Buscar fichas y portadas](#5-buscar-fichas-y-portadas) | Portadas de los juegos del Excel | No |
-| [6. Chat del backlog con Ollama](#6-chat-del-backlog-con-ollama) | Elegir a qué jugar, dónde ver series y películas, tráileres | No |
+| [6. Chat del backlog con Ollama](#6-chat-del-backlog-con-ollama) | Elegir a qué jugar, asistente, dónde ver, tráileres | No |
 
 ## 1. Instalar la app
 
@@ -118,23 +118,6 @@ Da igual el orden: si importas el Excel antes de conectar Steam, al sincronizar 
 de Steam mandan sobre las del Excel cuando la tienda tiene horas. Volver a importar sobrescribe estado, año y notas
 con lo que diga el Excel; las etiquetas no se tocan.
 
-### Sincronizar el Excel desde Google Drive al abrir la app
-
-En **Ajustes → Importar desde Excel → Sincronizar al abrir** puedes vincular tu Excel. Cada vez que abras la app,
-lo lee y, si ha cambiado desde la última vez, lo vuelve a importar y busca fichas y dónde ver lo nuevo.
-
-- **Con Google Drive para escritorio (recomendado, privado):** instala
-  [Google Drive para escritorio](https://www.google.com/drive/download/), pulsa **Elegir fichero local** y elige el
-  Excel dentro de tu unidad (por ejemplo `G:\Mi unidad\CSIS.xlsx`). Google Drive lo mantiene al día y la app lo lee
-  como un fichero normal.
-- **Con un enlace:** en drive.google.com, botón derecho sobre el fichero → **Compartir** → Acceso general:
-  "Cualquier persona con el enlace" (Lector) → **Copiar enlace**, y pégalo en la app. Sirve para un .xlsx subido a
-  Drive y para una hoja de cálculo de Google (se descarga como .xlsx, con sus colores). Ojo: quien tenga el enlace
-  puede ver el fichero.
-
-Pulsa **Vincular e importar**. **Sincronizar ahora** fuerza una importación y **Desvincular** la quita. Lo que diga
-el Excel manda: si cambias el estado de un juego en la app y luego cambias el Excel, al abrir gana el Excel.
-
 ## 5. Buscar fichas y portadas
 
 Arriba a la izquierda eliges la categoría: **Juegos**, **Series** o **Películas**. Cada una tiene su biblioteca y sus
@@ -193,6 +176,21 @@ enlace con **Editar**.
   sobre la de la búsqueda; si solo tiene el año, se usa el año.
 - Las fechas futuras se resaltan ("Sale en marzo de 2027", "Se estrena el …").
 
+### Asistente de la biblioteca
+
+En **Biblioteca** (Juegos, Series y Películas) hay una barra ✨ para hablar con el modelo local. Escribe lo que
+quieras y él lo convierte en acciones:
+
+- **Añadir:** "añade Celeste, terminado en 2024 al 100% en Switch, 30 h". Crea el título con esos datos y busca
+  solo la ficha, la portada, dónde verlo, el tráiler y la fecha de salida.
+- **Cambiar:** "pon Hades II en pausa", "voy por el capítulo 5 de Severance", "añade la etiqueta roguelike a Balatro".
+- **Borrar y fusionar**, solo si lo pides expresamente: "borra Tetris", "fusiona Silksong con Hollow Knight:
+  Silksong". Antes de hacerlo enseña qué va a pasar y espera a que pulses **Aplicar**. Solo se borran títulos
+  añadidos a mano o del Excel; los de una tienda volverían al sincronizar. Al fusionar se queda el de la tienda y
+  recibe estado, año, notas, horas y etiquetas del otro.
+
+Añadir y cambiar se aplican directamente y se ve el resultado de cada acción.
+
 ## Dónde se guardan tus datos
 
 Todo está en `%APPDATA%\com.mgamarro.bibliotecajuegos\biblioteca.sqlite3`, con tus claves de Steam e IGDB. Para
@@ -211,6 +209,5 @@ hacer una copia de seguridad, cierra la app y copia ese fichero. Para empezar de
 | Un juego no tiene portada | Ábrelo y usa "Buscar ficha y portada" con otro nombre. |
 | "No encuentro Ollama" en el chat | Abre Ollama (icono de la llama en la bandeja) o reinstálalo; revisa la dirección en Ajustes. |
 | El chat tarda mucho o va muy lento | Prueba un modelo más pequeño, como `qwen3.5:4b`. |
-| "Lo descargado no es un Excel" | El enlace de Drive no es público: compártelo como "Cualquier persona con el enlace" o usa Google Drive para escritorio. |
 | El tráiler no se reproduce en el visor | Algunos vídeos no permiten verse insertados: usa "Abrir en YouTube". |
 | "Ollama rechazó la clave de búsqueda" | Crea otra clave en <https://ollama.com/settings/keys> y guárdala de nuevo. |

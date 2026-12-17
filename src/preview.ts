@@ -141,8 +141,6 @@ export async function previewInvoke<T>(cmd: string, args: Args = {}): Promise<T>
         igdbConfigured: false,
         tmdbConfigured: false,
         watchSearchConfigured: false,
-        excelSource: null,
-        excelLastSync: null,
         consoles: ["PC", "PS2", "PS3", "GBA", "NDS", "3DS", "Switch"],
       } satisfies Settings);
     case "list_games":
@@ -276,10 +274,9 @@ export async function previewInvoke<T>(cmd: string, args: Args = {}): Promise<T>
         modelInstalled: true,
         models: ["qwen3.5:9b"],
       } satisfies OllamaStatus);
-    case "sync_excel_source":
-      return r({ configured: false, imported: false, summary: null, linked: 0 });
-    case "set_excel_source":
-      return onlyInApp("Vincular el Excel");
+    case "assistant_plan":
+    case "assistant_apply":
+      return onlyInApp("El asistente con el modelo local");
     case "refresh_item":
       return onlyInApp("Actualizar un título");
     case "find_trailer":

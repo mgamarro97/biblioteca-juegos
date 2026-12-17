@@ -169,8 +169,6 @@ export interface Settings {
   igdbConfigured: boolean;
   tmdbConfigured: boolean;
   watchSearchConfigured: boolean;
-  excelSource: string | null;
-  excelLastSync: number | null;
   consoles: string[];
 }
 
@@ -221,11 +219,32 @@ export interface ImportSummary {
   movies: number;
 }
 
-export interface ExcelSync {
-  configured: boolean;
-  imported: boolean;
-  summary: ImportSummary | null;
-  linked: number;
+export interface AssistantFields {
+  status: Status | null;
+  completedYear: number | null;
+  hours: number | null;
+  console: string | null;
+  season: number | null;
+  episode: number | null;
+  tagsAdd: string[];
+  tagsRemove: string[];
+  notes: string | null;
+}
+
+export interface AssistantAction {
+  action: "add" | "update" | "delete" | "merge";
+  title: string;
+  fields: AssistantFields;
+  target: { platform: string; externalId: string; title: string } | null;
+  into: { platform: string; externalId: string; title: string } | null;
+  summary: string;
+  error: string | null;
+}
+
+export interface AssistantResult {
+  summary: string;
+  ok: boolean;
+  detail: string | null;
 }
 
 export interface SyncResult {
@@ -322,14 +341,15 @@ export const api = {
   saveOllamaSettings: (url: string, model: string) => invoke<OllamaStatus>("save_ollama_settings", { url, model }),
   pullOllamaModel: () => invoke<OllamaStatus>("pull_ollama_model"),
   saveOllamaSearchKey: (key: string) => invoke<void>("save_ollama_search_key", { key }),
-  setExcelSource: (source: string) => invoke<void>("set_excel_source", { source }),
-  syncExcelSource: (force: boolean) => invoke<ExcelSync>("sync_excel_source", { force }),
   refreshItem: (k: Key) => invoke<{ updated: string[]; missing: string[] }>("refresh_item", { ...k }),
   findTrailer: (k: Key) => invoke<{ url: string | null; releaseDate: string | null }>("find_trailer", { ...k }),
   setTrailer: (k: Key, url: string | null, releaseDate: string | null) =>
     invoke<void>("set_trailer", { ...k, url, releaseDate }),
   fetchMissingTrailers: (kind: Kind) =>
     invoke<{ found: number; notFound: number }>("fetch_missing_trailers", { kind }),
+  assistantPlan: (kind: Kind, message: string) => invoke<AssistantAction[]>("assistant_plan", { kind, message }),
+  assistantApply: (kind: Kind, actions: AssistantAction[]) =>
+    invoke<AssistantResult[]>("assistant_apply", { kind, actions }),
   backlogChat: (messages: ChatMessage[]) => invoke<string>("backlog_chat", { messages }),
 };
 

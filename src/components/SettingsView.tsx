@@ -15,7 +15,6 @@ export default function SettingsView({ onChanged, onError }: Props) {
   const [busy, setBusy] = useState<string | null>(null);
   const [message, setMessage] = useState<string | null>(null);
   const [excelPath, setExcelPath] = useState<string | null>(null);
-  const [sourceInput, setSourceInput] = useState("");
   const [preview, setPreview] = useState<ImportPreview | null>(null);
   const [igdbId, setIgdbId] = useState("");
   const [igdbSecret, setIgdbSecret] = useState("");
@@ -128,32 +127,6 @@ export default function SettingsView({ onChanged, onError }: Props) {
       return `Importado: ${importText(r)}${await enrichAfterImport(settings)}`;
     });
 
-  const saveSource = (value: string) =>
-    task("source-save", async () => {
-      await api.setExcelSource(value);
-      setSourceInput("");
-      if (!value.trim()) return "Fuente del Excel quitada. Ya no se sincroniza al abrir.";
-      const r = await api.syncExcelSource(true);
-      const base = r.summary ? `Fuente guardada e importada: ${importText(r.summary)}` : "Fuente guardada.";
-      return base + (await enrichAfterImport(settings));
-    });
-
-  const pickSource = async () => {
-    if (isPreview) {
-      onError("Elegir un fichero solo funciona en la app instalada. Esto es una vista previa.");
-      return;
-    }
-    const path = await open({ multiple: false, filters: [{ name: "Excel", extensions: ["xlsx"] }] });
-    if (typeof path === "string") setSourceInput(path);
-  };
-
-  const syncSource = () =>
-    task("source-sync", async () => {
-      const r = await api.syncExcelSource(true);
-      if (!r.summary) return "No hay fuente configurada.";
-      return `Excel sincronizado: ${importText(r.summary)}${await enrichAfterImport(settings)}`;
-    });
-
   const linkExcel = () =>
     task("excel-link", async () => {
       const n = await api.linkExcelGames();
@@ -249,47 +222,6 @@ export default function SettingsView({ onChanged, onError }: Props) {
             <button className="primary" onClick={applyExcel} disabled={!!busy}>
               {busy === "excel-apply" ? "Importando…" : `Importar ${preview.entries.length} elementos`}
             </button>
-          )}
-        </div>
-        <h3>Sincronizar al abrir (Google Drive)</h3>
-        <p className="hint">
-          Vincula tu Excel y la app lo vuelve a importar cada vez que se abre, si ha cambiado. Dos formas:{" "}
-          <strong>con Google Drive para escritorio</strong>, elige el fichero dentro de tu unidad (por ejemplo{" "}
-          <code>G:\Mi unidad\CSIS.xlsx</code>), que es lo más privado; o <strong>con un enlace</strong>: en Drive,
-          Compartir → "Cualquier persona con el enlace" (lector) y pega aquí el enlace. Sirve tanto un .xlsx subido como
-          una hoja de cálculo de Google. Lo que diga el Excel manda sobre los cambios hechos en la app.
-        </p>
-        {settings?.excelSource && (
-          <p className={settings.excelLastSync ? "ok-text" : "hint"}>
-            Vinculado: <code>{settings.excelSource}</code>
-            {settings.excelLastSync &&
-              ` · comprobado el ${new Date(settings.excelLastSync * 1000).toLocaleString("es-ES", { dateStyle: "short", timeStyle: "short" })}`}
-          </p>
-        )}
-        <label>
-          Ruta del fichero o enlace de Google Drive
-          <input
-            value={sourceInput}
-            onChange={(e) => setSourceInput(e.target.value)}
-            placeholder="https://drive.google.com/file/d/…  o  G:\Mi unidad\CSIS.xlsx"
-          />
-        </label>
-        <div className="actions">
-          <button onClick={pickSource} disabled={!!busy}>
-            Elegir fichero local
-          </button>
-          <button className="primary" onClick={() => saveSource(sourceInput)} disabled={!!busy || !sourceInput.trim()}>
-            {busy === "source-save" ? "Comprobando e importando…" : "Vincular e importar"}
-          </button>
-          {settings?.excelSource && (
-            <>
-              <button onClick={syncSource} disabled={!!busy}>
-                {busy === "source-sync" ? "Sincronizando…" : "Sincronizar ahora"}
-              </button>
-              <button onClick={() => saveSource("")} disabled={!!busy}>
-                Desvincular
-              </button>
-            </>
           )}
         </div>
         {preview && (

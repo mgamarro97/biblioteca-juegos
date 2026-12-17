@@ -1,7 +1,7 @@
 mod covers;
 mod db;
+mod assistant;
 mod error;
-mod excel_source;
 mod igdb;
 mod import_excel;
 mod kinds;
@@ -38,9 +38,6 @@ const KEY_COUNTRY: &str = "watch.country";
 const KEY_OLLAMA_URL: &str = "ollama.url";
 const KEY_OLLAMA_MODEL: &str = "ollama.model";
 const KEY_OLLAMA_SEARCH: &str = "ollama.search_key";
-const KEY_EXCEL_SOURCE: &str = "excel.source";
-const KEY_EXCEL_HASH: &str = "excel.hash";
-const KEY_EXCEL_SYNC: &str = "excel.last_sync";
 
 #[derive(Serialize)]
 #[serde(rename_all = "camelCase")]
@@ -52,9 +49,6 @@ struct Settings {
     tmdb_configured: bool,
     /// Clave de búsqueda web de Ollama: el modelo local puede buscar dónde ver.
     watch_search_configured: bool,
-    /// Ruta o enlace del Excel que se sincroniza al abrir la app.
-    excel_source: Option<String>,
-    excel_last_sync: Option<i64>,
     consoles: Vec<&'static str>,
 }
 
@@ -67,8 +61,6 @@ fn get_settings(state: State<'_, AppState>) -> AppResult<Settings> {
         igdb_configured: igdb_credentials(&state.db)?.is_some(),
         tmdb_configured: state.db.get_setting(KEY_TMDB)?.is_some(),
         watch_search_configured: state.db.get_setting(KEY_OLLAMA_SEARCH)?.is_some(),
-        excel_source: state.db.get_setting(KEY_EXCEL_SOURCE)?,
-        excel_last_sync: state.db.get_setting(KEY_EXCEL_SYNC)?.and_then(|v| v.parse().ok()),
         consoles: igdb::CONSOLES.iter().map(|c| c.0).collect(),
     })
 }
@@ -534,55 +526,6 @@ async fn save_tmdb_settings(state: State<'_, AppState>, key: String) -> AppResul
     state.db.set_setting(KEY_TMDB, &key)
 }
 
-/// Guarda la fuente fija del Excel (ruta local o enlace de Google Drive) tras comprobar que se lee.
-/// Vacía, la quita.
-#[tauri::command]
-async fn set_excel_source(state: State<'_, AppState>, source: String) -> AppResult<()> {
-    if source.trim().is_empty() {
-        state.db.delete_setting(KEY_EXCEL_SOURCE)?;
-        return state.db.delete_setting(KEY_EXCEL_HASH);
-    }
-    let parsed = excel_source::parse(&source)?;
-    let bytes = excel_source::fetch(&state.http, &parsed).await?;
-    excel_source::read_sheets(&bytes)?;
-    state.db.set_setting(KEY_EXCEL_SOURCE, source.trim().trim_matches('"'))?;
-    // Fuente nueva: la próxima sincronización la importa sí o sí.
-    state.db.delete_setting(KEY_EXCEL_HASH)
-}
-
-#[derive(Serialize)]
-#[serde(rename_all = "camelCase")]
-struct ExcelSync {
-    /// false si no hay fuente configurada.
-    configured: bool,
-    /// true si el fichero había cambiado y se ha importado.
-    imported: bool,
-    summary: Option<import_excel::ImportSummary>,
-    linked: usize,
-}
-
-/// Vuelve a importar el Excel de la fuente fija si ha cambiado (o siempre, con force).
-#[tauri::command]
-async fn sync_excel_source(state: State<'_, AppState>, force: bool) -> AppResult<ExcelSync> {
-    let mut result = ExcelSync { configured: false, imported: false, summary: None, linked: 0 };
-    let Some(source) = state.db.get_setting(KEY_EXCEL_SOURCE)? else { return Ok(result) };
-    result.configured = true;
-    let bytes = excel_source::fetch(&state.http, &excel_source::parse(&source)?).await?;
-    let hash = excel_source::fingerprint(&bytes);
-    if !force && state.db.get_setting(KEY_EXCEL_HASH)?.as_deref() == Some(hash.as_str()) {
-        state.db.set_setting(KEY_EXCEL_SYNC, &db::now().to_string())?;
-        return Ok(result);
-    }
-    let sheets = excel_source::read_sheets(&bytes)?;
-    let preview = import_excel::build_preview(&sheets, &state.db.list_games()?);
-    result.summary = Some(import_excel::apply(&state.db, &preview)?);
-    result.linked = import_excel::reconcile(&state.db)?;
-    result.imported = true;
-    state.db.set_setting(KEY_EXCEL_HASH, &hash)?;
-    state.db.set_setting(KEY_EXCEL_SYNC, &db::now().to_string())?;
-    Ok(result)
-}
-
 /// Enlaza a mano los juegos del Excel con los de las tiendas ya sincronizadas.
 #[tauri::command]
 fn link_excel_games(state: State<'_, AppState>) -> AppResult<usize> {
@@ -739,6 +682,11 @@ struct RefreshReport {
 /// Cada paso es independiente: si uno falla, los demás siguen.
 #[tauri::command]
 async fn refresh_item(state: State<'_, AppState>, platform: String, external_id: String) -> AppResult<RefreshReport> {
+    refresh(&state, &platform, &external_id).await
+}
+
+async fn refresh(state: &AppState, platform: &str, external_id: &str) -> AppResult<RefreshReport> {
+    let (platform, external_id) = (platform.to_owned(), external_id.to_owned());
     let kind = kinds::kind_of(&platform);
     let mut report = RefreshReport { updated: Vec::new(), missing: Vec::new() };
     let item = lookup_item(&state.db, &platform, &external_id)?;
@@ -746,7 +694,7 @@ async fn refresh_item(state: State<'_, AppState>, platform: String, external_id:
     // 1. Ficha (IGDB o TMDB). La que ya hubiera elegida se respeta.
     let mut meta = item.meta.clone();
     if meta.is_none() {
-        match find_meta(&state, kind, &item.title, item.console.as_deref()).await {
+        match find_meta(state, kind, &item.title, item.console.as_deref()).await {
             Ok(Some(m)) => {
                 if !item.is_wish {
                     save_meta(&state.db, &platform, &external_id, item.console.as_deref(), &m)?;
@@ -789,7 +737,7 @@ async fn refresh_item(state: State<'_, AppState>, platform: String, external_id:
     if kind != kinds::GAME {
         let tmdb_id = meta.as_ref().map(|m| m.igdb_id);
         let year = meta.as_ref().and_then(|m| m.release_year);
-        match update_watch(&state, kind, &platform, &external_id, tmdb_id, &item.title, year).await {
+        match update_watch(state, kind, &platform, &external_id, tmdb_id, &item.title, year).await {
             Ok(true) => report.updated.push("dónde verlo".into()),
             Ok(false) => report.missing.push("dónde verlo (conecta TMDB o la búsqueda web de Ollama)".into()),
             Err(e) => report.missing.push(format!("dónde verlo ({e})")),
@@ -799,7 +747,7 @@ async fn refresh_item(state: State<'_, AppState>, platform: String, external_id:
     // 4. Tráiler y fecha de salida. Sin búsqueda web, al menos la fecha de la ficha.
     let exact = meta.as_ref().and_then(|m| m.release_date.clone());
     if state.db.get_setting(KEY_OLLAMA_SEARCH)?.is_some() {
-        match search_trailer(&state, &platform, &external_id).await {
+        match search_trailer(state, &platform, &external_id).await {
             Ok(t) => {
                 if t.url.is_some() {
                     report.updated.push("tráiler".into());
@@ -886,6 +834,129 @@ async fn fetch_missing_trailers(state: State<'_, AppState>, kind: String) -> App
     Ok(summary)
 }
 
+/// Entiende un mensaje para la biblioteca (añadir, cambiar, borrar o fusionar) y devuelve las acciones
+/// para que el usuario las vea antes de aplicarlas.
+#[tauri::command]
+async fn assistant_plan(state: State<'_, AppState>, kind: String, message: String) -> AppResult<Vec<assistant::Action>> {
+    let kind = kinds::validate(&kind)?;
+    if message.trim().is_empty() {
+        return Err(AppError::Invalid("Escribe qué quieres hacer".into()));
+    }
+    let (url, model) = ollama_config(&state.db)?;
+    let year = import_excel::current_year();
+    assistant::interpret(&state.http, &url, &model, kind, message.trim(), &state.db.list_games()?, year).await
+}
+
+#[derive(Serialize)]
+#[serde(rename_all = "camelCase")]
+struct ActionResult {
+    summary: String,
+    ok: bool,
+    /// Qué ha pasado: error, o lo que se ha completado solo (ficha, portada, tráiler…).
+    detail: Option<String>,
+}
+
+fn apply_fields(db: &Db, platform: &str, external_id: &str, f: &assistant::Fields) -> AppResult<()> {
+    if let Some(s) = &f.status {
+        db.set_status(platform, external_id, Some(s))?;
+    }
+    if let Some(y) = f.completed_year {
+        db.set_completed_year(platform, external_id, Some(y))?;
+    }
+    if let Some(h) = f.hours {
+        db.set_playtime_override(platform, external_id, Some(import_excel::hours_to_minutes(h)))?;
+    }
+    if let Some(c) = &f.console {
+        db.set_console(platform, external_id, Some(c))?;
+    }
+    if f.season.is_some() || f.episode.is_some() {
+        let current = db.list_games()?.into_iter().find(|g| g.platform == platform && g.external_id == external_id);
+        let season = f.season.or(current.as_ref().and_then(|g| g.season));
+        // Al cambiar de temporada sin decir capítulo, el capítulo anterior ya no vale.
+        let episode = f.episode.or(if f.season.is_some() { None } else { current.and_then(|g| g.episode) });
+        db.set_progress(platform, external_id, season, episode)?;
+    }
+    for t in &f.tags_add {
+        db.add_tag(platform, external_id, t)?;
+    }
+    for t in &f.tags_remove {
+        db.remove_tag(platform, external_id, t)?;
+    }
+    if let Some(n) = &f.notes {
+        db.set_notes(platform, external_id, Some(n))?;
+    }
+    Ok(())
+}
+
+async fn apply_action(state: &AppState, kind: &str, a: &assistant::Action) -> AppResult<Option<String>> {
+    if let Some(e) = &a.error {
+        return Err(AppError::Invalid(e.clone()));
+    }
+    let target = || a.target.as_ref().ok_or_else(|| AppError::Invalid("No sé a qué título se refiere".into()));
+    match a.action.as_str() {
+        "add" => {
+            let (platform, id) = state.db.add_own_item(kind, &a.title)?;
+            apply_fields(&state.db, &platform, &id, &a.fields)?;
+            // Completa lo demás: ficha, portada, dónde verlo, tráiler y fecha.
+            let report = refresh(state, &platform, &id).await?;
+            Ok(Some(refresh_text(&report)))
+        }
+        "update" => {
+            let t = target()?;
+            apply_fields(&state.db, &t.platform, &t.external_id, &a.fields)?;
+            Ok(None)
+        }
+        "delete" => {
+            let t = target()?;
+            if !kinds::is_local_platform(&t.platform) {
+                return Err(AppError::Invalid("Los títulos de una tienda no se pueden borrar".into()));
+            }
+            state.db.delete_game(&t.platform, &t.external_id)?;
+            Ok(None)
+        }
+        "merge" => {
+            let (from, into) = (target()?, a.into.as_ref().ok_or_else(|| AppError::Invalid("Falta con qué fusionarlo".into()))?);
+            if !kinds::is_local_platform(&from.platform) {
+                return Err(AppError::Invalid("Los dos vienen de tiendas: no se pueden fusionar".into()));
+            }
+            state.db.copy_user_data((&from.platform, &from.external_id), (&into.platform, &into.external_id))?;
+            state.db.delete_game(&from.platform, &from.external_id)?;
+            Ok(None)
+        }
+        other => Err(AppError::Invalid(format!("Acción desconocida: {other}"))),
+    }
+}
+
+fn refresh_text(r: &RefreshReport) -> String {
+    let mut parts = Vec::new();
+    if !r.updated.is_empty() {
+        parts.push(format!("completado: {}", r.updated.join(", ")));
+    }
+    if !r.missing.is_empty() {
+        parts.push(format!("sin datos: {}", r.missing.join("; ")));
+    }
+    parts.join(". ")
+}
+
+/// Aplica las acciones que el usuario ha revisado. Cada una va por su lado.
+#[tauri::command]
+async fn assistant_apply(
+    state: State<'_, AppState>,
+    kind: String,
+    actions: Vec<assistant::Action>,
+) -> AppResult<Vec<ActionResult>> {
+    let kind = kinds::validate(&kind)?;
+    let mut out = Vec::new();
+    for a in &actions {
+        let r = apply_action(&state, kind, a).await;
+        out.push(match r {
+            Ok(detail) => ActionResult { summary: a.summary.clone(), ok: true, detail },
+            Err(e) => ActionResult { summary: a.summary.clone(), ok: false, detail: Some(e.to_string()) },
+        });
+    }
+    Ok(out)
+}
+
 /// Una vuelta del chat del backlog: recibe la conversación y devuelve la respuesta.
 #[tauri::command]
 async fn backlog_chat(state: State<'_, AppState>, messages: Vec<ollama::ChatMessage>) -> AppResult<String> {
@@ -947,12 +1018,12 @@ pub fn run() {
             pull_ollama_model,
             backlog_chat,
             save_ollama_search_key,
-            set_excel_source,
-            sync_excel_source,
             find_trailer,
             set_trailer,
             fetch_missing_trailers,
             refresh_item,
+            assistant_plan,
+            assistant_apply,
         ])
         .run(tauri::generate_context!())
         .expect("error al arrancar la aplicación");

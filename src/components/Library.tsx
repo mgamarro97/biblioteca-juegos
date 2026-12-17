@@ -18,6 +18,7 @@ import {
 } from "../api";
 import Cover from "./Cover";
 import { ReleaseLabel } from "./Trailer";
+import LibraryAssistant from "./LibraryAssistant";
 import GameDetail from "./GameDetail";
 
 type Sort = "titulo" | "horas" | "anio" | "reciente";
@@ -222,6 +223,7 @@ export default function Library({ kind, games, tags, onChanged, onError, backlog
           )}
           {!backlog && addForm}
         </div>
+        {!backlog && <LibraryAssistant kind={kind} onChanged={onChanged} />}
         {backlog && (
           <p className="hint">
             Pendientes del Excel o marcados como pendientes, y juegos de tus tiendas sin estado ni horas. Al cambiar el

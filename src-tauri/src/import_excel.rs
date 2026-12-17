@@ -330,7 +330,7 @@ pub fn build_preview(sheets: &[Sheet], library: &[GameView]) -> ImportPreview {
     build_preview_at(sheets, library, current_year())
 }
 
-fn current_year() -> i32 {
+pub fn current_year() -> i32 {
     // Año aproximado a partir del reloj del sistema: basta para separar hojas pasadas de futuras.
     1970 + (crate::db::now() as f64 / 31_556_952.0).floor() as i32
 }

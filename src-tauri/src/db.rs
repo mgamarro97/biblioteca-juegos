@@ -571,11 +571,20 @@ impl Db {
             params![from.0, from.1, to.0, to.1],
         )?;
         tx.execute(
-            "INSERT OR IGNORE INTO game_meta (platform, external_id, igdb_id, name, cover_url, release_year, genres, summary, platforms)
-             SELECT ?3, ?4, igdb_id, name, cover_url, release_year, genres, summary, platforms
+            "INSERT OR IGNORE INTO game_meta (platform, external_id, igdb_id, name, cover_url, release_year, genres, summary, platforms, release_date)
+             SELECT ?3, ?4, igdb_id, name, cover_url, release_year, genres, summary, platforms, release_date
              FROM game_meta WHERE platform = ?1 AND external_id = ?2",
             params![from.0, from.1, to.0, to.1],
         )?;
+        for table in ["watch", "trailer"] {
+            tx.execute(
+                &format!(
+                    "INSERT OR IGNORE INTO {table} SELECT ?3, ?4, {cols} FROM {table} WHERE platform = ?1 AND external_id = ?2",
+                    cols = if table == "watch" { "data" } else { "url, release_date, updated_at" }
+                ),
+                params![from.0, from.1, to.0, to.1],
+            )?;
+        }
         tx.execute(
             "INSERT OR IGNORE INTO game_tags (platform, external_id, tag_id)
              SELECT ?3, ?4, tag_id FROM game_tags WHERE platform = ?1 AND external_id = ?2",

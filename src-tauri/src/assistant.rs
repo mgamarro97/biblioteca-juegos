@@ -1,0 +1,506 @@
+//! Asistente de la biblioteca: un mensaje en lenguaje natural ("añade Silksong, terminado en 2025
+//! al 100%", "borra Tetris", "fusiona Zelda TOTK con The Legend of Zelda: Tears of the Kingdom")
+//! se convierte, con el modelo local, en acciones concretas que la app muestra y aplica.
+
+use serde::{Deserialize, Serialize};
+use serde_json::json;
+
+use crate::db::GameView;
+use crate::error::AppResult;
+use crate::import_excel::normalize_title;
+use crate::kinds;
+use crate::ollama;
+
+#[derive(Debug, Clone, Default, Serialize, Deserialize, PartialEq)]
+#[serde(rename_all = "camelCase")]
+pub struct Fields {
+    pub status: Option<String>,
+    pub completed_year: Option<i64>,
+    pub hours: Option<f64>,
+    pub console: Option<String>,
+    pub season: Option<i64>,
+    pub episode: Option<i64>,
+    #[serde(default)]
+    pub tags_add: Vec<String>,
+    #[serde(default)]
+    pub tags_remove: Vec<String>,
+    pub notes: Option<String>,
+}
+
+impl Fields {
+    pub fn is_empty(&self) -> bool {
+        *self == Fields::default()
+    }
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize, PartialEq)]
+#[serde(rename_all = "camelCase")]
+pub struct ItemRef {
+    pub platform: String,
+    pub external_id: String,
+    pub title: String,
+}
+
+/// Una acción ya entendida y localizada en la biblioteca.
+#[derive(Debug, Clone, Serialize, Deserialize, PartialEq)]
+#[serde(rename_all = "camelCase")]
+pub struct Action {
+    /// add, update, delete o merge.
+    pub action: String,
+    pub title: String,
+    pub fields: Fields,
+    /// El elemento afectado (update, delete; en merge, el que desaparece).
+    pub target: Option<ItemRef>,
+    /// En merge, el elemento que se queda.
+    pub into: Option<ItemRef>,
+    /// Frase para enseñar al usuario qué se va a hacer.
+    pub summary: String,
+    /// Si no se puede hacer, por qué.
+    pub error: Option<String>,
+}
+
+#[derive(Deserialize)]
+struct RawPlan {
+    #[serde(default)]
+    actions: Vec<RawAction>,
+}
+
+#[derive(Debug, Deserialize)]
+struct RawAction {
+    #[serde(default)]
+    action: String,
+    #[serde(default)]
+    title: String,
+    #[serde(default)]
+    into_title: String,
+    #[serde(default)]
+    status: String,
+    #[serde(default)]
+    completed_year: i64,
+    #[serde(default = "minus_one")]
+    hours: f64,
+    #[serde(default)]
+    console: String,
+    #[serde(default)]
+    season: i64,
+    #[serde(default)]
+    episode: i64,
+    #[serde(default)]
+    tags_add: Vec<String>,
+    #[serde(default)]
+    tags_remove: Vec<String>,
+    #[serde(default)]
+    notes: String,
+}
+
+fn minus_one() -> f64 {
+    -1.0
+}
+
+fn statuses(kind: &str) -> &'static [(&'static str, &'static str)] {
+    match kind {
+        k if k == kinds::SERIES => &[
+            ("sin_empezar", "pendiente, por ver"),
+            ("jugando", "viendo, en curso"),
+            ("en_pausa", "en pausa"),
+            ("live_service", "en emisión, la sigue según salen capítulos"),
+            ("completado", "terminada, vista"),
+            ("abandonado", "abandonada, dejada"),
+        ],
+        k if k == kinds::MOVIE => &[
+            ("sin_empezar", "pendiente, por ver"),
+            ("completado", "vista"),
+            ("abandonado", "abandonada, a medias"),
+        ],
+        _ => &[
+            ("sin_empezar", "pendiente, sin empezar, en el backlog"),
+            ("jugando", "jugando, en curso"),
+            ("en_pausa", "en pausa"),
+            ("completado", "completado, terminado, pasado"),
+            ("completado_100", "completado al 100%, platino, todos los logros"),
+            ("abandonado", "abandonado, dejado"),
+            ("live_service", "juego como servicio, sin final (online, multijugador)"),
+        ],
+    }
+}
+
+pub fn status_label(kind: &str, status: &str) -> String {
+    statuses(kind)
+        .iter()
+        .find(|(s, _)| *s == status)
+        .map(|(_, l)| l.split(',').next().unwrap_or(l).to_owned())
+        .unwrap_or_else(|| status.to_owned())
+}
+
+fn prompt(kind: &str, message: &str, titles: &[&str], this_year: i32) -> String {
+    let what = match kind {
+        k if k == kinds::SERIES => "series",
+        k if k == kinds::MOVIE => "películas",
+        _ => "videojuegos",
+    };
+    let mut p = format!(
+        "Gestionas la biblioteca de {what} de Mario. Convierte su mensaje en acciones. Año actual: {this_year}.\n\
+         Tipos de acción:\n\
+         - add: añadir un título nuevo.\n\
+         - update: cambiar datos de un título que ya está.\n\
+         - delete: borrar un título, SOLO si lo pide claramente (borra, elimina, quita).\n\
+         - merge: fusionar dos títulos que son el mismo, SOLO si lo pide claramente; «title» es el que desaparece \
+         e «into_title» el que se queda.\n\
+         Campos (deja 0, -1 o \"\" en lo que no diga):\n\
+         - title: el título tal cual está en la lista si ya existe; si es nuevo, su nombre oficial completo.\n\
+         - status: uno de estos valores, o \"\":\n"
+    );
+    for (s, meaning) in statuses(kind) {
+        p.push_str(&format!("    {s} = {meaning}\n"));
+    }
+    p.push_str(
+        "- completed_year: año en que lo terminó (0 si no lo dice; «este año» es el año actual).\n\
+         - hours: horas jugadas (-1 si no lo dice).\n\
+         - console: consola o plataforma (PC, PS5, Switch, PS2, GBA, NDS, 3DS, PS3…), o \"\".\n\
+         - season / episode: temporada y capítulo por el que va (0 si no lo dice).\n\
+         - tags_add / tags_remove: etiquetas que poner o quitar.\n\
+         - notes: nota que quiera guardar, o \"\".\n\
+         No inventes datos que el mensaje no diga.\n\n",
+    );
+    if !titles.is_empty() {
+        p.push_str("TÍTULOS QUE YA ESTÁN EN LA BIBLIOTECA:\n");
+        for t in titles.iter().take(600) {
+            p.push_str(t);
+            p.push('\n');
+        }
+    }
+    p.push_str(&format!("\nMENSAJE DE MARIO:\n{message}\n"));
+    p
+}
+
+/// Pide al modelo local las acciones del mensaje.
+pub async fn interpret(
+    http: &reqwest::Client,
+    url: &str,
+    model: &str,
+    kind: &str,
+    message: &str,
+    library: &[GameView],
+    this_year: i32,
+) -> AppResult<Vec<Action>> {
+    let titles: Vec<&str> = library.iter().filter(|g| g.kind == kind).map(|g| g.title.as_str()).collect();
+    let status_values: Vec<&str> = statuses(kind).iter().map(|(s, _)| *s).chain([""]).collect();
+    let text_list = json!({ "type": "array", "items": { "type": "string" } });
+    let schema = json!({
+        "type": "object",
+        "properties": {
+            "actions": {
+                "type": "array",
+                "items": {
+                    "type": "object",
+                    "properties": {
+                        "action": { "type": "string", "enum": ["add", "update", "delete", "merge"] },
+                        "title": { "type": "string" },
+                        "into_title": { "type": "string" },
+                        "status": { "type": "string", "enum": status_values },
+                        "completed_year": { "type": "integer" },
+                        "hours": { "type": "number" },
+                        "console": { "type": "string" },
+                        "season": { "type": "integer" },
+                        "episode": { "type": "integer" },
+                        "tags_add": text_list,
+                        "tags_remove": text_list,
+                        "notes": { "type": "string" },
+                    },
+                    "required": ["action", "title"],
+                }
+            }
+        },
+        "required": ["actions"],
+    });
+    let text = ollama::complete_json(http, url, model, &prompt(kind, message, &titles, this_year), schema).await?;
+    let raw: RawPlan = serde_json::from_str(text.trim()).unwrap_or(RawPlan { actions: Vec::new() });
+    Ok(raw.actions.into_iter().map(|a| resolve(kind, a, library)).collect())
+}
+
+/// Busca un título de la biblioteca: igual (sin acentos ni signos) o, si no, el único que lo contiene.
+pub fn find<'a>(kind: &str, title: &str, library: &'a [GameView]) -> Result<&'a GameView, String> {
+    let key = normalize_title(title);
+    if key.is_empty() {
+        return Err("falta el título".into());
+    }
+    let same_kind: Vec<&GameView> = library.iter().filter(|g| g.kind == kind).collect();
+    let exact: Vec<&&GameView> = same_kind.iter().filter(|g| normalize_title(&g.title) == key).collect();
+    // Si está repetido (tienda y Excel), vale cualquiera: se prefiere el de la tienda.
+    if let Some(g) = exact.iter().find(|g| !kinds::is_local_platform(&g.platform)).or(exact.first()) {
+        return Ok(g);
+    }
+    let partial: Vec<&&GameView> = same_kind
+        .iter()
+        .filter(|g| {
+            let t = normalize_title(&g.title);
+            t.contains(&key) || key.contains(&t)
+        })
+        .collect();
+    match partial.as_slice() {
+        [g] => Ok(g),
+        [] => Err(format!("no encuentro «{title}» en la biblioteca")),
+        many => Err(format!(
+            "«{title}» puede ser varios: {}",
+            many.iter().take(5).map(|g| g.title.as_str()).collect::<Vec<_>>().join(", ")
+        )),
+    }
+}
+
+fn item_ref(g: &GameView) -> ItemRef {
+    ItemRef { platform: g.platform.clone(), external_id: g.external_id.clone(), title: g.title.clone() }
+}
+
+fn fields_of(a: &RawAction, kind: &str) -> Fields {
+    let text = |s: &str| Some(s.trim().to_owned()).filter(|s| !s.is_empty());
+    let valid_status = statuses(kind).iter().any(|(s, _)| *s == a.status);
+    Fields {
+        status: valid_status.then(|| a.status.clone()),
+        completed_year: (1970..=2100).contains(&a.completed_year).then_some(a.completed_year),
+        hours: (a.hours >= 0.0 && kind == kinds::GAME).then_some(a.hours),
+        console: text(&a.console),
+        season: (a.season > 0 && kind == kinds::SERIES).then_some(a.season),
+        episode: (a.episode > 0 && kind == kinds::SERIES).then_some(a.episode),
+        tags_add: a.tags_add.iter().filter_map(|t| text(t)).collect(),
+        tags_remove: a.tags_remove.iter().filter_map(|t| text(t)).collect(),
+        notes: text(&a.notes),
+    }
+}
+
+/// Describe los cambios: "Completado · 2025 · 30 h · Switch · +roguelike".
+pub fn describe(kind: &str, f: &Fields) -> String {
+    let mut parts: Vec<String> = Vec::new();
+    if let Some(s) = &f.status {
+        parts.push(status_label(kind, s));
+    }
+    if let Some(y) = f.completed_year {
+        parts.push(format!("terminado en {y}"));
+    }
+    if let Some(h) = f.hours {
+        parts.push(format!("{} h", (h * 10.0).round() / 10.0).replace('.', ","));
+    }
+    if let Some(c) = &f.console {
+        parts.push(c.clone());
+    }
+    if let Some(s) = f.season {
+        parts.push(format!("T{s}"));
+    }
+    if let Some(e) = f.episode {
+        parts.push(format!("cap. {e}"));
+    }
+    parts.extend(f.tags_add.iter().map(|t| format!("+{t}")));
+    parts.extend(f.tags_remove.iter().map(|t| format!("−{t}")));
+    if let Some(n) = &f.notes {
+        parts.push(format!("nota: {n}"));
+    }
+    parts.join(" · ")
+}
+
+fn resolve(kind: &str, a: RawAction, library: &[GameView]) -> Action {
+    let fields = fields_of(&a, kind);
+    let title = a.title.trim().to_owned();
+    let mut out = Action {
+        action: a.action.clone(),
+        title: title.clone(),
+        fields,
+        target: None,
+        into: None,
+        summary: String::new(),
+        error: None,
+    };
+    let changes = describe(kind, &out.fields);
+    let with_changes = |s: String| if changes.is_empty() { s } else { format!("{s}: {changes}") };
+    match a.action.as_str() {
+        "add" => {
+            // Si ya está, se actualiza en lugar de duplicarlo.
+            if let Ok(g) = find(kind, &title, library)
+                && normalize_title(&g.title) == normalize_title(&title)
+            {
+                out.action = "update".into();
+                out.target = Some(item_ref(g));
+                out.summary = with_changes(format!("Ya estaba: actualizar «{}»", g.title));
+                if out.fields.is_empty() {
+                    out.error = Some(format!("«{}» ya está en la biblioteca", g.title));
+                }
+                return out;
+            }
+            if normalize_title(&title).is_empty() {
+                out.error = Some("falta el título".into());
+            }
+            out.summary = with_changes(format!("Añadir «{title}»"));
+        }
+        "update" => match find(kind, &title, library) {
+            Ok(g) => {
+                out.target = Some(item_ref(g));
+                out.summary = with_changes(format!("Actualizar «{}»", g.title));
+                if out.fields.is_empty() {
+                    out.error = Some("no hay ningún cambio que hacer".into());
+                }
+            }
+            Err(e) => {
+                out.summary = format!("Actualizar «{title}»");
+                out.error = Some(e);
+            }
+        },
+        "delete" => match find(kind, &title, library) {
+            Ok(g) => {
+                out.target = Some(item_ref(g));
+                out.summary = format!("Borrar «{}»", g.title);
+                if !kinds::is_local_platform(&g.platform) {
+                    out.error = Some(format!(
+                        "«{}» viene de una tienda: volvería en la próxima sincronización",
+                        g.title
+                    ));
+                }
+            }
+            Err(e) => {
+                out.summary = format!("Borrar «{title}»");
+                out.error = Some(e);
+            }
+        },
+        "merge" => {
+            out.summary = format!("Fusionar «{title}» con «{}»", a.into_title.trim());
+            match (find(kind, &title, library), find(kind, a.into_title.trim(), library)) {
+                (Ok(from), Ok(into)) if from.platform == into.platform && from.external_id == into.external_id => {
+                    out.error = Some("son el mismo elemento".into());
+                }
+                (Ok(from), Ok(into)) => {
+                    // Se queda el de la tienda; el que desaparece tiene que ser local.
+                    let (from, into) = if kinds::is_local_platform(&from.platform) { (from, into) } else { (into, from) };
+                    out.summary = format!("Fusionar «{}» con «{}» (se queda «{}»)", from.title, into.title, into.title);
+                    if !kinds::is_local_platform(&from.platform) {
+                        out.error = Some("los dos vienen de tiendas: no se pueden fusionar".into());
+                    }
+                    out.target = Some(item_ref(from));
+                    out.into = Some(item_ref(into));
+                }
+                (Err(e), _) | (_, Err(e)) => out.error = Some(e),
+            }
+        }
+        other => {
+            out.summary = format!("«{title}»");
+            out.error = Some(format!("no entiendo la acción «{other}»"));
+        }
+    }
+    out
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn g(platform: &str, title: &str) -> GameView {
+        GameView {
+            kind: kinds::kind_of(platform).into(),
+            platform: platform.into(),
+            external_id: normalize_title(title),
+            title: title.into(),
+            playtime_minutes: 0,
+            last_played: None,
+            cover_url: None,
+            status: None,
+            completed_year: None,
+            playtime_override_minutes: None,
+            notes: None,
+            console: None,
+            season: None,
+            episode: None,
+            tags: vec![],
+            meta: None,
+            watch: None,
+            trailer_url: None,
+            release_date: None,
+            trailer_checked_at: None,
+        }
+    }
+
+    fn raw(action: &str, title: &str) -> RawAction {
+        serde_json::from_value(json!({ "action": action, "title": title })).unwrap()
+    }
+
+    fn lib() -> Vec<GameView> {
+        vec![
+            g("steam", "Hollow Knight: Silksong"),
+            g("manual", "Silksong"),
+            g("manual", "Tetris"),
+            g("steam", "Hades"),
+            g("steam", "Hades II"),
+            g("manual_serie", "Andor"),
+        ]
+    }
+
+    #[test]
+    fn finds_titles() {
+        let l = lib();
+        assert_eq!(find(kinds::GAME, "tetris", &l).unwrap().title, "Tetris");
+        assert_eq!(find(kinds::GAME, "Hades", &l).unwrap().title, "Hades");
+        assert!(find(kinds::GAME, "Andor", &l).is_err());
+        assert!(find(kinds::GAME, "Zelda", &l).is_err());
+        assert!(find(kinds::GAME, "Hade", &l).unwrap_err().contains("varios"));
+    }
+
+    #[test]
+    fn add_existing_becomes_update() {
+        let mut a = raw("add", "Tetris");
+        a.status = "completado".into();
+        a.completed_year = 2025;
+        let r = resolve(kinds::GAME, a, &lib());
+        assert_eq!(r.action, "update");
+        assert_eq!(r.target.unwrap().title, "Tetris");
+        assert_eq!(r.fields.completed_year, Some(2025));
+        assert!(r.error.is_none());
+    }
+
+    #[test]
+    fn new_add_with_fields() {
+        let mut a = raw("add", "Celeste");
+        a.status = "completado_100".into();
+        a.hours = 30.5;
+        a.console = "Switch".into();
+        a.tags_add = vec!["plataformas".into()];
+        let r = resolve(kinds::GAME, a, &lib());
+        assert_eq!(r.action, "add");
+        assert!(r.error.is_none());
+        assert_eq!(r.summary, "Añadir «Celeste»: completado al 100% · 30,5 h · Switch · +plataformas");
+    }
+
+    #[test]
+    fn sentinels_and_invalid_values_are_ignored() {
+        let mut a = raw("update", "Andor");
+        a.status = "completado_100".into(); // no existe en series
+        a.season = 2;
+        a.hours = 12.0; // las series no tienen horas
+        let r = resolve(kinds::SERIES, a, &lib());
+        assert_eq!(r.fields.status, None);
+        assert_eq!(r.fields.hours, None);
+        assert_eq!(r.fields.season, Some(2));
+    }
+
+    #[test]
+    fn delete_only_local_items() {
+        assert!(resolve(kinds::GAME, raw("delete", "Tetris"), &lib()).error.is_none());
+        assert!(resolve(kinds::GAME, raw("delete", "Hades II"), &lib()).error.is_some());
+    }
+
+    #[test]
+    fn merge_keeps_the_store_item() {
+        let mut a = raw("merge", "Hollow Knight: Silksong");
+        a.into_title = "Silksong".into();
+        let r = resolve(kinds::GAME, a, &lib());
+        assert!(r.error.is_none(), "{:?}", r.error);
+        assert_eq!(r.target.unwrap().platform, "manual");
+        assert_eq!(r.into.unwrap().platform, "steam");
+    }
+
+    /// OLLAMA_URL=http://... cargo test -- --ignored assistant_live
+    #[tokio::test]
+    #[ignore]
+    async fn assistant_live() {
+        let url = std::env::var("OLLAMA_URL").unwrap();
+        let actions = interpret(&reqwest::Client::new(), &url, "qwen3.5:9b", kinds::GAME, "añade Celeste al 100% en Switch y borra Tetris", &lib(), 2026)
+            .await
+            .unwrap();
+        println!("{actions:#?}");
+        assert_eq!(actions.len(), 2);
+    }
+}

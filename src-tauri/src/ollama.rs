@@ -148,6 +148,25 @@ pub async fn chat(
     post_chat(http, url, model, body).await
 }
 
+/// Una petición suelta al modelo con respuesta JSON según un esquema.
+pub async fn complete_json(
+    http: &reqwest::Client,
+    url: &str,
+    model: &str,
+    prompt: &str,
+    schema: serde_json::Value,
+) -> AppResult<String> {
+    let body = json!({
+        "model": model,
+        "messages": [{ "role": "user", "content": prompt }],
+        "stream": false,
+        "think": false,
+        "format": schema,
+        "options": { "temperature": 0, "num_ctx": 16384 },
+    });
+    post_chat(http, url, model, body).await
+}
+
 /// Llama a /api/chat y devuelve el texto de la respuesta.
 async fn post_chat(http: &reqwest::Client, url: &str, model: &str, mut body: serde_json::Value) -> AppResult<String> {
     let url = base(url);
