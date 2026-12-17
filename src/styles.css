@@ -233,6 +233,16 @@ button.danger { border-color: #7a3a3a; color: #f0a0a0; align-self: flex-start; }
 .trailer-thumb img { width: 100%; height: 100%; object-fit: cover; opacity: 0.85; }
 .trailer-thumb .play { position: absolute; inset: 0; margin: auto; width: 52px; height: 52px; border-radius: 50%; background: rgba(0,0,0,.65); color: #fff; font-size: 22px; display: flex; align-items: center; justify-content: center; }
 .trailer-thumb:hover .play { background: #c4302b; }
+.trailer-carousel { display: flex; flex-direction: column; gap: 6px; }
+.carousel-stage { position: relative; }
+.carousel-arrow { position: absolute; top: 50%; transform: translateY(-50%); width: 34px; height: 34px; padding: 0; border-radius: 50%; border: none; background: rgba(0,0,0,.6); color: #fff; font-size: 22px; line-height: 1; display: flex; align-items: center; justify-content: center; cursor: pointer; opacity: .8; }
+.carousel-arrow:hover, .carousel-arrow:focus-visible { opacity: 1; background: var(--kind, #2dd4bf); color: #0b1418; }
+.carousel-arrow.prev { left: 8px; }
+.carousel-arrow.next { right: 8px; }
+.carousel-foot { display: flex; align-items: center; justify-content: space-between; gap: 8px; }
+.carousel-dots { display: flex; gap: 6px; }
+.carousel-dots .dot { width: 8px; height: 8px; padding: 0; border-radius: 50%; border: none; background: var(--muted); opacity: .45; cursor: pointer; }
+.carousel-dots .dot.active { background: var(--kind, #2dd4bf); opacity: 1; }
 .release { font-size: 13px; color: var(--muted); }
 .release.upcoming { color: var(--warn); font-weight: 600; }
 .card .release { font-size: 12px; }

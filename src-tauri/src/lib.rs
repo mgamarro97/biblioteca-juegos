@@ -49,6 +49,8 @@ const KEY_GGDEALS: &str = "ggdeals.api_key";
 const KEY_GGDEALS_SYNC: &str = "ggdeals.last_sync";
 const KEY_STEAM_ID: &str = "steam.id";
 const KEY_STEAM_SYNC: &str = "steam.last_sync";
+/// Ya se revisaron una vez los juegos de Steam con todos los logros (para marcarlos al 100%).
+const KEY_STEAM_100: &str = "steam.completed_100_checked";
 const KEY_EPIC_REFRESH: &str = "epic.refresh_token";
 const KEY_EPIC_ACCOUNT: &str = "epic.account_id";
 const KEY_EPIC_NAME: &str = "epic.display_name";
@@ -207,6 +209,8 @@ struct SyncResult {
     linked: usize,
     /// No se pudieron leer los logros (por ejemplo, perfil privado).
     achievements_error: Option<String>,
+    /// Juegos marcados como «Completado al 100%» por tener todos los logros.
+    completed100: usize,
 }
 
 #[tauri::command]
@@ -233,22 +237,41 @@ async fn sync_steam(state: State<'_, AppState>) -> AppResult<SyncResult> {
         .db
         .set_setting(KEY_STEAM_SYNC, &db::now().to_string())?;
     let linked = import_excel::reconcile(&state.db)?;
-    let achievements_error = sync_achievements(&state, &key, &id)
-        .await
-        .err()
-        .map(|e| e.to_string());
+    let (completed100, achievements_error) = match sync_achievements(&state, &key, &id).await {
+        Ok((n, e)) => (n, e.map(|e| e.to_string())),
+        Err(e) => (0, Some(e.to_string())),
+    };
     Ok(SyncResult {
         games,
         wishlist,
         wishlist_error,
         linked,
         achievements_error,
+        completed100,
     })
 }
 
-/// Lee los logros de Steam de los juegos jugados desde la última vez (8 a la vez).
-async fn sync_achievements(state: &AppState, key: &str, steam_id: &str) -> AppResult<usize> {
+/// Lee los logros de Steam de los juegos jugados desde la última vez (8 a la vez) y marca como
+/// «Completado al 100%» los que acaban de llegar a todos. Devuelve cuántos se han marcado y, si lo
+/// hubo, el error al leer los logros (los ya leídos se marcan igualmente).
+async fn sync_achievements(
+    state: &AppState,
+    key: &str,
+    steam_id: &str,
+) -> AppResult<(usize, Option<AppError>)> {
     use futures_util::stream::{self, StreamExt};
+    // Solo se marcan los que pasan a tenerlos todos: si luego cambias el estado a mano, se respeta.
+    // La primera vez no hay «antes», así que también se marcan los que ya estaban completos.
+    let first_time = state.db.get_setting(KEY_STEAM_100)?.is_none();
+    let before: std::collections::HashSet<String> = if first_time {
+        Default::default()
+    } else {
+        state
+            .db
+            .all_achievements_ids(steam::PLATFORM)?
+            .into_iter()
+            .collect()
+    };
     let due = state.db.achievements_due(steam::PLATFORM)?;
     type Fetched = (String, AppResult<Option<(i64, i64)>>);
     let results: Vec<Fetched> = stream::iter(due)
@@ -263,7 +286,7 @@ async fn sync_achievements(state: &AppState, key: &str, steam_id: &str) -> AppRe
         .buffer_unordered(8)
         .collect()
         .await;
-    let mut done = 0;
+    let mut error = None;
     for (appid, r) in results {
         match r {
             Ok(Some((unlocked, total))) => {
@@ -273,12 +296,21 @@ async fn sync_achievements(state: &AppState, key: &str, steam_id: &str) -> AppRe
             }
             Ok(None) => state.db.set_achievements(steam::PLATFORM, &appid, 0, 0)?,
             // Perfil privado: es igual para todos los juegos.
-            Err(e @ AppError::Steam(_)) => return Err(e),
+            Err(e @ AppError::Steam(_)) => {
+                error = Some(e);
+                break;
+            }
             Err(_) => continue,
         }
-        done += 1;
     }
-    Ok(done)
+    let mut marked = 0;
+    for appid in state.db.all_achievements_ids(steam::PLATFORM)? {
+        if !before.contains(&appid) && state.db.mark_completed_100(steam::PLATFORM, &appid)? {
+            marked += 1;
+        }
+    }
+    state.db.set_setting(KEY_STEAM_100, "1")?;
+    Ok((marked, error))
 }
 
 /// Página de Epic donde se inicia sesión y se copia el código.
@@ -368,6 +400,7 @@ async fn sync_epic(state: State<'_, AppState>) -> AppResult<SyncResult> {
         wishlist_error: None,
         linked,
         achievements_error: None,
+        completed100: 0,
     })
 }
 
@@ -446,6 +479,7 @@ async fn sync_psn(state: State<'_, AppState>) -> AppResult<SyncResult> {
         wishlist_error: None,
         linked,
         achievements_error,
+        completed100: 0,
     })
 }
 
@@ -513,6 +547,7 @@ async fn sync_nintendo(state: State<'_, AppState>) -> AppResult<SyncResult> {
         wishlist_error: None,
         linked,
         achievements_error: None,
+        completed100: 0,
     })
 }
 
@@ -624,6 +659,7 @@ async fn sync_xbox(state: State<'_, AppState>) -> AppResult<SyncResult> {
         wishlist_error: None,
         linked,
         achievements_error: None,
+        completed100: 0,
     })
 }
 
@@ -2417,6 +2453,26 @@ async fn refresh(state: &AppState, platform: &str, external_id: &str) -> AppResu
                 },
             ),
             Err(e) => report.missing.push(format!("ficha ({e})")),
+        }
+    } else if kind == kinds::GAME
+        && !item.is_wish
+        && let Some(m) = meta.as_mut()
+        && let Some((id, secret)) = igdb_credentials(&state.db)?
+    {
+        // Ficha elegida antes: se vuelven a leer sus vídeos (puede haber tráileres nuevos).
+        match state
+            .igdb
+            .videos(&state.http, &id, &secret, m.igdb_id)
+            .await
+        {
+            Ok(videos) => {
+                if !videos.is_empty() {
+                    report.updated.push("vídeos de IGDB".into());
+                }
+                m.videos = Some(videos);
+                state.db.set_meta(&platform, &external_id, m)?;
+            }
+            Err(e) => report.missing.push(format!("vídeos de IGDB ({e})")),
         }
     }
 

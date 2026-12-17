@@ -21,7 +21,8 @@ No lanza ni instala juegos. Todo se guarda en local, en una base SQLite dentro d
   películas cuyo nombre no coincide exactamente (por ejemplo, escrito en inglés) se proponen con las 3 fichas más
   parecidas para elegir con un clic.
 - Tráileres de YouTube y fecha de salida; los early access cuentan como no salidos hasta la 1.0. En deseados, la fecha
-  de salida y la de la 1.0 de los early access se rellenan solas al sincronizar.
+  de salida y la de la 1.0 de los early access se rellenan solas al sincronizar. En los juegos con ficha de IGDB,
+  sus tráileres y vídeos se muestran en un carrusel en la ficha.
 - Filtros con casillas por plataforma, consola, servicio, estado y etiqueta: empiezan con todo marcado, se
   desmarca lo que no quieres ver, **Marcar todo** lo recupera y **solo** (al pasar el ratón) deja una única opción.
   Además, "Más filtros" (ya a la venta, early access, aún no disponible, **instalados**).
@@ -55,7 +56,7 @@ No lanza ni instala juegos. Todo se guarda en local, en una base SQLite dentro d
 
 | Fuente | Biblioteca | Horas | Deseados |
 |---|---|---|---|
-| Steam | ✅ | ✅ | ✅ (con precio y descuento) |
+| Steam | ✅ | ✅ (+ logros) | ✅ (con precio y descuento) |
 | Epic Games | ✅ | ✅ | — |
 | PlayStation (PS4/PS5) | ✅ | ✅ (+ trofeos) | — |
 | Xbox | ✅ | ✅ (+ logros) | — |
@@ -95,7 +96,8 @@ npm run tauri build    # crear el instalador
 2. En **Ajustes** (icono ⚙ arriba a la derecha), pega la clave y tu perfil (SteamID64, URL del perfil o tu nombre de URL personalizada).
 3. Pulsa **Sincronizar biblioteca y deseados**.
 
-La clave se guarda solo en la base local. Las horas de Steam son el total de la cuenta.
+La clave se guarda solo en la base local. Las horas de Steam son el total de la cuenta. Al sincronizar se leen
+los logros: los juegos con todos pasan solos a **Completado al 100%**.
 
 ## Epic Games
 

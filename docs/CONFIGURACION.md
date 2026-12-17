@@ -58,6 +58,10 @@ npm run tauri build    # crea el instalador en src-tauri/target/release/bundle
 3. En la app, ve a **Ajustes (⚙) → Steam**, pega la clave y el perfil y pulsa **Guardar**.
 4. Pulsa **Sincronizar biblioteca y deseados**.
 
+Al sincronizar también se leen los logros de los juegos que has jugado desde la última vez. Si un juego tiene
+todos los logros, queda como **Completado al 100%** (con el año de la última partida si no tenía año). Solo se
+marca al llegar al 100%: si después le cambias el estado a mano, se respeta.
+
 Si Steam no devuelve juegos o deseados, revisa la privacidad de tu perfil en
 <https://steamcommunity.com/my/edit/settings>: "Detalles de juegos" debe estar en Público. Con la clave de tu propia
 cuenta normalmente no hace falta, pero la lista de deseados sí lo necesita a veces.
@@ -255,6 +259,9 @@ enlace con **Editar**.
   (si no las tiene), dónde verlo (series y películas), el tráiler y la fecha de salida. Cada parte va por su lado:
   si una falla, las demás se guardan, y debajo del botón se ve qué se ha conseguido y qué no.
 - La miniatura del tráiler abre el visor (Esc para cerrar); **Abrir en YouTube** lo abre en el navegador.
+- En los juegos con ficha de IGDB salen también los vídeos de esa ficha (tráileres primero, luego gameplays y
+  demás). Si hay más de uno se ven en carrusel: flechas a los lados, puntos debajo, y en el visor ← y → pasan de
+  vídeo. No hace falta el modelo de IA. Para fichas elegidas antes de esta versión, pulsa **Actualizar todo**.
 - La fecha de salida sale en todas las tarjetas y fichas. Si la ficha de IGDB o TMDB tiene la fecha exacta, manda
   sobre la de la búsqueda; si solo tiene el año, se usa el año.
 - Las fechas futuras se resaltan ("Sale en marzo de 2027", "Se estrena el …").

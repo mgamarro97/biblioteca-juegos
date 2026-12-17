@@ -88,6 +88,7 @@ CREATE TABLE IF NOT EXISTS game_meta (
     summary      TEXT,
     platforms    TEXT,
     release_date TEXT,
+    videos       TEXT,
     PRIMARY KEY (platform, external_id)
 );
 -- Tráiler de YouTube y fecha de salida de un juego (buscados con el modelo local o puestos a mano).
@@ -338,6 +339,20 @@ pub struct GameMeta {
     /// Otros nombres del juego (traducciones, regiones). Solo para buscar; no se guarda.
     #[serde(default)]
     pub aliases: Vec<String>,
+    /// Vídeos de YouTube de la ficha de IGDB (tráileres primero). `None` si no se han leído
+    /// todavía (fichas guardadas antes de esta versión, o de TMDB).
+    #[serde(default)]
+    pub videos: Option<Vec<Video>>,
+}
+
+/// Vídeo de YouTube de una ficha.
+#[derive(Debug, Clone, Serialize, Deserialize, PartialEq)]
+#[serde(rename_all = "camelCase")]
+pub struct Video {
+    /// Identificador del vídeo en YouTube.
+    pub id: String,
+    /// Nombre que le da IGDB («Launch Trailer», «Gameplay»…).
+    pub name: Option<String>,
 }
 
 /// Elemento quitado de las vistas.
@@ -425,6 +440,7 @@ fn migrate(conn: &Connection) -> AppResult<()> {
         ("trailer", "early_access", "INTEGER"),
         ("user_data", "excel_year", "INTEGER"),
         ("user_data", "title_override", "TEXT"),
+        ("game_meta", "videos", "TEXT"),
     ];
     for (table, col, ty) in wanted {
         let exists: bool = conn.query_row(
@@ -582,7 +598,8 @@ impl Db {
                     COALESCE(md.at, CAST(strftime('%s', printf('%04d-01-01', u.excel_year), 'utc') AS INTEGER), g.last_played),
                     (SELECT data FROM episodes e WHERE e.platform = g.platform AND e.external_id = g.external_id),
                     ach.unlocked, ach.total,
-                    (SELECT data FROM hltb h WHERE h.platform = g.platform AND h.external_id = g.external_id)
+                    (SELECT data FROM hltb h WHERE h.platform = g.platform AND h.external_id = g.external_id),
+                    m.videos
              FROM games g
              LEFT JOIN modified md ON md.platform = g.platform AND md.external_id = g.external_id
              LEFT JOIN achievements ach ON ach.platform = g.platform AND ach.external_id = g.external_id
@@ -647,6 +664,9 @@ impl Db {
                         summary: r.get(17)?,
                         platforms: split_list(r.get(18)?),
                         aliases: Vec::new(),
+                        videos: r
+                            .get::<_, Option<String>>(33)?
+                            .and_then(|j| serde_json::from_str(&j).ok()),
                     }),
                     None => None,
                 },
@@ -845,6 +865,34 @@ impl Db {
         Ok(())
     }
 
+    /// Juegos de la tienda con todos los logros según los últimos datos leídos.
+    pub fn all_achievements_ids(&self, platform: &str) -> AppResult<Vec<String>> {
+        let conn = self.conn();
+        let mut stmt = conn.prepare(
+            "SELECT external_id FROM achievements
+             WHERE platform = ?1 AND total > 0 AND unlocked >= total",
+        )?;
+        let rows = stmt.query_map(params![platform], |r| r.get(0))?;
+        Ok(rows.collect::<Result<_, _>>()?)
+    }
+
+    /// Marca el juego como «Completado al 100%». Si no tenía año de completado, toma el de su última
+    /// partida (o el actual). Devuelve `false` si ya lo estaba o el juego no existe.
+    pub fn mark_completed_100(&self, platform: &str, external_id: &str) -> AppResult<bool> {
+        let changed = self.conn().execute(
+            "INSERT INTO user_data (platform, external_id, status, completed_year)
+             SELECT g.platform, g.external_id, 'completado_100',
+                    CAST(strftime('%Y', COALESCE(g.last_played, ?3), 'unixepoch') AS INTEGER)
+             FROM games g WHERE g.platform = ?1 AND g.external_id = ?2
+             ON CONFLICT(platform, external_id) DO UPDATE SET
+               status = 'completado_100',
+               completed_year = COALESCE(user_data.completed_year, excluded.completed_year)
+             WHERE user_data.status IS NOT 'completado_100'",
+            params![platform, external_id, now()],
+        )?;
+        Ok(changed > 0)
+    }
+
     pub fn set_hltb(
         &self,
         platform: &str,
@@ -973,8 +1021,8 @@ impl Db {
             params![from.0, from.1, to.0, to.1],
         )?;
         tx.execute(
-            "INSERT OR IGNORE INTO game_meta (platform, external_id, igdb_id, name, cover_url, release_year, genres, summary, platforms, release_date)
-             SELECT ?3, ?4, igdb_id, name, cover_url, release_year, genres, summary, platforms, release_date
+            "INSERT OR IGNORE INTO game_meta (platform, external_id, igdb_id, name, cover_url, release_year, genres, summary, platforms, release_date, videos)
+             SELECT ?3, ?4, igdb_id, name, cover_url, release_year, genres, summary, platforms, release_date, videos
              FROM game_meta WHERE platform = ?1 AND external_id = ?2",
             params![from.0, from.1, to.0, to.1],
         )?;
@@ -1129,8 +1177,8 @@ impl Db {
 
     pub fn set_meta(&self, platform: &str, external_id: &str, meta: &GameMeta) -> AppResult<()> {
         self.conn().execute(
-            "INSERT OR REPLACE INTO game_meta (platform, external_id, igdb_id, name, cover_url, release_year, genres, summary, platforms, release_date)
-             VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10)",
+            "INSERT OR REPLACE INTO game_meta (platform, external_id, igdb_id, name, cover_url, release_year, genres, summary, platforms, release_date, videos)
+             VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11)",
             params![
                 platform,
                 external_id,
@@ -1141,7 +1189,10 @@ impl Db {
                 join_list(&meta.genres),
                 meta.summary,
                 join_list(&meta.platforms),
-                meta.release_date
+                meta.release_date,
+                meta.videos
+                    .as_ref()
+                    .map(|v| serde_json::to_string(v).unwrap_or_default())
             ],
         )?;
         // Ya tiene ficha: sobran los candidatos.
@@ -1764,6 +1815,7 @@ mod tests {
             summary: None,
             platforms: Vec::new(),
             aliases: Vec::new(),
+            videos: None,
         };
         db.set_candidates("manual_serie", "a", &[meta(1), meta(2)])
             .unwrap();
@@ -1782,6 +1834,43 @@ mod tests {
         assert_eq!(pending[0].2[0].igdb_id, 5);
         db.delete_game("manual_serie", "a").unwrap();
         assert!(db.pending_candidates().unwrap().is_empty());
+    }
+
+    #[test]
+    fn marks_completed_100_from_achievements() {
+        let db = Db::open_in_memory().unwrap();
+        let mut g = game("1", "Uno", 60);
+        g.last_played = Some(1_700_000_000); // noviembre de 2023
+        db.replace_games("steam", &[g, game("2", "Dos", 60)])
+            .unwrap();
+        db.set_achievements("steam", "1", 10, 10).unwrap();
+        db.set_achievements("steam", "2", 3, 10).unwrap();
+        assert_eq!(
+            db.all_achievements_ids("steam").unwrap(),
+            vec!["1".to_string()]
+        );
+        db.set_status("steam", "1", Some("jugando")).unwrap();
+        assert!(db.mark_completed_100("steam", "1").unwrap());
+        let uno = db
+            .list_games()
+            .unwrap()
+            .into_iter()
+            .find(|g| g.external_id == "1")
+            .unwrap();
+        assert_eq!(uno.status.as_deref(), Some("completado_100"));
+        assert_eq!(uno.completed_year, Some(2023));
+        // Ya lo estaba: no cuenta como cambio y respeta el año puesto a mano.
+        db.set_completed_year("steam", "1", Some(2024)).unwrap();
+        assert!(!db.mark_completed_100("steam", "1").unwrap());
+        let uno = db
+            .list_games()
+            .unwrap()
+            .into_iter()
+            .find(|g| g.external_id == "1")
+            .unwrap();
+        assert_eq!(uno.completed_year, Some(2024));
+        // Un juego que no existe no se crea.
+        assert!(!db.mark_completed_100("steam", "99").unwrap());
     }
 
     #[test]
@@ -2079,6 +2168,10 @@ mod tests {
             summary: None,
             platforms: vec!["GBA".into()],
             aliases: vec![],
+            videos: Some(vec![Video {
+                id: "abc123".into(),
+                name: Some("Trailer".into()),
+            }]),
         };
         db.set_meta("manual", "golden sun", &meta).unwrap();
         db.set_console("manual", "golden sun", Some("GBA")).unwrap();

@@ -242,6 +242,14 @@ export interface GameMeta {
   summary: string | null;
   platforms: string[];
   aliases?: string[];
+  /** Vídeos de YouTube de la ficha de IGDB, con los tráileres primero. `null` si no se han leído. */
+  videos?: Video[] | null;
+}
+
+export interface Video {
+  /** Identificador del vídeo en YouTube. */
+  id: string;
+  name: string | null;
 }
 
 /** Serie o película sin ficha con las fichas parecidas que encontró TMDB, para elegir la buena. */
@@ -570,6 +578,8 @@ export interface SyncResult {
   wishlistError: string | null;
   achievementsError?: string | null;
   linked: number;
+  /** Juegos marcados como «Completado al 100%» por tener todos los logros (solo Steam). */
+  completed100?: number;
 }
 
 /** Horas que se muestran: las manuales mandan sobre las de la tienda. */

@@ -75,6 +75,7 @@ pub fn parse_search(body: &str, genres: &HashMap<i64, String>) -> AppResult<Vec<
                 summary: i.overview.filter(|o| !o.trim().is_empty()),
                 platforms: Vec::new(),
                 aliases: original.into_iter().collect(),
+                videos: None,
             })
         })
         .collect())
