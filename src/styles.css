@@ -154,3 +154,7 @@ input[type="checkbox"] { -webkit-appearance: auto; appearance: auto; }
 .add-item { display: flex; gap: 6px; margin-left: auto; }
 .empty .add-item { justify-content: center; margin: 16px auto 0; }
 button.danger { border-color: #7a3a3a; color: #f0a0a0; align-self: flex-start; }
+.p-progress { background: #3a2f52; }
+.progress-row { display: grid; grid-template-columns: 1fr 1fr auto; gap: 8px; align-items: end; }
+.progress-row label { display: flex; flex-direction: column; gap: 4px; color: var(--muted); }
+.progress-row input { color: var(--text); width: 100%; }

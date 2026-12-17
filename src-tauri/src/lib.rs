@@ -268,6 +268,17 @@ fn clear_metadata(state: State<'_, AppState>, platform: String, external_id: Str
 }
 
 #[tauri::command]
+fn set_progress(
+    state: State<'_, AppState>,
+    platform: String,
+    external_id: String,
+    season: Option<i64>,
+    episode: Option<i64>,
+) -> AppResult<()> {
+    state.db.set_progress(&platform, &external_id, season, episode)
+}
+
+#[tauri::command]
 fn set_console(state: State<'_, AppState>, platform: String, external_id: String, console: Option<String>) -> AppResult<()> {
     state.db.set_console(&platform, &external_id, console.as_deref())
 }
@@ -437,6 +448,7 @@ pub fn run() {
             apply_metadata,
             clear_metadata,
             set_console,
+            set_progress,
             fetch_missing_metadata,
             remove_wish,
             fetch_missing_covers,

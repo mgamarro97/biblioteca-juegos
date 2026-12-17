@@ -81,6 +81,8 @@ export interface Game {
   playtimeOverrideMinutes: number | null;
   notes: string | null;
   console: string | null;
+  season: number | null;
+  episode: number | null;
   tags: string[];
   meta: GameMeta | null;
 }
@@ -182,8 +184,17 @@ export function effectiveMinutes(g: Game): number {
   return g.playtimeOverrideMinutes ?? g.playtimeMinutes;
 }
 
+/** Progreso de una serie: "T2 · Cap. 5", "T4", "Cap. 134" o null. */
+export function progressLabel(g: Game): string | null {
+  const parts = [g.season != null ? `T${g.season}` : null, g.episode != null ? `Cap. ${g.episode}` : null];
+  const text = parts.filter(Boolean).join(" · ");
+  return text || null;
+}
+
 /** Etiqueta de origen de un juego: la consola si la sabemos, si no la tienda. */
-export function sourceLabel(g: Game): string {
+export function sourceLabel(g: Game): string | null {
+  // En series se muestra el progreso en lugar del origen; sin progreso, nada (salvo tiendas).
+  if (g.kind === "serie") return progressLabel(g) ?? (isLocal(g.platform) ? null : PLATFORM_LABELS[g.platform] ?? g.platform);
   if (isLocal(g.platform) && g.console) return g.console;
   return PLATFORM_LABELS[g.platform] ?? g.platform;
 }
@@ -226,6 +237,8 @@ export const api = {
   applyMetadata: (k: Key, meta: GameMeta) => invoke<void>("apply_metadata", { ...k, meta }),
   clearMetadata: (k: Key) => invoke<void>("clear_metadata", { ...k }),
   setConsole: (k: Key, console: string | null) => invoke<void>("set_console", { ...k, console }),
+  setProgress: (k: Key, season: number | null, episode: number | null) =>
+    invoke<void>("set_progress", { ...k, season, episode }),
   fetchMissingMetadata: (kind: Kind) =>
     invoke<{ found: number; notFound: number }>("fetch_missing_metadata", { kind }),
   linkExcelGames: () => invoke<number>("link_excel_games"),

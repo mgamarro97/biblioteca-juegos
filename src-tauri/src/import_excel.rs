@@ -140,6 +140,8 @@ struct ExcelRow {
     hours: Option<f64>,
     status: Option<&'static str>,
     note: Option<String>,
+    season: Option<i64>,
+    episode: Option<i64>,
     warnings: Vec<String>,
 }
 
@@ -192,6 +194,19 @@ pub fn split_season(title: &str) -> (String, Option<String>) {
     (title.trim().to_owned(), None)
 }
 
+/// Última temporada de un texto como "S2-S4", "S4/5/6/7/8" o "S2, S3".
+pub fn last_season(text: &str) -> Option<i64> {
+    text.split(|c: char| !c.is_ascii_digit()).filter(|p| !p.is_empty()).filter_map(|p| p.parse().ok()).next_back()
+}
+
+/// Capítulo en textos como "HASTA EL 134", "CAP 2" o "EP 12".
+pub fn episode_from_text(text: &str) -> Option<i64> {
+    let upper = text.to_uppercase();
+    let rest = ["HASTA EL", "CAP", "EP"].iter().find_map(|k| upper.find(k).map(|i| &upper[i + k.len()..]))?;
+    let digits: String = rest.trim_start_matches(|c: char| !c.is_ascii_digit()).chars().take_while(|c| c.is_ascii_digit()).collect();
+    digits.parse().ok()
+}
+
 fn rows_from_sheet(sheet: &Sheet, current_year: i32) -> Vec<ExcelRow> {
     let Some(year) = is_year_sheet(&sheet.name) else { return Vec::new() };
     let columns = sheet_columns(sheet);
@@ -208,6 +223,7 @@ fn rows_from_sheet(sheet: &Sheet, current_year: i32) -> Vec<ExcelRow> {
                 continue;
             }
             let mut warnings = Vec::new();
+            let (mut season, mut episode) = (None, None);
             let next = row.cell(col + 1).map(|c| &c.value);
             let (title, mut note, status, hours) = if kind == kinds::GAME {
                 let status = status_from_fill(a.fill);
@@ -241,15 +257,20 @@ fn rows_from_sheet(sheet: &Sheet, current_year: i32) -> Vec<ExcelRow> {
                 } else {
                     status_from_fill(a.fill)
                 };
-                let note = match next {
+                let mut note = match next {
                     Some(Value::Text(t)) if !t.trim().is_empty() => Some(t.trim().to_owned()),
-                    Some(Value::Number(n)) if kind == kinds::SERIES && *n > 0.0 && *n < 500.0 => {
-                        Some(format!("{n} ep."))
-                    }
                     _ => None,
                 };
-                let (title, season) = if kind == kinds::SERIES { split_season(&raw) } else { (raw, None) };
-                let note = match (season, note) {
+                if kind == kinds::SERIES {
+                    // Capítulo por el que vas: número en la columna EP o "HASTA EL 134" / "CAP 2" en la nota.
+                    episode = match next {
+                        Some(Value::Number(n)) if *n >= 1.0 && *n < 5000.0 && n.fract() == 0.0 => Some(*n as i64),
+                        _ => note.as_deref().and_then(episode_from_text),
+                    };
+                }
+                let (title, season_text) = if kind == kinds::SERIES { split_season(&raw) } else { (raw, None) };
+                season = season_text.as_deref().and_then(last_season);
+                let note = match (season_text, note.take()) {
                     (Some(s), Some(n)) => Some(format!("{s} ({n})")),
                     (Some(s), None) => Some(s),
                     (None, n) => n,
@@ -260,7 +281,7 @@ fn rows_from_sheet(sheet: &Sheet, current_year: i32) -> Vec<ExcelRow> {
                 continue;
             }
             note = note.filter(|n| !n.is_empty());
-            out.push(ExcelRow { year, kind, tag, title, hours, status, note, warnings });
+            out.push(ExcelRow { year, kind, tag, title, hours, status, note, season, episode, warnings });
         }
     }
     out
@@ -287,6 +308,8 @@ pub struct ImportEntry {
     pub status: Option<String>,
     pub completed_year: Option<i32>,
     pub notes: Option<String>,
+    pub season: Option<i64>,
+    pub episode: Option<i64>,
     pub matches: Vec<MatchRef>,
     pub warnings: Vec<String>,
 }
@@ -359,6 +382,9 @@ pub fn build_preview_at(sheets: &[Sheet], library: &[GameView], current_year: i3
                     platform_minutes: g.playtime_minutes,
                 })
                 .collect();
+            // Progreso: el de la última fila que diga algo.
+            let season = rows.iter().rev().find_map(|r| r.season);
+            let episode = rows.iter().rev().find(|r| r.season.is_some() || r.episode.is_some()).and_then(|r| r.episode);
             let mut tags: Vec<String> = rows.iter().filter_map(|r| r.tag.map(str::to_owned)).collect();
             tags.dedup();
             ImportEntry {
@@ -371,6 +397,8 @@ pub fn build_preview_at(sheets: &[Sheet], library: &[GameView], current_year: i3
                 status,
                 completed_year,
                 notes: (!notes.is_empty()).then(|| notes.join(" · ")),
+                season,
+                episode,
                 matches,
                 warnings: rows.iter().flat_map(|r| r.warnings.clone()).collect(),
             }
@@ -456,6 +484,9 @@ pub fn apply(db: &Db, preview: &ImportPreview) -> AppResult<ImportSummary> {
             }
             for t in &e.tags {
                 db.add_tag(&platform, &id, t)?;
+            }
+            if e.season.is_some() || e.episode.is_some() {
+                db.set_progress(&platform, &id, e.season, e.episode)?;
             }
             // Las horas de la tienda son el total real: solo se usan las del Excel si la tienda no tiene.
             match (e.hours, platform_minutes) {
@@ -570,6 +601,8 @@ mod tests {
             playtime_override_minutes: None,
             notes: None,
             console: None,
+            season: None,
+            episode: None,
             tags: vec![],
             meta: None,
         }
@@ -752,12 +785,14 @@ mod tests {
         let community = get(kinds::SERIES, "Community");
         assert_eq!(community.years, vec![2024, 2025]);
         assert_eq!(community.completed_year, Some(2025));
-        assert_eq!(community.notes.as_deref(), Some("2024: S2-S4 (6 ep.) · 2025: S5"));
+        assert_eq!(community.notes.as_deref(), Some("2024: S2-S4 · 2025: S5"));
+        assert_eq!((community.season, community.episode), (Some(5), None));
         assert!(community.tags.is_empty());
 
         let frieren = get(kinds::SERIES, "Frieren");
         assert_eq!(frieren.tags, vec!["anime"]);
         assert_eq!(frieren.status.as_deref(), Some("jugando"));
+        assert_eq!((frieren.season, frieren.episode), (Some(1), None));
         assert_eq!(get(kinds::SERIES, "Dandadan").status.as_deref(), Some("sin_empezar"));
 
         let db = Db::open_in_memory().unwrap();
@@ -767,6 +802,17 @@ mod tests {
         let fr = games.iter().find(|g| g.title == "Frieren").unwrap();
         assert_eq!(fr.platform, "manual_serie");
         assert_eq!(fr.tags, vec!["anime"]);
+        assert_eq!(fr.season, Some(1));
+    }
+
+    #[test]
+    fn progress_from_text() {
+        assert_eq!(last_season("S2-S4"), Some(4));
+        assert_eq!(last_season("S4/5/6/7/8"), Some(8));
+        assert_eq!(last_season("S2, S3"), Some(3));
+        assert_eq!(episode_from_text("HASTA EL 134"), Some(134));
+        assert_eq!(episode_from_text("CAP 2"), Some(2));
+        assert_eq!(episode_from_text("ALGUN DÍA"), None);
     }
 
     #[test]

@@ -33,6 +33,15 @@ export default function GameDetail({ kind, game, allTags, onClose, onChanged, on
     game.playtimeOverrideMinutes != null ? String(Math.round((game.playtimeOverrideMinutes / 60) * 100) / 100) : "",
   );
   const [notes, setNotes] = useState(game.notes ?? "");
+  const [season, setSeason] = useState(game.season?.toString() ?? "");
+  const [episode, setEpisode] = useState(game.episode?.toString() ?? "");
+  const num = (v: string) => (v.trim() ? Math.max(0, Math.floor(Number(v))) : null);
+  const saveProgress = (s = season, e = episode) => run(() => api.setProgress(k, num(s), num(e)));
+  const nextEpisode = () => {
+    const e = String((num(episode) ?? 0) + 1);
+    setEpisode(e);
+    saveProgress(season, e);
+  };
   const [newTag, setNewTag] = useState("");
   const [searchText, setSearchText] = useState<string | null>(null);
   const [results, setResults] = useState<GameMeta[] | null>(null);
@@ -103,7 +112,9 @@ export default function GameDetail({ kind, game, allTags, onClose, onChanged, on
       <Cover url={game.coverUrl} title={game.title} />
       <h2>{game.title}</h2>
       <p className="meta">
-        <span className={`platform p-${game.platform}`}>{sourceLabel(game)}</span>
+        {sourceLabel(game) && (
+          <span className={`platform p-${kind === "serie" ? "progress" : game.platform}`}>{sourceLabel(game)}</span>
+        )}
         {game.meta?.releaseYear && <span>{game.meta.releaseYear}</span>}
         {isGame && !game.platform.startsWith("manual") && !isOwn(game.platform) && (
           <span>{formatHours(game.playtimeMinutes)} según la tienda</span>
@@ -179,6 +190,36 @@ export default function GameDetail({ kind, game, allTags, onClose, onChanged, on
           ))}
         </select>
       </label>
+      )}
+
+      {kind === "serie" && (
+        <div className="progress-row">
+          <label>
+            Temporada
+            <input
+              type="number"
+              min={0}
+              value={season}
+              onChange={(e) => setSeason(e.target.value)}
+              onBlur={() => saveProgress()}
+              onKeyDown={(e) => e.key === "Enter" && saveProgress()}
+            />
+          </label>
+          <label>
+            Capítulo
+            <input
+              type="number"
+              min={0}
+              value={episode}
+              onChange={(e) => setEpisode(e.target.value)}
+              onBlur={() => saveProgress()}
+              onKeyDown={(e) => e.key === "Enter" && saveProgress()}
+            />
+          </label>
+          <button onClick={nextEpisode} title="Siguiente capítulo">
+            +1 cap.
+          </button>
+        </div>
       )}
 
       <label>

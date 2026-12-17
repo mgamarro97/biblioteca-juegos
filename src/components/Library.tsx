@@ -200,7 +200,9 @@ export default function Library({ kind, games, tags, onChanged, onError }: Props
                     {g.title}
                   </span>
                   <span className="meta">
-                    <span className={`platform p-${g.platform}`}>{sourceLabel(g)}</span>
+                    {sourceLabel(g) && (
+                      <span className={`platform p-${g.kind === "serie" ? "progress" : g.platform}`}>{sourceLabel(g)}</span>
+                    )}
                     {isGame && <span>{formatHours(effectiveMinutes(g))}</span>}
                     {!isGame && g.meta?.releaseYear && <span>{g.meta.releaseYear}</span>}
                   </span>

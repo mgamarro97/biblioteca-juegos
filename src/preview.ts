@@ -66,6 +66,8 @@ function sample(
     playtimeOverrideMinutes: null,
     notes: null,
     console: null,
+    season: null,
+    episode: null,
     tags,
     meta: null,
   };
@@ -235,6 +237,12 @@ export async function previewInvoke<T>(cmd: string, args: Args = {}): Promise<T>
       return r(undefined);
     case "save_tmdb_settings":
       return onlyInApp("Conectar TMDB");
+    case "set_progress":
+      await update(args, (g) => {
+        g.season = (args.season as number | null) ?? null;
+        g.episode = (args.episode as number | null) ?? null;
+      });
+      return r(undefined);
     case "set_console":
       await update(args, (g) => (g.console = (args.console as string | null) || null));
       return r(undefined);

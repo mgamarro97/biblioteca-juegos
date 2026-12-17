@@ -133,6 +133,8 @@ pub struct GameView {
     pub playtime_override_minutes: Option<i64>,
     pub notes: Option<String>,
     pub console: Option<String>,
+    pub season: Option<i64>,
+    pub episode: Option<i64>,
     pub tags: Vec<String>,
     pub meta: Option<GameMeta>,
 }
@@ -193,6 +195,8 @@ fn migrate(conn: &Connection) -> AppResult<()> {
         ("user_data", "completed_year", "INTEGER"),
         ("user_data", "playtime_override_minutes", "INTEGER"),
         ("user_data", "console", "TEXT"),
+        ("user_data", "season", "INTEGER"),
+        ("user_data", "episode", "INTEGER"),
         ("wishlist", "console", "TEXT"),
     ];
     for (table, col, ty) in wanted {
@@ -324,7 +328,8 @@ impl Db {
                     u.status, u.completed_year, u.playtime_override_minutes, u.notes,
                     (SELECT group_concat(t.name, char(31)) FROM game_tags gt JOIN tags t ON t.id = gt.tag_id
                       WHERE gt.platform = g.platform AND gt.external_id = g.external_id),
-                    u.console, m.igdb_id, m.name, m.cover_url, m.release_year, m.genres, m.summary, m.platforms
+                    u.console, m.igdb_id, m.name, m.cover_url, m.release_year, m.genres, m.summary, m.platforms,
+                    u.season, u.episode
              FROM games g
              LEFT JOIN user_data u ON u.platform = g.platform AND u.external_id = g.external_id
              LEFT JOIN game_meta m ON m.platform = g.platform AND m.external_id = g.external_id
@@ -351,6 +356,8 @@ impl Db {
                 notes: r.get(9)?,
                 tags,
                 console: r.get(11)?,
+                season: r.get(19)?,
+                episode: r.get(20)?,
                 meta: match r.get::<_, Option<i64>>(12)? {
                     Some(igdb_id) => Some(GameMeta {
                         igdb_id,
@@ -488,8 +495,8 @@ impl Db {
         let mut conn = self.conn();
         let tx = conn.transaction()?;
         tx.execute(
-            "INSERT INTO user_data (platform, external_id, status, completed_year, notes, console, playtime_override_minutes)
-             SELECT ?3, ?4, u.status, u.completed_year, u.notes, u.console,
+            "INSERT INTO user_data (platform, external_id, status, completed_year, notes, console, season, episode, playtime_override_minutes)
+             SELECT ?3, ?4, u.status, u.completed_year, u.notes, u.console, u.season, u.episode,
                     CASE WHEN COALESCE(t.playtime_minutes, 0) = 0
                          THEN COALESCE(u.playtime_override_minutes, NULLIF(f.playtime_minutes, 0)) END
              FROM (SELECT ?1 AS platform, ?2 AS external_id) k
@@ -502,6 +509,8 @@ impl Db {
                completed_year = COALESCE(user_data.completed_year, excluded.completed_year),
                notes = COALESCE(user_data.notes, excluded.notes),
                console = COALESCE(user_data.console, excluded.console),
+               season = COALESCE(user_data.season, excluded.season),
+               episode = COALESCE(user_data.episode, excluded.episode),
                playtime_override_minutes = COALESCE(user_data.playtime_override_minutes, excluded.playtime_override_minutes)",
             params![from.0, from.1, to.0, to.1],
         )?;
@@ -566,6 +575,18 @@ impl Db {
         self.conn().execute(
             "DELETE FROM game_meta WHERE platform = ?1 AND external_id = ?2",
             params![platform, external_id],
+        )?;
+        Ok(())
+    }
+
+    pub fn set_progress(&self, platform: &str, external_id: &str, season: Option<i64>, episode: Option<i64>) -> AppResult<()> {
+        if season.is_some_and(|s| s < 0) || episode.is_some_and(|e| e < 0) {
+            return Err(AppError::Invalid("La temporada y el capítulo no pueden ser negativos".into()));
+        }
+        self.conn().execute(
+            "INSERT INTO user_data (platform, external_id, season, episode) VALUES (?1, ?2, ?3, ?4)
+             ON CONFLICT(platform, external_id) DO UPDATE SET season = excluded.season, episode = excluded.episode",
+            params![platform, external_id, season, episode],
         )?;
         Ok(())
     }
@@ -853,6 +874,10 @@ mod tests {
         assert!(db.add_own_item("pelicula", "AKIRA").is_err());
         let kinds: Vec<String> = db.list_games().unwrap().into_iter().map(|g| g.kind).collect();
         assert_eq!(kinds, vec!["pelicula", "serie"]);
+        db.set_progress("propio_serie", "akira", Some(2), Some(5)).unwrap();
+        assert!(db.set_progress("propio_serie", "akira", Some(-1), None).is_err());
+        let s = db.list_games().unwrap().into_iter().find(|g| g.kind == "serie").unwrap();
+        assert_eq!((s.season, s.episode), (Some(2), Some(5)));
     }
 
     #[test]
