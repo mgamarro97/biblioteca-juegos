@@ -17,24 +17,36 @@ const PLACEHOLDERS: Record<Kind, string> = {
 };
 
 const EXAMPLES: Record<Kind, string> = {
-  juego: "Por ejemplo: «Me pasé Celeste en Switch al 100%, unas 30 horas» o «He dejado Hades II en pausa».",
-  serie: "Por ejemplo: «Voy por el capítulo 3 de la segunda de Severance» o «Ya terminé Andor».",
+  juego:
+    "Por ejemplo: «Me pasé Celeste en Switch al 100%, unas 30 horas», «He dejado Hades II en pausa» o, si algo está mal, «La portada de Hades es de otro juego» o «Hollow Knight Silksong salió el 4 de septiembre de 2025».",
+  serie:
+    "Por ejemplo: «Voy por el capítulo 3 de la segunda de Severance», «Ya terminé Andor» o «El nombre bueno es The Bear».",
   pelicula: "Por ejemplo: «Quiero ver Dune parte dos» o «Anoche vi Akira».",
 };
 
 /** Chat con el modelo local para añadir, cambiar, borrar o fusionar títulos con un mensaje. */
-export default function LibraryAssistant({ kind, onChanged }: { kind: Kind; onChanged: () => Promise<void> }) {
+export default function LibraryAssistant({
+  kind,
+  onChanged,
+}: {
+  kind: Kind;
+  onChanged: () => Promise<void>;
+}) {
   const [input, setInput] = useState("");
   const [busy, setBusy] = useState(false);
   const [turns, setTurns] = useState<Turn[]>([]);
 
-  const update = (i: number, t: Partial<Turn>) => setTurns((all) => all.map((x, j) => (j === i ? { ...x, ...t } : x)));
+  const update = (i: number, t: Partial<Turn>) =>
+    setTurns((all) => all.map((x, j) => (j === i ? { ...x, ...t } : x)));
 
   const apply = async (i: number, actions: AssistantAction[]) => {
     setBusy(true);
     update(i, { pending: false });
     try {
-      const results = await api.assistantApply(kind, actions.filter((a) => !a.error));
+      const results = await api.assistantApply(
+        kind,
+        actions.filter((a) => !a.error),
+      );
       update(i, { results });
       await onChanged();
     } catch (e) {
@@ -55,7 +67,9 @@ export default function LibraryAssistant({ kind, onChanged }: { kind: Kind; onCh
     try {
       const actions = await api.assistantPlan(kind, message);
       const valid = actions.filter((a) => !a.error);
-      const risky = valid.some((a) => a.action === "delete" || a.action === "merge");
+      const risky = valid.some(
+        (a) => a.action === "delete" || a.action === "merge",
+      );
       update(i, { actions, pending: valid.length > 0 && risky });
       // Añadir y cambiar se aplican directamente; borrar y fusionar esperan confirmación.
       if (valid.length > 0 && !risky) {
@@ -81,56 +95,105 @@ export default function LibraryAssistant({ kind, onChanged }: { kind: Kind; onCh
           placeholder={PLACEHOLDERS[kind]}
           disabled={busy}
         />
-        <button className="primary" type="submit" disabled={busy || !input.trim()}>
+        <button
+          className="primary"
+          type="submit"
+          disabled={busy || !input.trim()}
+        >
           {busy ? "Pensando…" : "Enviar"}
         </button>
         {turns.length > 0 && (
-          <button type="button" onClick={() => setTurns([])} disabled={busy} title="Limpiar la conversación">
+          <button
+            type="button"
+            onClick={() => setTurns([])}
+            disabled={busy}
+            title="Limpiar la conversación"
+          >
             Limpiar
           </button>
         )}
       </form>
       {turns.length === 0 && <p className="hint small">{EXAMPLES[kind]}</p>}
-      {turns.map((t, i) => (
-        <div key={i} className="assistant-turn">
-          <div className="bubble user">{t.message}</div>
-          {t.actions && t.actions.length === 0 && (
-            <div className="bubble assistant">No he entendido ninguna acción. Prueba a decirlo de otra forma.</div>
-          )}
-          {t.actions && t.actions.length > 0 && (
-            <div className="bubble assistant">
-              <ul className="assistant-actions">
-                {t.actions.map((a, j) => {
-                  const r = t.results?.find((x) => x.summary === a.summary);
-                  const icon = a.error ? "⚠️" : r ? (r.ok ? "✅" : "❌") : a.action === "delete" || a.action === "merge" ? "❗" : "•";
-                  return (
-                    <li key={j}>
-                      {icon} {a.summary}
-                      {a.error && <span className="hint"> — no se hará: {a.error}</span>}
-                      {r?.detail && <span className="hint"> — {r.detail}</span>}
-                    </li>
-                  );
-                })}
-              </ul>
-              {t.pending && (
-                <div className="actions">
-                  <span className="hint">Borrar y fusionar no se pueden deshacer.</span>
-                  <button className="danger" onClick={() => apply(i, t.actions!)} disabled={busy}>
-                    Aplicar
-                  </button>
-                  <button onClick={() => update(i, { pending: false, error: "Cancelado." })} disabled={busy}>
-                    Cancelar
-                  </button>
+      {turns.length > 0 && (
+        <div className="assistant-log">
+          {turns.map((t, i) => (
+            <div key={i} className="assistant-turn">
+              <div className="bubble user">{t.message}</div>
+              {t.actions && t.actions.length === 0 && (
+                <div className="bubble assistant">
+                  No he entendido ninguna acción. Prueba a decirlo de otra
+                  forma.
                 </div>
               )}
-              {!t.results && !t.pending && !t.error && t.actions.some((a) => !a.error) && (
-                <p className="hint">Aplicando… al añadir busca ficha, portada, tráiler y fecha, puede tardar.</p>
+              {t.actions && t.actions.length > 0 && (
+                <div className="bubble assistant">
+                  <ul className="assistant-actions">
+                    {t.actions.map((a, j) => {
+                      const r = t.results?.find((x) => x.summary === a.summary);
+                      const icon = a.error
+                        ? "⚠️"
+                        : r
+                          ? r.ok
+                            ? "✅"
+                            : "❌"
+                          : a.action === "delete" || a.action === "merge"
+                            ? "❗"
+                            : "•";
+                      return (
+                        <li key={j}>
+                          {icon} {a.summary}
+                          {a.error && (
+                            <span className="hint">
+                              {" "}
+                              — no se hará: {a.error}
+                            </span>
+                          )}
+                          {r?.detail && (
+                            <span className="hint"> — {r.detail}</span>
+                          )}
+                        </li>
+                      );
+                    })}
+                  </ul>
+                  {t.pending && (
+                    <div className="actions">
+                      <span className="hint">
+                        Fusionar o borrar lo añadido a mano no se puede
+                        deshacer.
+                      </span>
+                      <button
+                        className="danger"
+                        onClick={() => apply(i, t.actions!)}
+                        disabled={busy}
+                      >
+                        Aplicar
+                      </button>
+                      <button
+                        onClick={() =>
+                          update(i, { pending: false, error: "Cancelado." })
+                        }
+                        disabled={busy}
+                      >
+                        Cancelar
+                      </button>
+                    </div>
+                  )}
+                  {!t.results &&
+                    !t.pending &&
+                    !t.error &&
+                    t.actions.some((a) => !a.error) && (
+                      <p className="hint">
+                        Aplicando… al añadir busca ficha, portada, tráiler y
+                        fecha, puede tardar.
+                      </p>
+                    )}
+                </div>
               )}
+              {t.error && <div className="bubble error">{t.error}</div>}
             </div>
-          )}
-          {t.error && <div className="bubble error">{t.error}</div>}
+          ))}
         </div>
-      ))}
+      )}
     </div>
   );
 }

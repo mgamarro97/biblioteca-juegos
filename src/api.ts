@@ -247,6 +247,11 @@ export interface AssistantFields {
   tagsAdd: string[];
   tagsRemove: string[];
   notes: string | null;
+  newTitle?: string | null;
+  releaseDate?: string | null;
+  trailerUrl?: string | null;
+  earlyAccess?: boolean | null;
+  refetch?: boolean;
 }
 
 export interface AssistantAction {

@@ -239,6 +239,13 @@ hasta su versión 1.0. En las tarjetas, los juegos que ya salieron no muestran l
 
 El desplegable **Más filtros** de juegos y deseados tiene **Ya a la venta** y **Early access**.
 
+### Corregir datos con el asistente
+
+En la barra ✨ (también en Backlog) puedes decir qué está mal y lo corrige: «El nombre bueno es Hades II», «Silksong
+salió el 4 de septiembre de 2025», «Hollow Knight Silksong ya no está en early access», «El tráiler de Hades es
+https://youtu.be/…» o «La portada de Control es de otro juego» (borra la ficha y la busca de nuevo). La barra y los
+filtros se quedan fijos arriba al hacer scroll.
+
 ### Quitar elementos
 
 En la ficha de cualquier título, **Quitar de la biblioteca**. En deseados, **Quitar** en la tarjeta.

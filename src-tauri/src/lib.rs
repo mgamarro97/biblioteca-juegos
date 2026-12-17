@@ -1140,6 +1140,18 @@ fn apply_fields(db: &Db, platform: &str, external_id: &str, f: &assistant::Field
     if let Some(n) = &f.notes {
         db.set_notes(platform, external_id, Some(n))?;
     }
+    if let Some(t) = &f.new_title {
+        db.rename(platform, external_id, t)?;
+    }
+    if f.release_date.is_some() || f.trailer_url.is_some() {
+        let item = lookup_item(db, platform, external_id)?;
+        let url = f.trailer_url.clone().or(item.trailer_url);
+        let date = f.release_date.clone().or(item.release_date);
+        db.set_trailer(platform, external_id, url.as_deref(), date.as_deref())?;
+    }
+    if f.early_access.is_some() {
+        db.set_early_access(platform, external_id, f.early_access)?;
+    }
     Ok(())
 }
 
@@ -1159,14 +1171,22 @@ async fn apply_action(state: &AppState, kind: &str, a: &assistant::Action) -> Ap
         "update" => {
             let t = target()?;
             apply_fields(&state.db, &t.platform, &t.external_id, &a.fields)?;
+            if a.fields.refetch {
+                // La ficha era de otro título: se borra y se busca de nuevo (con el nombre corregido si lo hay).
+                state.db.clear_meta(&t.platform, &t.external_id)?;
+                let report = refresh(state, &t.platform, &t.external_id).await?;
+                return Ok(Some(refresh_text(&report)));
+            }
             Ok(None)
         }
         "delete" => {
             let t = target()?;
-            if !kinds::is_local_platform(&t.platform) {
-                return Err(AppError::Invalid("Los títulos de una tienda no se pueden borrar".into()));
+            if t.platform.starts_with("propio_") {
+                state.db.delete_game(&t.platform, &t.external_id)?;
+            } else {
+                // Los de tiendas o del Excel se ocultan para que no vuelvan al sincronizar.
+                state.db.hide(&t.platform, &t.external_id, &t.title, false)?;
             }
-            state.db.delete_game(&t.platform, &t.external_id)?;
             Ok(None)
         }
         "merge" => {

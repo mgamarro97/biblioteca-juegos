@@ -24,6 +24,17 @@ pub struct Fields {
     #[serde(default)]
     pub tags_remove: Vec<String>,
     pub notes: Option<String>,
+    /// Corrección del nombre.
+    pub new_title: Option<String>,
+    /// Corrección de la fecha de salida (AAAA-MM-DD, AAAA-MM o AAAA).
+    pub release_date: Option<String>,
+    /// Enlace de YouTube del tráiler correcto.
+    pub trailer_url: Option<String>,
+    /// Solo juegos: sigue en early access (sin versión 1.0) o no.
+    pub early_access: Option<bool>,
+    /// La ficha (portada, datos) es de otro título: se borra y se vuelve a buscar.
+    #[serde(default)]
+    pub refetch: bool,
 }
 
 impl Fields {
@@ -90,6 +101,20 @@ struct RawAction {
     tags_remove: Vec<String>,
     #[serde(default)]
     notes: String,
+    #[serde(default)]
+    new_title: String,
+    #[serde(default)]
+    release_date: String,
+    #[serde(default)]
+    trailer_url: String,
+    #[serde(default = "minus_one_i")]
+    early_access: i64,
+    #[serde(default)]
+    refetch: bool,
+}
+
+fn minus_one_i() -> i64 {
+    -1
 }
 
 fn minus_one() -> f64 {
@@ -159,6 +184,13 @@ fn prompt(kind: &str, message: &str, titles: &[&str], this_year: i32) -> String 
          - season / episode: temporada y capítulo por el que va (0 si no lo dice).\n\
          - tags_add / tags_remove: etiquetas que poner o quitar.\n\
          - notes: nota que quiera guardar, o \"\".\n\
+         Correcciones de datos mal puestos (usa update):\n\
+         - new_title: el nombre correcto si dice que el nombre está mal, o \"\".\n\
+         - release_date: fecha de salida correcta (AAAA-MM-DD, AAAA-MM o AAAA), o \"\".\n\
+         - trailer_url: enlace de YouTube del tráiler correcto, o \"\".\n\
+         - early_access: 1 si dice que sigue en early access / acceso anticipado, 0 si dice que ya salió la versión \
+         completa (1.0), -1 si no lo dice.\n\
+         - refetch: true si dice que la portada o la ficha son de otro juego o están mal y hay que buscarlas de nuevo.\n\
          No inventes datos que el mensaje no diga.\n\n",
     );
     if !titles.is_empty() {
@@ -204,6 +236,11 @@ pub async fn interpret(
                         "tags_add": text_list,
                         "tags_remove": text_list,
                         "notes": { "type": "string" },
+                        "new_title": { "type": "string" },
+                        "release_date": { "type": "string" },
+                        "trailer_url": { "type": "string" },
+                        "early_access": { "type": "integer", "enum": [1, 0, -1] },
+                        "refetch": { "type": "boolean" },
                     },
                     "required": ["action", "title"],
                 }
@@ -262,6 +299,11 @@ fn fields_of(a: &RawAction, kind: &str) -> Fields {
         tags_add: a.tags_add.iter().filter_map(|t| text(t)).collect(),
         tags_remove: a.tags_remove.iter().filter_map(|t| text(t)).collect(),
         notes: text(&a.notes),
+        new_title: text(&a.new_title).filter(|t| t != a.title.trim()),
+        release_date: crate::ollama::clean_date(&a.release_date),
+        trailer_url: crate::ollama::youtube_id(&a.trailer_url).map(|id| crate::ollama::youtube_url(&id)),
+        early_access: if kind == kinds::GAME { crate::ollama::tri(a.early_access) } else { None },
+        refetch: a.refetch,
     }
 }
 
@@ -290,6 +332,23 @@ pub fn describe(kind: &str, f: &Fields) -> String {
     parts.extend(f.tags_remove.iter().map(|t| format!("−{t}")));
     if let Some(n) = &f.notes {
         parts.push(format!("nota: {n}"));
+    }
+    if let Some(t) = &f.new_title {
+        parts.push(format!("nombre: «{t}»"));
+    }
+    if let Some(d) = &f.release_date {
+        parts.push(format!("fecha de salida {d}"));
+    }
+    if f.trailer_url.is_some() {
+        parts.push("tráiler nuevo".into());
+    }
+    match f.early_access {
+        Some(true) => parts.push("en early access".into()),
+        Some(false) => parts.push("versión completa".into()),
+        None => {}
+    }
+    if f.refetch {
+        parts.push("volver a buscar ficha y portada".into());
     }
     parts.join(" · ")
 }
@@ -343,13 +402,11 @@ fn resolve(kind: &str, a: RawAction, library: &[GameView]) -> Action {
         "delete" => match find(kind, &title, library) {
             Ok(g) => {
                 out.target = Some(item_ref(g));
-                out.summary = format!("Borrar «{}»", g.title);
-                if !kinds::is_local_platform(&g.platform) {
-                    out.error = Some(format!(
-                        "«{}» viene de una tienda: volvería en la próxima sincronización",
-                        g.title
-                    ));
-                }
+                out.summary = if g.platform.starts_with("propio_") {
+                    format!("Borrar «{}»", g.title)
+                } else {
+                    format!("Quitar «{}» (no volverá al sincronizar; se recupera en Ajustes)", g.title)
+                };
             }
             Err(e) => {
                 out.summary = format!("Borrar «{title}»");
@@ -477,9 +534,38 @@ mod tests {
     }
 
     #[test]
-    fn delete_only_local_items() {
-        assert!(resolve(kinds::GAME, raw("delete", "Tetris"), &lib()).error.is_none());
-        assert!(resolve(kinds::GAME, raw("delete", "Hades II"), &lib()).error.is_some());
+    fn delete_hides_store_items() {
+        let own = resolve(kinds::GAME, raw("delete", "Tetris"), &lib());
+        assert!(own.error.is_none());
+        // Los de tiendas ya se pueden quitar: se ocultan y no vuelven al sincronizar.
+        let store = resolve(kinds::GAME, raw("delete", "Hades II"), &lib());
+        assert!(store.error.is_none());
+        assert!(store.summary.starts_with("Quitar «Hades II»"), "{}", store.summary);
+    }
+
+    #[test]
+    fn corrections_are_validated() {
+        let a: RawAction = serde_json::from_value(serde_json::json!({
+            "action": "update", "title": "Hades II", "new_title": "Hades II",
+            "release_date": "2025-09-25", "trailer_url": "https://youtu.be/dQw4w9WgXcQ",
+            "early_access": 0, "refetch": true
+        }))
+        .unwrap();
+        let r = resolve(kinds::GAME, a, &lib());
+        assert_eq!(r.fields.new_title, None, "mismo nombre: no hay cambio");
+        assert_eq!(r.fields.release_date.as_deref(), Some("2025-09-25"));
+        assert_eq!(r.fields.trailer_url.as_deref(), Some("https://www.youtube.com/watch?v=dQw4w9WgXcQ"));
+        assert_eq!(r.fields.early_access, Some(false));
+        assert!(r.fields.refetch);
+        let bad: RawAction = serde_json::from_value(serde_json::json!({
+            "action": "update", "title": "Hades II", "new_title": "Hades 2", "release_date": "pronto", "trailer_url": "https://example.com"
+        }))
+        .unwrap();
+        let r = resolve(kinds::GAME, bad, &lib());
+        assert_eq!(r.fields.new_title.as_deref(), Some("Hades 2"));
+        assert_eq!(r.fields.release_date, None);
+        assert_eq!(r.fields.trailer_url, None);
+        assert_eq!(r.fields.early_access, None);
     }
 
     #[test]

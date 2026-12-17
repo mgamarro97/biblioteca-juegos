@@ -116,7 +116,8 @@ export default function Library({
     setSyncing(true);
     try {
       const r = await api.syncWatch(kind);
-      notify("ok", 
+      notify(
+        "ok",
         `Actualizado dónde ver ${r.updated} títulos.` +
           (r.withoutMeta
             ? ` ${r.withoutMeta} pendientes no tienen ficha de TMDB todavía: búscala desde Ajustes o desde su ficha.`
@@ -210,104 +211,106 @@ export default function Library({
   return (
     <div className={`library kind-${kind} ${current ? "with-detail" : ""}`}>
       <section className="list">
-        <div className="filters">
-          <input
-            type="search"
-            placeholder="Buscar…"
-            value={query}
-            onChange={(e) => setQuery(e.target.value)}
-          />
-          <select
-            value={platform}
-            onChange={(e) => setPlatform(e.target.value)}
-          >
-            <option value="">Todas las plataformas</option>
-            {platforms.map((p) => (
-              <option key={p} value={p}>
-                {PLATFORM_LABELS[p] ?? p}
-              </option>
-            ))}
-          </select>
-          {consoles.length > 0 && (
+        <div className="list-head">
+          <div className="filters">
+            <input
+              type="search"
+              placeholder="Buscar…"
+              value={query}
+              onChange={(e) => setQuery(e.target.value)}
+            />
             <select
-              value={consoleF}
-              onChange={(e) => setConsoleF(e.target.value)}
+              value={platform}
+              onChange={(e) => setPlatform(e.target.value)}
             >
-              <option value="">Todas las consolas</option>
-              {consoles.map((c) => (
-                <option key={c} value={c}>
-                  {c}
+              <option value="">Todas las plataformas</option>
+              {platforms.map((p) => (
+                <option key={p} value={p}>
+                  {PLATFORM_LABELS[p] ?? p}
                 </option>
               ))}
             </select>
-          )}
-          {!isGame && services.length > 0 && (
-            <select
-              value={service}
-              onChange={(e) => setService(e.target.value)}
-            >
-              <option value="">Cualquier servicio</option>
-              {services.map((sv) => (
-                <option key={sv} value={sv}>
-                  En {sv}
-                </option>
-              ))}
-            </select>
-          )}
-          <select value={status} onChange={(e) => setStatus(e.target.value)}>
-            <option value="">Todos los estados</option>
-            <option value="_none">Sin estado</option>
-            {statusesFor(kind).map((s) => (
-              <option key={s} value={s}>
-                {statusLabel(kind, s)}
-              </option>
-            ))}
-          </select>
-          <select value={tag} onChange={(e) => setTag(e.target.value)}>
-            <option value="">Todas las etiquetas</option>
-            {kindTags.map((t) => (
-              <option key={t.name} value={t.name}>
-                {t.name} ({t.count})
-              </option>
-            ))}
-          </select>
-          {isGame && (
-            <select
-              value={avail}
-              onChange={(e) => setAvail(e.target.value as Availability | "")}
-              aria-label="Más filtros"
-            >
-              <option value="">Más filtros</option>
-              {AVAILABILITY_FILTERS.map(([id, label]) => (
-                <option key={id} value={id}>
-                  {label}
-                </option>
-              ))}
-            </select>
-          )}
-          <select
-            value={sort}
-            onChange={(e) => setSort(e.target.value as Sort)}
-          >
-            <option value="titulo">Orden: título</option>
-            {isGame && <option value="horas">Orden: horas</option>}
-            <option value="anio">Orden: año de completado</option>
-            {isGame && (
-              <option value="reciente">Orden: última vez jugado</option>
+            {consoles.length > 0 && (
+              <select
+                value={consoleF}
+                onChange={(e) => setConsoleF(e.target.value)}
+              >
+                <option value="">Todas las consolas</option>
+                {consoles.map((c) => (
+                  <option key={c} value={c}>
+                    {c}
+                  </option>
+                ))}
+              </select>
             )}
-          </select>
-          {!isGame && (
-            <button
-              onClick={syncWatch}
-              disabled={syncing}
-              title="Consulta dónde ver cada título (TMDB o búsqueda con el modelo local)"
+            {!isGame && services.length > 0 && (
+              <select
+                value={service}
+                onChange={(e) => setService(e.target.value)}
+              >
+                <option value="">Cualquier servicio</option>
+                {services.map((sv) => (
+                  <option key={sv} value={sv}>
+                    En {sv}
+                  </option>
+                ))}
+              </select>
+            )}
+            <select value={status} onChange={(e) => setStatus(e.target.value)}>
+              <option value="">Todos los estados</option>
+              <option value="_none">Sin estado</option>
+              {statusesFor(kind).map((s) => (
+                <option key={s} value={s}>
+                  {statusLabel(kind, s)}
+                </option>
+              ))}
+            </select>
+            <select value={tag} onChange={(e) => setTag(e.target.value)}>
+              <option value="">Todas las etiquetas</option>
+              {kindTags.map((t) => (
+                <option key={t.name} value={t.name}>
+                  {t.name} ({t.count})
+                </option>
+              ))}
+            </select>
+            {isGame && (
+              <select
+                value={avail}
+                onChange={(e) => setAvail(e.target.value as Availability | "")}
+                aria-label="Más filtros"
+              >
+                <option value="">Más filtros</option>
+                {AVAILABILITY_FILTERS.map(([id, label]) => (
+                  <option key={id} value={id}>
+                    {label}
+                  </option>
+                ))}
+              </select>
+            )}
+            <select
+              value={sort}
+              onChange={(e) => setSort(e.target.value as Sort)}
             >
-              {syncing ? "Actualizando…" : "Actualizar dónde verlo"}
-            </button>
-          )}
-          {!backlog && addForm}
+              <option value="titulo">Orden: título</option>
+              {isGame && <option value="horas">Orden: horas</option>}
+              <option value="anio">Orden: año de completado</option>
+              {isGame && (
+                <option value="reciente">Orden: última vez jugado</option>
+              )}
+            </select>
+            {!isGame && (
+              <button
+                onClick={syncWatch}
+                disabled={syncing}
+                title="Consulta dónde ver cada título (TMDB o búsqueda con el modelo local)"
+              >
+                {syncing ? "Actualizando…" : "Actualizar dónde verlo"}
+              </button>
+            )}
+            {!backlog && addForm}
+          </div>
+          <LibraryAssistant kind={kind} onChanged={onChanged} />
         </div>
-        {!backlog && <LibraryAssistant kind={kind} onChanged={onChanged} />}
         {backlog && (
           <p className="hint">
             Pendientes del Excel o marcados como pendientes, y juegos de tus
@@ -394,7 +397,12 @@ const GameCard = memo(function GameCard({
             {g.completedYear ? ` · ${g.completedYear}` : ""}
           </span>
         )}
-        <ReleaseLabel date={g.releaseDate} kind={kind} earlyAccess={g.earlyAccess} compact />
+        <ReleaseLabel
+          date={g.releaseDate}
+          kind={kind}
+          earlyAccess={g.earlyAccess}
+          compact
+        />
         {showsWatchOnCard(g) && (
           <span
             className={`watch ${g.watch ? "" : "unknown"}`}

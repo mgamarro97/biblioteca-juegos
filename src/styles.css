@@ -253,3 +253,13 @@ button.danger { border-color: #7a3a3a; color: #f0a0a0; align-self: flex-start; }
 .release.early { background: #5b3d8a; color: #fff; padding: 1px 6px; border-radius: 4px; align-self: flex-start; }
 .rename-suggest { background: var(--panel-2); border: 1px solid var(--accent); border-radius: 8px; padding: 8px 10px; }
 .rename-suggest p { margin: 0 0 6px; }
+
+/* Filtros y asistente fijos arriba al hacer scroll. */
+.list-head {
+  position: sticky; top: -16px; z-index: 5; margin: -16px -20px 0; padding: 16px 20px 6px;
+  background: var(--bg); border-bottom: 1px solid var(--line);
+}
+.list-head .assistant { margin-bottom: 4px; }
+/* Las respuestas del asistente no deben tapar la cuadrícula. */
+.list-head .assistant-log { max-height: 34vh; overflow-y: auto; display: flex; flex-direction: column; gap: 8px; }
+.list-head + .hint, .list-head + .summary { margin-top: 10px; }
