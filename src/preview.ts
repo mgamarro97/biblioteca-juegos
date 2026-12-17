@@ -498,6 +498,46 @@ export async function previewInvoke<T>(cmd: string, args: Args = {}): Promise<T>
       // Sin modelo: cada título de la biblioteca que salga en el mensaje se vuelve a buscar.
       await new Promise((ok) => setTimeout(ok, 1200));
       const msg = String(args.message).toLowerCase();
+      // «Algo como X», «recomiéndame…»: recomendaciones de ejemplo.
+      const like = msg.match(/(?:como|parecid[oa]s? a|recomi[ée]ndame(?: algo)?(?: como)?)\s+(.+)$/);
+      if (like || msg.includes("recomi")) {
+        const ref = like ? like[1].replace(/[?¡!.]+$/, "").trim() : "";
+        const what = args.kind === "juego" ? "Videojuegos parecidos" : args.kind === "serie" ? "Series parecidas" : "Películas parecidas";
+        const samples: Record<string, [string, number, string][]> = {
+          pelicula: [
+            ["Skinamarink", 2022, "terror liminal y casero, a oscuras"],
+            ["The Blair Witch Project", 1999, "metraje encontrado que da mal rollo"],
+            ["Annihilation", 2018, "un lugar imposible que te cambia"],
+            ["Cube", 1997, "atrapados en un laberinto sin salida"],
+            ["Stalker", 1979, "la Zona: espacios vacíos e inquietantes"],
+          ],
+          serie: [
+            ["Dark", 2017, "misterio con viajes en el tiempo"],
+            ["Severance", 2022, "oficinas que dan escalofríos"],
+            ["Twin Peaks", 1990, "rareza y misterio de culto"],
+          ],
+          juego: [
+            ["Inside", 2016, "atmósfera opresiva y sin palabras"],
+            ["Control", 2019, "edificio imposible y paranormal"],
+            ["Iron Lung", 2022, "terror corto y claustrofóbico"],
+          ],
+        };
+        const pending = s.games.find((g) => g.kind === args.kind && g.status === "sin_empezar");
+        const recs = (samples[String(args.kind)] ?? []).filter(([t]) => t.toLowerCase() !== ref).map(([title, year, reason]) => ({ title, year, reason, owned: null as unknown }));
+        if (pending) recs.splice(1, 0, { title: pending.title, year: null as unknown as number, reason: "lo tienes pendiente y encaja", owned: { platform: pending.platform, externalId: pending.externalId, title: pending.title } });
+        return r([
+          {
+            action: "recommend",
+            title: ref,
+            fields: { status: null, completedYear: null, hours: null, console: null, season: null, episode: null, tagsAdd: [], tagsRemove: [], notes: null },
+            target: null,
+            into: null,
+            summary: ref ? `${what} a «${ref}»` : "Te recomiendo estas",
+            error: null,
+            recommendations: recs,
+          },
+        ]);
+      }
       const hits = s.games.filter((g) => g.kind === args.kind && msg.includes(g.title.toLowerCase()));
       const fields = { status: null, completedYear: null, hours: null, console: null, season: null, episode: null, tagsAdd: [], tagsRemove: [], notes: null, refetch: true };
       return r(

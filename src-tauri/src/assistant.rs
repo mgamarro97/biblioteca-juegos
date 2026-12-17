@@ -1,6 +1,8 @@
 //! Asistente de la biblioteca: un mensaje en lenguaje natural ("añade Silksong, terminado en 2025
 //! al 100%", "borra Tetris", "fusiona Zelda TOTK con The Legend of Zelda: Tears of the Kingdom")
 //! se convierte, con el modelo local, en acciones concretas que la app muestra y aplica.
+//! También entiende peticiones de recomendación ("quiero ver algo como Backrooms"): en lugar de
+//! tocar la biblioteca, devuelve títulos parecidos que se pueden apuntar como pendientes.
 
 use serde::{Deserialize, Serialize};
 use serde_json::json;
@@ -73,7 +75,23 @@ pub struct Action {
     /// En add: elementos de la biblioteca con un nombre parecido, por si es uno de ellos.
     #[serde(default)]
     pub candidates: Vec<ItemRef>,
+    /// En recommend: títulos parecidos que propone el modelo.
+    #[serde(default)]
+    pub recommendations: Vec<Recommendation>,
 }
+
+/// Un título recomendado. Si ya está en la biblioteca (pendiente), `owned` dice cuál.
+#[derive(Debug, Clone, Serialize, Deserialize, PartialEq)]
+#[serde(rename_all = "camelCase")]
+pub struct Recommendation {
+    pub title: String,
+    pub year: Option<i64>,
+    pub reason: String,
+    pub owned: Option<ItemRef>,
+}
+
+/// Cuántos títulos se recomiendan de cada vez.
+const RECOMMENDATIONS: usize = 6;
 
 #[derive(Deserialize)]
 struct RawPlan {
@@ -119,6 +137,9 @@ struct RawAction {
     refetch: bool,
     #[serde(default)]
     search_title: String,
+    /// En recommend: lo que pide además del título de referencia («de miedo», «corta»…).
+    #[serde(default)]
+    request: String,
 }
 
 fn minus_one_i() -> i64 {
@@ -184,6 +205,10 @@ fn prompt(kind: &str, message: &str, titles: &[&str], this_year: i32) -> String 
          - delete: borrar un título, SOLO si lo pide claramente (borra, elimina, quita).\n\
          - merge: fusionar dos títulos que son el mismo, SOLO si lo pide claramente; «title» es el que desaparece \
          e «into_title» el que se queda.\n\
+         - recommend: pide que le recomiendes algo, sin decir que lo haya visto o jugado («quiero ver algo como X», \
+         «recomiéndame algo parecido a X», «¿qué juego después de X?», «algo de miedo para esta noche»). \
+         «title» es el título de referencia (\"\" si no da ninguno) y «request» lo que pide además, o \"\". \
+         Nunca uses update ni add para esto.\n\
          Campos (deja 0, -1 o \"\" en lo que no diga):\n\
          - title: el título tal cual está en la lista si ya existe; si es nuevo, su nombre oficial completo.\n\
          - status: uno de estos valores, o \"\":\n"
@@ -247,7 +272,7 @@ pub async fn interpret(
                 "items": {
                     "type": "object",
                     "properties": {
-                        "action": { "type": "string", "enum": ["add", "update", "delete", "merge"] },
+                        "action": { "type": "string", "enum": ["add", "update", "delete", "merge", "recommend"] },
                         "title": { "type": "string" },
                         "into_title": { "type": "string" },
                         "status": { "type": "string", "enum": status_values },
@@ -265,6 +290,7 @@ pub async fn interpret(
                         "early_access": { "type": "integer", "enum": [1, 0, -1] },
                         "refetch": { "type": "boolean" },
                         "search_title": { "type": "string" },
+                        "request": { "type": "string" },
                     },
                     "required": ["action", "title"],
                 }
@@ -278,11 +304,207 @@ pub async fn interpret(
     let raw: RawPlan = serde_json::from_str(text.trim()).unwrap_or(RawPlan {
         actions: Vec::new(),
     });
-    Ok(raw
-        .actions
-        .into_iter()
-        .map(|a| resolve(kind, a, library))
-        .collect())
+    let mut out = Vec::new();
+    for a in raw.actions {
+        let request = a.request.trim().to_owned();
+        let mut action = resolve(kind, a, library);
+        if action.action == "recommend" {
+            match recommend(http, engine, kind, &action.title, &request, library).await {
+                Ok(list) if list.is_empty() => {
+                    action.error = Some("no se me ocurre nada que no hayas visto ya".into())
+                }
+                Ok(list) => action.recommendations = list,
+                Err(e) => action.error = Some(format!("no he podido pensar recomendaciones: {e}")),
+            }
+        }
+        out.push(action);
+    }
+    Ok(out)
+}
+
+fn kind_words(kind: &str) -> (&'static str, &'static str) {
+    match kind {
+        k if k == kinds::SERIES => ("series", "vistas"),
+        k if k == kinds::MOVIE => ("películas", "vistas"),
+        _ => ("videojuegos", "jugados"),
+    }
+}
+
+/// Ya visto, jugado o dejado: no se vuelve a recomendar.
+fn done(g: &GameView) -> bool {
+    matches!(
+        g.status.as_deref(),
+        Some(
+            "completado"
+                | "completado_100"
+                | "abandonado"
+                | "jugando"
+                | "en_pausa"
+                | "live_service"
+        )
+    ) || g.completed_year.is_some()
+}
+
+fn recommend_prompt(kind: &str, reference: &str, request: &str, library: &[GameView]) -> String {
+    let (what, seen_word) = kind_words(kind);
+    let mine: Vec<&GameView> = library.iter().filter(|g| g.kind == kind).collect();
+    let mut p = format!(
+        "Eres un amigo que sabe mucho de {what} y recomienda a Mario {RECOMMENDATIONS} {what} que existan de verdad. \
+         Responde en español.\n"
+    );
+    if !reference.is_empty() {
+        p.push_str(&format!("Quiere algo parecido a «{reference}»"));
+        if let Ok(g) = find(kind, reference, library)
+            && let Some(m) = &g.meta
+        {
+            let mut about = Vec::new();
+            if let Some(y) = m.release_year {
+                about.push(y.to_string());
+            }
+            if !m.genres.is_empty() {
+                about.push(m.genres.join(", "));
+            }
+            if !about.is_empty() {
+                p.push_str(&format!(" ({})", about.join("; ")));
+            }
+            if let Some(s) = m.summary.as_deref().filter(|s| !s.is_empty()) {
+                let short: String = s.chars().take(400).collect();
+                p.push_str(&format!(". De qué va: {short}"));
+            }
+        }
+        p.push_str(".\n");
+    }
+    if !request.is_empty() {
+        p.push_str(&format!("Lo que pide: {request}\n"));
+    }
+    p.push_str(
+        "Para cada uno: title (nombre oficial con el que se conoce en España), year (año de estreno o salida, 0 si no lo sabes) \
+         y reason (por qué encaja, en una frase corta de menos de 15 palabras). \
+         No repitas el título de referencia ni recomiendes nada de la lista YA VISTOS. \
+         Puedes recomendar títulos de la lista PENDIENTES si encajan bien.\n\n",
+    );
+    let seen: Vec<&str> = mine
+        .iter()
+        .filter(|g| done(g))
+        .map(|g| g.title.as_str())
+        .collect();
+    let pending: Vec<&str> = mine
+        .iter()
+        .filter(|g| !done(g))
+        .map(|g| g.title.as_str())
+        .collect();
+    if !seen.is_empty() {
+        p.push_str(&format!("YA VISTOS ({seen_word}):\n"));
+        for t in seen.iter().take(400) {
+            p.push_str(t);
+            p.push('\n');
+        }
+    }
+    if !pending.is_empty() {
+        p.push_str("\nPENDIENTES:\n");
+        for t in pending.iter().take(200) {
+            p.push_str(t);
+            p.push('\n');
+        }
+    }
+    p
+}
+
+/// Pide al modelo títulos parecidos a `reference` y los cruza con la biblioteca.
+async fn recommend(
+    http: &reqwest::Client,
+    engine: &crate::ai::Engine,
+    kind: &str,
+    reference: &str,
+    request: &str,
+    library: &[GameView],
+) -> AppResult<Vec<Recommendation>> {
+    let schema = json!({
+        "type": "object",
+        "properties": {
+            "recommendations": {
+                "type": "array",
+                "items": {
+                    "type": "object",
+                    "properties": {
+                        "title": { "type": "string" },
+                        "year": { "type": "integer" },
+                        "reason": { "type": "string" },
+                    },
+                    "required": ["title", "reason"],
+                }
+            }
+        },
+        "required": ["recommendations"],
+    });
+    let text = engine
+        .complete_json(
+            http,
+            &recommend_prompt(kind, reference, request, library),
+            schema,
+        )
+        .await?;
+    Ok(parse_recommendations(kind, reference, &text, library))
+}
+
+#[derive(Deserialize)]
+struct RawRecommendations {
+    #[serde(default)]
+    recommendations: Vec<RawRecommendation>,
+}
+
+#[derive(Deserialize)]
+struct RawRecommendation {
+    #[serde(default)]
+    title: String,
+    #[serde(default)]
+    year: i64,
+    #[serde(default)]
+    reason: String,
+}
+
+/// Limpia la respuesta del modelo: fuera la referencia, lo ya visto y lo repetido; marca lo que ya
+/// está pendiente en la biblioteca.
+fn parse_recommendations(
+    kind: &str,
+    reference: &str,
+    text: &str,
+    library: &[GameView],
+) -> Vec<Recommendation> {
+    let raw: RawRecommendations = serde_json::from_str(text.trim()).unwrap_or(RawRecommendations {
+        recommendations: Vec::new(),
+    });
+    let reference = normalize_title(reference);
+    let mut seen_keys = Vec::new();
+    let mut out = Vec::new();
+    for r in raw.recommendations {
+        let title = r.title.trim().to_owned();
+        let key = normalize_title(&title);
+        if key.is_empty() || key == reference || seen_keys.contains(&key) {
+            continue;
+        }
+        seen_keys.push(key.clone());
+        // Solo cuenta como «ya lo tienes» si el nombre coincide del todo (o con el de su ficha).
+        let owned = library.iter().filter(|g| g.kind == kind).find(|g| {
+            normalize_title(&g.title) == key
+                || g.meta
+                    .as_ref()
+                    .is_some_and(|m| normalize_title(&m.name) == key)
+        });
+        if owned.is_some_and(done) {
+            continue;
+        }
+        out.push(Recommendation {
+            title,
+            year: (r.year > 1800).then_some(r.year),
+            reason: r.reason.trim().to_owned(),
+            owned: owned.map(item_ref),
+        });
+        if out.len() == RECOMMENDATIONS {
+            break;
+        }
+    }
+    out
 }
 
 /// Busca un título de la biblioteca: igual (sin acentos ni signos) o, si no, el único que lo contiene.
@@ -409,6 +631,13 @@ pub fn similar<'a>(
     scored.into_iter().take(max).map(|(_, g)| g).collect()
 }
 
+fn capitalize(s: &str) -> String {
+    let mut c = s.chars();
+    c.next()
+        .map(|f| f.to_uppercase().chain(c).collect())
+        .unwrap_or_default()
+}
+
 fn item_ref(g: &GameView) -> ItemRef {
     ItemRef {
         platform: g.platform.clone(),
@@ -507,6 +736,7 @@ fn resolve(kind: &str, a: RawAction, library: &[GameView]) -> Action {
         summary: String::new(),
         error: None,
         candidates: Vec::new(),
+        recommendations: Vec::new(),
     };
     let changes = describe(kind, &out.fields);
     let with_changes = |s: String| {
@@ -576,6 +806,24 @@ fn resolve(kind: &str, a: RawAction, library: &[GameView]) -> Action {
                 out.error = Some(e);
             }
         },
+        "recommend" => {
+            let (what, _) = kind_words(kind);
+            let these = if kind == kinds::GAME {
+                "estos"
+            } else {
+                "estas"
+            };
+            let like = if kind == kinds::GAME {
+                "parecidos"
+            } else {
+                "parecidas"
+            };
+            out.summary = if title.is_empty() {
+                format!("Te recomiendo {these} {what}")
+            } else {
+                format!("{} {like} a «{title}»", capitalize(what))
+            };
+        }
         "merge" => {
             out.summary = format!("Fusionar «{title}» con «{}»", a.into_title.trim());
             match (
@@ -849,6 +1097,58 @@ mod tests {
         }))
         .unwrap();
         assert_eq!(resolve(kinds::GAME, a, &lib()).fields.search_title, None);
+    }
+
+    #[test]
+    fn recommend_does_not_touch_the_library() {
+        let mut l = lib();
+        l.push(g("propio_pelicula", "Backrooms"));
+        let r = resolve(kinds::MOVIE, raw("recommend", "Backrooms"), &l);
+        assert_eq!(r.action, "recommend");
+        assert_eq!(r.error, None);
+        assert_eq!(r.target, None);
+        assert_eq!(r.summary, "Películas parecidas a «Backrooms»");
+        let r = resolve(kinds::GAME, raw("recommend", ""), &l);
+        assert_eq!(r.summary, "Te recomiendo estos videojuegos");
+    }
+
+    #[test]
+    fn recommendations_skip_seen_and_mark_pending() {
+        let mut seen = g("propio_pelicula", "The Blair Witch Project");
+        seen.status = Some("completado".into());
+        let mut pending = g("propio_pelicula", "Skinamarink");
+        pending.status = Some("sin_empezar".into());
+        let l = vec![g("propio_pelicula", "Backrooms"), seen, pending];
+        // Respuesta de ejemplo del modelo.
+        let text = r#"{"recommendations": [
+            {"title": "Backrooms", "year": 2026, "reason": "la misma"},
+            {"title": "The Blair Witch Project", "year": 1999, "reason": "metraje encontrado"},
+            {"title": "Skinamarink", "year": 2022, "reason": "terror liminal y casero"},
+            {"title": "Skinamarink", "year": 2022, "reason": "repetida"},
+            {"title": "Ich seh, Ich seh", "year": 0, "reason": "inquietante"},
+            {"title": "", "reason": "vacía"}
+        ]}"#;
+        let r = parse_recommendations(kinds::MOVIE, "backrooms", text, &l);
+        let titles: Vec<&str> = r.iter().map(|x| x.title.as_str()).collect();
+        assert_eq!(titles, ["Skinamarink", "Ich seh, Ich seh"]);
+        assert_eq!(r[0].owned.as_ref().unwrap().title, "Skinamarink");
+        assert_eq!(r[0].year, Some(2022));
+        assert_eq!(r[1].owned, None);
+        assert_eq!(r[1].year, None);
+        assert!(parse_recommendations(kinds::MOVIE, "", "no es json", &l).is_empty());
+    }
+
+    #[test]
+    fn recommend_prompt_lists_seen_and_pending() {
+        let mut seen = g("propio_pelicula", "Alien");
+        seen.status = Some("completado".into());
+        let l = vec![seen, g("propio_pelicula", "Nope")];
+        let p = recommend_prompt(kinds::MOVIE, "Backrooms", "de miedo", &l);
+        assert!(p.contains("parecido a «Backrooms»"));
+        assert!(p.contains("Lo que pide: de miedo"));
+        let (seen_part, pending_part) = p.split_once("\nPENDIENTES:").unwrap();
+        assert!(seen_part.contains("Alien") && !seen_part.contains("Nope"));
+        assert!(pending_part.contains("Nope"));
     }
 
     #[test]
