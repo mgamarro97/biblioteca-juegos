@@ -2157,7 +2157,22 @@ async fn apply_action(
             apply_fields(&state.db, &platform, &id, &a.fields)?;
             // Completa lo demás: ficha, portada, dónde verlo, tráiler y fecha.
             let report = refresh(state, &platform, &id).await?;
-            Ok(Some(refresh_text(&report)))
+            let mut text = refresh_text(&report);
+            // Se guarda con el nombre oficial de la ficha: así se enlaza solo cuando lo traiga una tienda.
+            if let Some(name) = &report.suggested_title
+                && a.fields.new_title.is_none()
+            {
+                state.db.rename(&platform, &id, name)?;
+                text = [format!("guardado como «{name}»"), text]
+                    .into_iter()
+                    .filter(|t| !t.is_empty())
+                    .collect::<Vec<_>>()
+                    .join(". ");
+            }
+            if kind == kinds::GAME && import_excel::reconcile(&state.db)? > 0 {
+                text.push_str(". Ya lo tenías en una tienda: se ha juntado con ese");
+            }
+            Ok(Some(text))
         }
         "update" => {
             let t = target()?;

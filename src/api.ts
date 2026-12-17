@@ -406,6 +406,8 @@ export interface AssistantAction {
   into: { platform: string; externalId: string; title: string } | null;
   summary: string;
   error: string | null;
+  /** En add: títulos parecidos de la biblioteca, por si es uno de ellos. */
+  candidates?: { platform: string; externalId: string; title: string }[];
 }
 
 export interface AssistantResult {

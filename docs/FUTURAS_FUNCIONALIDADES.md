@@ -48,7 +48,7 @@ Ninguna de estas plataformas tiene una API pública para leer el historial. Vía
 | Prime Video | Historial de visionado en la web de la cuenta | Sin exportación conocida; habría que leer la página o usar una API interna. Por investigar. |
 | Disney+ | «Seguir viendo» de la app | Sin exportación conocida. Por investigar. |
 | Apple TV | Ninguna conocida | Probablemente solo a mano. |
-| Crunchyroll | API interna de la web (historial) | Hay proyectos abiertos que la usan; no oficial, puede romperse. |
+| Crunchyroll | API interna de la web (historial con fecha, punto donde lo dejaste y si está terminado), conectando con la cookie `etp_rt` pegada en Ajustes | No oficial: cambió en 2022 y puede bloquear clientes que no sean navegador. Plan: probar primero la vía directa; si falla, Simkl (su extensión importa y mantiene el historial de Crunchyroll). |
 | Alternativa común | Trakt o Simkl como intermediario | Tienen API pública y extensiones de navegador que registran lo que ves en varias plataformas. La app solo tendría que conectarse a Trakt/Simkl. |
 
 Al sincronizar habría que: casar cada título con su ficha de TMDB, actualizar temporada y capítulo con la guía de
@@ -56,3 +56,25 @@ capítulos ya existente, marcar como vista la película y apuntar la fecha (para
 
 Riesgos: las vías no oficiales pueden dejar de funcionar o ir contra las condiciones de uso de la plataforma;
 priorizar exportaciones oficiales y Trakt/Simkl.
+
+## 4. Recomendaciones para todas las categorías, con notas de prensa y usuarios
+
+Hoy solo hay chat de recomendaciones para juegos (Backlog y Deseados). La idea es extenderlo a series y
+películas («¿Qué veo?») y que todas las recomendaciones se basen en:
+
+- **Géneros y etiquetas extraídos al sincronizar**: géneros y temas de IGDB y TMDB, etiquetas de usuario de
+  Steam, y las etiquetas propias.
+- **Nota media de la prensa y de los usuarios**, por separado.
+- Lo que más has jugado o visto y tus estados (por ejemplo, «abandonado» como señal de que no gustó).
+
+**Notas visibles en la app**: en la ficha (y opcionalmente en la tarjeta) se verá la nota media desglosada en
+**Prensa** y **Usuarios**, y se podrá ordenar y filtrar por ellas.
+
+Fuentes posibles:
+
+| Tipo | Prensa | Usuarios |
+|---|---|---|
+| Juegos | IGDB `aggregated_rating` (media de medios) | IGDB `rating`; reseñas de Steam en los de Steam |
+| Series y películas | OMDb (Metascore y Rotten Tomatoes; clave gratuita) | TMDB `vote_average`; IMDb vía OMDb |
+
+Por decidir: escala común (0 a 100 o 0 a 10), cada cuánto refrescar las notas y si se suman a «Actualizar todo».

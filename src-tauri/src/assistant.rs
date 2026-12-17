@@ -67,6 +67,9 @@ pub struct Action {
     pub summary: String,
     /// Si no se puede hacer, por qué.
     pub error: Option<String>,
+    /// En add: elementos de la biblioteca con un nombre parecido, por si es uno de ellos.
+    #[serde(default)]
+    pub candidates: Vec<ItemRef>,
 }
 
 #[derive(Deserialize)]
@@ -311,6 +314,90 @@ pub fn find<'a>(kind: &str, title: &str, library: &'a [GameView]) -> Result<&'a 
     }
 }
 
+/// Palabras de un título normalizado (sin artículos ni signos sueltos).
+fn words(t: &str) -> Vec<String> {
+    t.split(|c: char| !c.is_alphanumeric())
+        .filter(|w| {
+            !w.is_empty()
+                && !matches!(
+                    *w,
+                    "the" | "a" | "of" | "el" | "la" | "los" | "las" | "de" | "del" | "y" | "and"
+                )
+        })
+        .map(str::to_owned)
+        .collect()
+}
+
+/// Distancia de edición entre dos textos cortos (para erratas).
+fn edit_distance(a: &str, b: &str) -> usize {
+    let (a, b): (Vec<char>, Vec<char>) = (a.chars().collect(), b.chars().collect());
+    let mut prev: Vec<usize> = (0..=b.len()).collect();
+    for (i, ca) in a.iter().enumerate() {
+        let mut cur = vec![i + 1];
+        for (j, cb) in b.iter().enumerate() {
+            cur.push(
+                (prev[j] + usize::from(ca != cb))
+                    .min(prev[j + 1] + 1)
+                    .min(cur[j] + 1),
+            );
+        }
+        prev = cur;
+    }
+    prev[b.len()]
+}
+
+/// Parecido entre lo que escribe el usuario y un nombre de la biblioteca, de 0 a 1.
+pub fn similarity(query: &str, name: &str) -> f64 {
+    let (q, n) = (normalize_title(query), normalize_title(name));
+    if q.is_empty() || n.is_empty() {
+        return 0.0;
+    }
+    if q == n {
+        return 1.0;
+    }
+    let (qw, nw) = (words(&q), words(&n));
+    // Uno contiene al otro como palabras enteras: «Silksong» en «Hollow Knight: Silksong».
+    let contains = |a: &[String], b: &[String]| !a.is_empty() && a.iter().all(|w| b.contains(w));
+    if contains(&qw, &nw) || contains(&nw, &qw) {
+        return 0.9;
+    }
+    let shared = qw.iter().filter(|w| nw.contains(w)).count() as f64;
+    let words_score = shared / qw.len().max(nw.len()).max(1) as f64;
+    // Erratas: «Celest» por «Celeste».
+    let dist = edit_distance(&q, &n) as f64;
+    let typo_score = 1.0 - dist / q.chars().count().max(n.chars().count()) as f64;
+    words_score.max(if dist <= 2.0 { typo_score } else { 0.0 })
+}
+
+/// Hasta `max` elementos del mismo tipo con nombre (o nombre oficial) parecido, de más a menos.
+pub fn similar<'a>(
+    kind: &str,
+    title: &str,
+    library: &'a [GameView],
+    max: usize,
+) -> Vec<&'a GameView> {
+    let mut scored: Vec<(f64, &GameView)> = library
+        .iter()
+        .filter(|g| g.kind == kind)
+        .map(|g| {
+            let official = g
+                .meta
+                .as_ref()
+                .map(|m| similarity(title, &m.name))
+                .unwrap_or(0.0);
+            (similarity(title, &g.title).max(official), g)
+        })
+        .filter(|(s, _)| *s >= 0.6)
+        .collect();
+    // A igual parecido, primero lo de las tiendas (es lo que se sincroniza).
+    scored.sort_by(|a, b| {
+        b.0.total_cmp(&a.0).then(
+            kinds::is_local_platform(&a.1.platform).cmp(&kinds::is_local_platform(&b.1.platform)),
+        )
+    });
+    scored.into_iter().take(max).map(|(_, g)| g).collect()
+}
+
 fn item_ref(g: &GameView) -> ItemRef {
     ItemRef {
         platform: g.platform.clone(),
@@ -404,6 +491,7 @@ fn resolve(kind: &str, a: RawAction, library: &[GameView]) -> Action {
         into: None,
         summary: String::new(),
         error: None,
+        candidates: Vec::new(),
     };
     let changes = describe(kind, &out.fields);
     let with_changes = |s: String| {
@@ -430,6 +518,10 @@ fn resolve(kind: &str, a: RawAction, library: &[GameView]) -> Action {
             if normalize_title(&title).is_empty() {
                 out.error = Some("falta el título".into());
             }
+            out.candidates = similar(kind, &title, library, 3)
+                .into_iter()
+                .map(item_ref)
+                .collect();
             out.summary = with_changes(format!("Añadir «{title}»"));
         }
         "update" => match find(kind, &title, library) {
@@ -575,6 +667,47 @@ mod tests {
         assert_eq!(r.target.unwrap().title, "Tetris");
         assert_eq!(r.fields.completed_year, Some(2025));
         assert!(r.error.is_none());
+    }
+
+    #[test]
+    fn add_offers_similar_titles() {
+        let l = lib();
+        // «Silk song» no es exacto, pero se parece a los dos Silksong; primero el de la tienda.
+        let r = resolve(kinds::GAME, raw("add", "Hollow Knight Silk"), &l);
+        assert_eq!(r.action, "add");
+        assert_eq!(
+            r.candidates.first().map(|c| c.platform.as_str()),
+            Some("steam")
+        );
+        let r = resolve(kinds::GAME, raw("add", "Tetriss"), &l);
+        assert_eq!(
+            r.candidates
+                .iter()
+                .map(|c| c.title.as_str())
+                .collect::<Vec<_>>(),
+            ["Tetris"]
+        );
+        let r = resolve(kinds::GAME, raw("add", "Celeste"), &l);
+        assert!(r.candidates.is_empty());
+        // Otro tipo no cuenta.
+        assert!(
+            resolve(kinds::GAME, raw("add", "Andor 2"), &l)
+                .candidates
+                .is_empty()
+        );
+    }
+
+    #[test]
+    fn similarity_scores() {
+        assert_eq!(similarity("Silksong", "Hollow Knight: Silksong"), 0.9);
+        assert!(
+            similarity(
+                "Zelda Tears Kingdom",
+                "The Legend of Zelda: Tears of the Kingdom"
+            ) >= 0.6
+        );
+        assert!(similarity("Celest", "Celeste") >= 0.8);
+        assert!(similarity("Hades", "Celeste") < 0.6);
     }
 
     #[test]
