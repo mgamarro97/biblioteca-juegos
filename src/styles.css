@@ -243,6 +243,7 @@ button.danger { border-color: #7a3a3a; color: #f0a0a0; align-self: flex-start; }
 .topbar-actions { margin-left: auto; display: flex; align-items: center; gap: 4px; position: relative; }
 .icon-btn { background: none; border: none; color: var(--muted); padding: 6px; border-radius: 8px; display: flex; align-items: center; }
 .icon-btn:hover:not(:disabled), .icon-btn.active { color: var(--text); background: var(--panel-2); }
+.icon-btn.labeled { gap: 6px; padding: 6px 12px 6px 8px; font-weight: 500; font-size: 14px; }
 .add-pop { position: absolute; top: calc(100% + 8px); right: 0; z-index: 30; display: flex; gap: 6px; padding: 10px; background: var(--panel); border: 1px solid var(--line); border-radius: 10px; box-shadow: 0 8px 24px rgba(0,0,0,.45); }
 .add-pop input { width: 240px; }
 .settings-btn { background: none; border: none; color: var(--muted); padding: 6px; border-radius: 8px; display: flex; align-items: center; }
