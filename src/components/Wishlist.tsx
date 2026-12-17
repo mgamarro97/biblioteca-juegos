@@ -1,5 +1,5 @@
 import { FormEvent, useMemo, useState } from "react";
-import { api, availability, isPcWish, modifiedText, money, priceText, AVAILABILITY_FILTERS, DEFAULT_CONSOLES, errorText, Game, isOwn, Kind, openExternal, PLATFORM_LABELS, Wish, watchSummary } from "../api";
+import { api, availability, isPcWish, modifiedText, money, priceText, AVAILABILITY_FILTERS, DEFAULT_CONSOLES, errorText, Game, isExcel, isOwn, Kind, platformsOf, openExternal, PLATFORM_LABELS, Wish, watchSummary } from "../api";
 import Cover from "./Cover";
 import { ReleaseLabel, TrailerPlayer } from "./Trailer";
 import { InTopbar, PlusButton } from "./Topbar";
@@ -85,7 +85,11 @@ export default function Wishlist({ kind, wishes, games, onChanged, onError }: Pr
   const [playing, setPlaying] = useState<Wish | null>(null);
 
   const platforms = useMemo(() => [...new Set(wishes.map((w) => w.platform))].sort(), [wishes]);
-  const owned = useMemo(() => new Set(games.map((g) => norm(g.title))), [games]);
+  // Lo que solo está en el Excel es un registro de lo jugado, no prueba de que lo tengas.
+  const owned = useMemo(
+    () => new Set(games.filter((g) => platformsOf(g).some((p) => !isExcel(p))).map((g) => norm(g.title))),
+    [games],
+  );
   const q = query.trim().toLowerCase();
   const shown = useMemo(
     () =>
