@@ -1,7 +1,7 @@
 // Modo vista previa: cuando la interfaz se abre en un navegador normal (fuera de la app),
 // los comandos se resuelven aquí con datos de ejemplo guardados en localStorage.
 // Sirve para enseñar y revisar la UI sin instalar nada.
-import type { Game, ImportPreview, ImportSummary, Kind, Settings, SyncResult, Tag, Wish } from "./api";
+import type { Game, ImportPreview, ImportSummary, Kind, OllamaStatus, Settings, SyncResult, Tag, Wish } from "./api";
 
 const kindOf = (platform: string): Kind =>
   platform.endsWith("_serie") ? "serie" : platform.endsWith("_pelicula") ? "pelicula" : "juego";
@@ -263,6 +263,29 @@ export async function previewInvoke<T>(cmd: string, args: Args = {}): Promise<T>
       return onlyInApp("Enlazar con las tiendas");
     case "fetch_missing_covers":
       return onlyInApp("Buscar portadas");
+    case "ollama_status":
+    case "save_ollama_settings":
+    case "pull_ollama_model":
+      return r({
+        url: "http://localhost:11434",
+        model: "qwen3.5:9b",
+        reachable: true,
+        modelInstalled: true,
+        models: ["qwen3.5:9b"],
+      } satisfies OllamaStatus);
+    case "backlog_chat": {
+      // Sin modelo en el navegador: respuesta de ejemplo con tres juegos del backlog.
+      await new Promise((ok) => setTimeout(ok, 900));
+      const pending = s.games.filter(
+        (g) => g.kind === "juego" && (g.status === "sin_empezar" || (g.status == null && (g.playtimeOverrideMinutes ?? g.playtimeMinutes) === 0)),
+      );
+      const picks = [...pending].sort(() => Math.random() - 0.5).slice(0, 3);
+      if (!picks.length) return r("Tu backlog está vacío, ¡no hay nada que elegir!");
+      return r(
+        "(Vista previa: respuesta de ejemplo. En la app contesta Qwen desde tu PC.)\n\nTe propongo:\n" +
+          picks.map((g, i) => `${i + 1}. ${g.title}: encaja con lo que buscas.`).join("\n"),
+      );
+    }
     default:
       return Promise.reject(`Comando desconocido: ${cmd}`);
   }

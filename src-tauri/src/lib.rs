@@ -4,6 +4,7 @@ mod error;
 mod igdb;
 mod import_excel;
 mod kinds;
+mod ollama;
 mod tmdb;
 mod steam;
 mod xlsx;
@@ -33,6 +34,8 @@ const KEY_IGDB_ID: &str = "igdb.client_id";
 const KEY_IGDB_SECRET: &str = "igdb.client_secret";
 const KEY_TMDB: &str = "tmdb.key";
 const KEY_COUNTRY: &str = "watch.country";
+const KEY_OLLAMA_URL: &str = "ollama.url";
+const KEY_OLLAMA_MODEL: &str = "ollama.model";
 
 #[derive(Serialize)]
 #[serde(rename_all = "camelCase")]
@@ -491,6 +494,48 @@ async fn fetch_missing_covers(state: State<'_, AppState>) -> AppResult<usize> {
     Ok(found)
 }
 
+fn ollama_config(db: &Db) -> AppResult<(String, String)> {
+    let url = db.get_setting(KEY_OLLAMA_URL)?.unwrap_or_else(|| ollama::DEFAULT_URL.into());
+    let model = db.get_setting(KEY_OLLAMA_MODEL)?.unwrap_or_else(|| ollama::DEFAULT_MODEL.into());
+    Ok((url, model))
+}
+
+/// Estado de Ollama: si responde, qué modelos tiene y si está el elegido.
+#[tauri::command]
+async fn ollama_status(state: State<'_, AppState>) -> AppResult<ollama::Status> {
+    let (url, model) = ollama_config(&state.db)?;
+    Ok(ollama::status(&state.http, &url, &model).await)
+}
+
+/// Guarda la dirección de Ollama y el modelo. Vacíos vuelven a los valores por defecto.
+#[tauri::command]
+async fn save_ollama_settings(state: State<'_, AppState>, url: String, model: String) -> AppResult<ollama::Status> {
+    for (key, value) in [(KEY_OLLAMA_URL, url.trim()), (KEY_OLLAMA_MODEL, model.trim())] {
+        if value.is_empty() {
+            state.db.delete_setting(key)?;
+        } else {
+            state.db.set_setting(key, value)?;
+        }
+    }
+    ollama_status(state).await
+}
+
+/// Descarga en Ollama el modelo elegido.
+#[tauri::command]
+async fn pull_ollama_model(state: State<'_, AppState>) -> AppResult<ollama::Status> {
+    let (url, model) = ollama_config(&state.db)?;
+    ollama::pull(&state.http, &url, &model).await?;
+    Ok(ollama::status(&state.http, &url, &model).await)
+}
+
+/// Una vuelta del chat del backlog: recibe la conversación y devuelve la respuesta.
+#[tauri::command]
+async fn backlog_chat(state: State<'_, AppState>, messages: Vec<ollama::ChatMessage>) -> AppResult<String> {
+    let (url, model) = ollama_config(&state.db)?;
+    let system = ollama::system_prompt(&state.db.list_games()?);
+    ollama::chat(&state.http, &url, &model, &system, &messages).await
+}
+
 #[cfg_attr(mobile, tauri::mobile_entry_point)]
 pub fn run() {
     tauri::Builder::default()
@@ -539,6 +584,10 @@ pub fn run() {
             fetch_missing_metadata,
             remove_wish,
             fetch_missing_covers,
+            ollama_status,
+            save_ollama_settings,
+            pull_ollama_model,
+            backlog_chat,
         ])
         .run(tauri::generate_context!())
         .expect("error al arrancar la aplicación");

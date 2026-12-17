@@ -1,6 +1,6 @@
 import { useEffect, useState } from "react";
 import { open } from "@tauri-apps/plugin-dialog";
-import { api, errorText, ImportPreview, Kind, KINDS, openExternal, Settings, statusLabel } from "../api";
+import { api, errorText, ImportPreview, Kind, KINDS, OllamaStatus, openExternal, Settings, statusLabel } from "../api";
 import { isPreview } from "../preview";
 
 interface Props {
@@ -19,6 +19,9 @@ export default function SettingsView({ onChanged, onError }: Props) {
   const [igdbId, setIgdbId] = useState("");
   const [igdbSecret, setIgdbSecret] = useState("");
   const [tmdbKey, setTmdbKey] = useState("");
+  const [ollama, setOllama] = useState<OllamaStatus | null>(null);
+  const [ollamaUrl, setOllamaUrl] = useState("");
+  const [ollamaModel, setOllamaModel] = useState("");
 
   const load = async () => {
     const s = await api.getSettings();
@@ -28,7 +31,36 @@ export default function SettingsView({ onChanged, onError }: Props) {
 
   useEffect(() => {
     load().catch((e) => onError(errorText(e)));
+    api
+      .ollamaStatus()
+      .then((o) => {
+        setOllama(o);
+        setOllamaUrl(o.url);
+        setOllamaModel(o.model);
+      })
+      .catch(() => undefined);
   }, []);
+
+  const ollamaText = (o: OllamaStatus) =>
+    !o.reachable
+      ? `No encuentro Ollama en ${o.url}.`
+      : o.modelInstalled
+        ? `Ollama responde y el modelo ${o.model} está listo.`
+        : `Ollama responde, pero falta descargar ${o.model}.`;
+
+  const saveOllama = () =>
+    task("ollama-save", async () => {
+      const o = await api.saveOllamaSettings(ollamaUrl, ollamaModel);
+      setOllama(o);
+      return ollamaText(o);
+    });
+
+  const pullOllama = () =>
+    task("ollama-pull", async () => {
+      const o = await api.pullOllamaModel();
+      setOllama(o);
+      return ollamaText(o);
+    });
 
   const task = async (label: string, f: () => Promise<string>) => {
     setBusy(label);
@@ -297,6 +329,42 @@ export default function SettingsView({ onChanged, onError }: Props) {
           </button>
           <button className="primary" onClick={() => fetchMeta("pelicula")} disabled={!!busy || !settings?.tmdbConfigured}>
             {busy === "meta-pelicula" ? "Buscando…" : "Buscar fichas de películas"}
+          </button>
+        </div>
+      </section>
+
+      <section className="panel">
+        <h2>Chat del backlog (Ollama, en tu PC)</h2>
+        <p className="hint">
+          El chat de la pestaña Backlog usa un modelo abierto que corre en tu PC con{" "}
+          <a href="#" onClick={(e) => (e.preventDefault(), openExternal("https://ollama.com/download"))}>
+            Ollama
+          </a>
+          : gratis y sin enviar nada fuera. Instálalo, déjalo abierto y descarga el modelo con el botón. Por defecto es
+          Qwen 3.5 de 9B (<code>qwen3.5:9b</code>); si tu PC va justo, prueba <code>qwen3.5:4b</code>.
+        </p>
+        {ollama && <p className={ollama.reachable && ollama.modelInstalled ? "ok-text" : "hint"}>{ollamaText(ollama)}</p>}
+        <label>
+          Dirección de Ollama
+          <input value={ollamaUrl} onChange={(e) => setOllamaUrl(e.target.value)} placeholder="http://localhost:11434" />
+        </label>
+        <label>
+          Modelo
+          <input value={ollamaModel} onChange={(e) => setOllamaModel(e.target.value)} placeholder="qwen3.5:9b" list="ollama-models" />
+          <datalist id="ollama-models">
+            {ollama?.models.map((m) => <option key={m} value={m} />)}
+          </datalist>
+        </label>
+        <div className="actions">
+          <button onClick={saveOllama} disabled={!!busy}>
+            {busy === "ollama-save" ? "Comprobando…" : "Guardar y comprobar"}
+          </button>
+          <button
+            className="primary"
+            onClick={pullOllama}
+            disabled={!!busy || !ollama?.reachable || ollama.modelInstalled}
+          >
+            {busy === "ollama-pull" ? "Descargando… puede tardar varios minutos" : "Descargar modelo"}
           </button>
         </div>
       </section>

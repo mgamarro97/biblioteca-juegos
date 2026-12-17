@@ -734,6 +734,11 @@ impl Db {
         )?;
         Ok(())
     }
+
+    pub fn delete_setting(&self, key: &str) -> AppResult<()> {
+        self.conn().execute("DELETE FROM settings WHERE key = ?1", params![key])?;
+        Ok(())
+    }
 }
 
 #[cfg(test)]

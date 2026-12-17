@@ -11,6 +11,7 @@ de tu ordenador: se guardan en la base de datos local de la app.
 | [3b. Conectar TMDB](#3b-conectar-tmdb) | Pósters y fichas de series y películas | Muy recomendable |
 | [4. Importar tu Excel](#4-importar-tu-excel) | Historial de juegos, series y películas | No |
 | [5. Buscar fichas y portadas](#5-buscar-fichas-y-portadas) | Portadas de los juegos del Excel | No |
+| [6. Chat del backlog con Ollama](#6-chat-del-backlog-con-ollama) | Que te ayude a elegir a qué jugar | No |
 
 ## 1. Instalar la app
 
@@ -131,6 +132,22 @@ Excel ni en ninguna tienda; lo añadido a mano se puede quitar desde su ficha.
   texto de búsqueda (en inglés suele ir mejor) y elegir el resultado correcto.
 - Sin IGDB, **Buscar portadas en Steam** encuentra portadas solo de juegos que existen en PC.
 
+## 6. Chat del backlog con Ollama
+
+En **Juegos → Backlog** hay un chat que te ayuda a elegir a qué jugar. Lo responde un modelo abierto (Qwen) que corre
+en tu PC con [Ollama](https://ollama.com): es gratis y no envía nada a internet. El modelo recibe la lista de tu
+backlog y los 40 juegos a los que más has jugado, con sus géneros, etiquetas y notas, para conocer tus gustos.
+
+1. Descarga Ollama para Windows desde <https://ollama.com/download> e instálalo. Se queda abierto en la bandeja del
+   sistema y escucha en `http://localhost:11434`.
+2. En la app, ve a **Ajustes e importación → Chat del backlog** y pulsa **Descargar modelo**. Son varios GB, así que
+   tarda unos minutos. También puedes hacerlo desde una terminal con `ollama pull qwen3.5:9b`.
+3. Abre **Backlog** y pregunta, por ejemplo, "Tengo un par de horas esta tarde, ¿a qué juego?".
+
+El modelo por defecto es `qwen3.5:9b`, que va bien con una gráfica de 8 GB o con 16 GB de RAM. Si tu PC va justo,
+escribe `qwen3.5:4b` en **Modelo**, guarda y descárgalo. Puedes usar cualquier otro modelo que tengas en Ollama.
+La primera respuesta tarda más porque Ollama tiene que cargar el modelo en memoria.
+
 ## Dónde se guardan tus datos
 
 Todo está en `%APPDATA%\com.mgamarro.bibliotecajuegos\biblioteca.sqlite3`, con tus claves de Steam e IGDB. Para
@@ -147,3 +164,5 @@ hacer una copia de seguridad, cierra la app y copia ese fichero. Para empezar de
 | "TMDB rechazó la clave" | Copia otra vez la API Key desde <https://www.themoviedb.org/settings/api>. |
 | Un juego del Excel no se enlaza con Steam | Los nombres no coinciden. Cambia el nombre en el Excel y reimporta, o pon el estado en el juego de Steam. |
 | Un juego no tiene portada | Ábrelo y usa "Buscar ficha y portada" con otro nombre. |
+| "No encuentro Ollama" en el chat | Abre Ollama (icono de la llama en la bandeja) o reinstálalo; revisa la dirección en Ajustes. |
+| El chat tarda mucho o va muy lento | Prueba un modelo más pequeño, como `qwen3.5:4b`. |

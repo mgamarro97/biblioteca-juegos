@@ -163,6 +163,19 @@ export interface Settings {
   consoles: string[];
 }
 
+export interface OllamaStatus {
+  url: string;
+  model: string;
+  reachable: boolean;
+  modelInstalled: boolean;
+  models: string[];
+}
+
+export interface ChatMessage {
+  role: "user" | "assistant";
+  content: string;
+}
+
 export interface MatchRef {
   platform: string;
   externalId: string;
@@ -220,6 +233,8 @@ export function progressLabel(g: Game): string | null {
 export function sourceLabel(g: Game): string | null {
   // En series se muestra el progreso en lugar del origen; sin progreso, nada (salvo tiendas).
   if (g.kind === "serie") return progressLabel(g) ?? (isLocal(g.platform) ? null : PLATFORM_LABELS[g.platform] ?? g.platform);
+  // En películas el origen (Excel o añadida a mano) no aporta nada.
+  if (g.kind === "pelicula" && isLocal(g.platform)) return null;
   if (isLocal(g.platform) && g.console) return g.console;
   return PLATFORM_LABELS[g.platform] ?? g.platform;
 }
@@ -229,6 +244,17 @@ export const DEFAULT_CONSOLES = ["PC", "PS2", "PS3", "GBA", "NDS", "3DS", "Switc
 /** Backlog: pendientes (del Excel o marcados así) y juegos de tienda sin estado ni horas. */
 export const inBacklog = (g: Game) =>
   g.status === "sin_empezar" || (g.status == null && effectiveMinutes(g) === 0);
+
+/**
+ * Mostrar en la tarjeta dónde verlo: películas pendientes, y series pendientes o en curso
+ * (viendo, en pausa o en emisión). Lo ya visto o abandonado no lo necesita.
+ */
+export function showsWatchOnCard(g: Game): boolean {
+  const pending = g.status == null || g.status === "sin_empezar";
+  if (g.kind === "pelicula") return pending;
+  if (g.kind === "serie") return pending || g.status === "jugando" || g.status === "en_pausa" || g.status === "live_service";
+  return false;
+}
 
 export function formatHours(minutes: number): string {
   if (minutes <= 0) return "—";
@@ -274,6 +300,10 @@ export const api = {
     invoke<{ found: number; notFound: number }>("fetch_missing_metadata", { kind }),
   linkExcelGames: () => invoke<number>("link_excel_games"),
   fetchMissingCovers: () => invoke<number>("fetch_missing_covers"),
+  ollamaStatus: () => invoke<OllamaStatus>("ollama_status"),
+  saveOllamaSettings: (url: string, model: string) => invoke<OllamaStatus>("save_ollama_settings", { url, model }),
+  pullOllamaModel: () => invoke<OllamaStatus>("pull_ollama_model"),
+  backlogChat: (messages: ChatMessage[]) => invoke<string>("backlog_chat", { messages }),
 };
 
 export function errorText(e: unknown): string {

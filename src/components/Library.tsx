@@ -5,6 +5,7 @@ import {
   errorText,
   formatHours,
   Game,
+  showsWatchOnCard,
   Kind,
   KINDS,
   PLATFORM_LABELS,
@@ -262,11 +263,15 @@ export default function Library({ kind, games, tags, onChanged, onError, backlog
                     {isGame && <span>{formatHours(effectiveMinutes(g))}</span>}
                     {!isGame && g.meta?.releaseYear && <span>{g.meta.releaseYear}</span>}
                   </span>
-                  {!isGame && watchSummary(g.watch) && <span className="watch">{watchSummary(g.watch)}</span>}
                   {g.status && (
                     <span className={`status s-${g.status}`}>
                       {statusLabel(kind, g.status)}
                       {g.completedYear ? ` · ${g.completedYear}` : ""}
+                    </span>
+                  )}
+                  {showsWatchOnCard(g) && (
+                    <span className={`watch ${g.watch ? "" : "unknown"}`} title={watchSummary(g.watch) ?? undefined}>
+                      {g.watch ? watchSummary(g.watch) : "Dónde verlo: sin datos"}
                     </span>
                   )}
                 </div>

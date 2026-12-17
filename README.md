@@ -13,13 +13,14 @@ No lanza ni instala juegos. Todo se guarda en local, en una base SQLite dentro d
 | Excel de seguimiento | ✅ | ✅ | — |
 | Deseados propios | — | — | ✅ (cualquier consola) |
 | Series y películas | ✅ (Excel o a mano) | — | ✅ (a mano) |
+| Chat del backlog | Qwen en local con Ollama, gratis | — | — |
 | GOG | fase 2 | fase 2 (vía GOG Galaxy) | fase 2 |
 | Epic | fase 3 | fase 3 | por confirmar |
 | EA App | fase 4 | por confirmar | por confirmar |
 
 ## Configuración
 
-La guía paso a paso (instalación, Steam, IGDB, Excel y problemas frecuentes) está en
+La guía paso a paso (instalación, Steam, IGDB, TMDB, Excel, chat con Ollama y problemas frecuentes) está en
 [docs/CONFIGURACION.md](docs/CONFIGURACION.md).
 
 ## Instalar

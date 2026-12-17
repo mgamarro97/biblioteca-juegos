@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useState } from "react";
 import { api, errorText, Game, inBacklog, Kind, KINDS, Tag, Wish } from "./api";
 import Library from "./components/Library";
+import BacklogChat from "./components/BacklogChat";
 import Wishlist from "./components/Wishlist";
 import SettingsView from "./components/SettingsView";
 import { isPreview, resetPreview } from "./preview";
@@ -9,6 +10,7 @@ import "./styles.css";
 type Tab = "biblioteca" | "backlog" | "deseados" | "ajustes";
 
 const KIND_KEY = "biblioteca.kind";
+const CHAT_KEY = "biblioteca.chatOpen";
 
 function savedKind(): Kind {
   try {
@@ -27,6 +29,22 @@ export default function App() {
   const [wishes, setWishes] = useState<Wish[]>([]);
   const [tags, setTags] = useState<Tag[]>([]);
   const [error, setError] = useState<string | null>(null);
+  const [chatOpen, setChatOpenState] = useState(() => {
+    try {
+      return localStorage.getItem(CHAT_KEY) !== "0";
+    } catch {
+      return true;
+    }
+  });
+
+  const setChatOpen = (open: boolean) => {
+    setChatOpenState(open);
+    try {
+      localStorage.setItem(CHAT_KEY, open ? "1" : "0");
+    } catch {
+      /* sin almacenamiento */
+    }
+  };
 
   const setKind = (k: Kind) => {
     setKindState(k);
@@ -107,15 +125,24 @@ export default function App() {
           <Library key={kind} kind={kind} games={items} tags={tags} onChanged={reload} onError={setError} />
         )}
         {activeTab === "backlog" && (
-          <Library
-            key="backlog"
-            kind={kind}
-            games={backlog}
-            tags={tags}
-            onChanged={reload}
-            onError={setError}
-            backlog
-          />
+          <div className={`backlog-view ${chatOpen ? "with-chat" : ""}`}>
+            <Library
+              key="backlog"
+              kind={kind}
+              games={backlog}
+              tags={tags}
+              onChanged={reload}
+              onError={setError}
+              backlog
+            />
+            {chatOpen ? (
+              <BacklogChat onClose={() => setChatOpen(false)} />
+            ) : (
+              <button className="chat-open" onClick={() => setChatOpen(true)}>
+                💬 ¿A qué juego?
+              </button>
+            )}
+          </div>
         )}
         {activeTab === "deseados" && (
           <Wishlist key={kind} kind={kind} wishes={wished} games={items} onChanged={reload} onError={setError} />
