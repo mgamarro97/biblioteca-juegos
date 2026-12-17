@@ -123,7 +123,10 @@ type Args = Record<string, unknown>;
 async function update(args: Args, f: (g: Game) => void) {
   const s = await load();
   const g = s.games.find((x) => x.platform === args.platform && x.externalId === args.externalId);
-  if (g) f(g);
+  if (g) {
+    f(g);
+    g.modifiedAt = Math.floor(Date.now() / 1000);
+  }
   save();
 }
 

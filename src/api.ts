@@ -93,6 +93,8 @@ export interface Game {
   earlyAccess?: boolean | null;
   /** Último año (hoja) del Excel en el que aparece. */
   excelYear?: number | null;
+  /** Última modificación (segundos Unix), de solo lectura. */
+  modifiedAt?: number | null;
 }
 
 export interface WatchInfo {
@@ -155,6 +157,8 @@ export interface Wish {
   deal?: Deal | null;
   /** Si está en Steam (null = sin comprobar). */
   onSteam?: boolean | null;
+  /** Última modificación (segundos Unix), de solo lectura. */
+  modifiedAt?: number | null;
 }
 
 export interface Deal {
@@ -193,6 +197,15 @@ export function priceText(r: PriceSync): string {
   if (r.notOnSteam) parts.push(`${r.notOnSteam} no están en Steam (los marco con !).`);
   return parts.join(" ") || "Todo al día.";
 }
+
+/** Fecha y hora de la última modificación, o null si no se sabe. */
+export function modifiedText(at: number | null | undefined): string | null {
+  if (!at) return null;
+  return new Date(at * 1000).toLocaleString("es-ES", { dateStyle: "medium", timeStyle: "short" });
+}
+
+/** Año de una serie o película para agruparla: el de completado o, si no, el de la hoja del Excel. */
+export const watchedYear = (g: Game): number | null => g.completedYear ?? g.excelYear ?? null;
 
 /** Un deseado es de PC si no tiene consola o la consola es PC. */
 export const isPcWish = (w: Wish) => !w.console?.trim() || w.console.trim().toLowerCase() === "pc";

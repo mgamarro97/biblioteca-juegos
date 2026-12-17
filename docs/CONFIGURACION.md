@@ -112,6 +112,15 @@ Como los catálogos cambian, en Series y Películas hay un botón **Actualizar d
 4. En la app, ve a **Ajustes (⚙) → Fichas y pósters de series y películas**, pégala y pulsa
    **Guardar y comprobar**.
 
+## 3c. Precios con gg.deals (opcional)
+
+1. Entra en [gg.deals](https://gg.deals/), inicia sesión y genera tu clave de API en **Ajustes** (https://gg.deals/settings/). Es gratis.
+2. En la app: ⚙ → **Precios (gg.deals)** → pega la clave → **Guardar y comprobar**.
+3. En **Deseados** cada juego de PC muestra lo más barato ahora en tienda oficial y en keyshop. Al pasar el ratón ves el mínimo histórico, y al pulsar se abre la ficha de gg.deals.
+4. **Sincronizar deseados** actualiza también los precios. Los juegos de PC que no están en Steam llevan un **!** en la esquina.
+
+Solo se envían a gg.deals los juegos de PC de tu lista de deseados. Límite: 100 juegos por minuto y 1.000 por hora; si tienes más de 100, la actualización tarda un minuto más por cada 100.
+
 ## 4. Importar tu Excel
 
 En **Ajustes (⚙) → Importar desde Excel**, pulsa **Elegir fichero .xlsx**. Antes de guardar nada verás

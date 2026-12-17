@@ -125,6 +125,49 @@ CREATE TABLE IF NOT EXISTS deal (
     updated_at   INTEGER NOT NULL,
     PRIMARY KEY (platform, external_id)
 );
+-- Última modificación de cada elemento (biblioteca y deseados). Se mantiene sola con triggers:
+-- cuenta lo que cambia el usuario (estado, año, notas, horas, etiquetas, capítulo, nombre…) y lo
+-- que traen las tiendas (elemento nuevo, horas o nombre distintos). No cuenta portadas ni fichas.
+CREATE TABLE IF NOT EXISTS modified (
+    platform    TEXT NOT NULL,
+    external_id TEXT NOT NULL,
+    at          INTEGER NOT NULL,
+    PRIMARY KEY (platform, external_id)
+);
+CREATE TRIGGER IF NOT EXISTS modified_user_ins AFTER INSERT ON user_data BEGIN
+    INSERT INTO modified VALUES (new.platform, new.external_id, CAST(strftime('%s','now') AS INTEGER))
+        ON CONFLICT(platform, external_id) DO UPDATE SET at = excluded.at;
+END;
+CREATE TRIGGER IF NOT EXISTS modified_user_upd AFTER UPDATE ON user_data BEGIN
+    INSERT INTO modified VALUES (new.platform, new.external_id, CAST(strftime('%s','now') AS INTEGER))
+        ON CONFLICT(platform, external_id) DO UPDATE SET at = excluded.at;
+END;
+CREATE TRIGGER IF NOT EXISTS modified_tag_ins AFTER INSERT ON game_tags BEGIN
+    INSERT INTO modified VALUES (new.platform, new.external_id, CAST(strftime('%s','now') AS INTEGER))
+        ON CONFLICT(platform, external_id) DO UPDATE SET at = excluded.at;
+END;
+CREATE TRIGGER IF NOT EXISTS modified_tag_del AFTER DELETE ON game_tags BEGIN
+    INSERT INTO modified VALUES (old.platform, old.external_id, CAST(strftime('%s','now') AS INTEGER))
+        ON CONFLICT(platform, external_id) DO UPDATE SET at = excluded.at;
+END;
+CREATE TRIGGER IF NOT EXISTS modified_game_ins AFTER INSERT ON games BEGIN
+    INSERT INTO modified VALUES (new.platform, new.external_id, CAST(strftime('%s','now') AS INTEGER))
+        ON CONFLICT(platform, external_id) DO NOTHING;
+END;
+CREATE TRIGGER IF NOT EXISTS modified_game_upd AFTER UPDATE OF title, playtime_minutes ON games
+WHEN old.title IS NOT new.title OR old.playtime_minutes IS NOT new.playtime_minutes BEGIN
+    INSERT INTO modified VALUES (new.platform, new.external_id, CAST(strftime('%s','now') AS INTEGER))
+        ON CONFLICT(platform, external_id) DO UPDATE SET at = excluded.at;
+END;
+-- La lista de deseados de una tienda se reescribe entera al sincronizar: solo cuenta cuando aparece por primera vez.
+CREATE TRIGGER IF NOT EXISTS modified_wish_ins AFTER INSERT ON wishlist BEGIN
+    INSERT INTO modified VALUES (new.platform, new.external_id, CAST(strftime('%s','now') AS INTEGER))
+        ON CONFLICT(platform, external_id) DO NOTHING;
+END;
+CREATE TRIGGER IF NOT EXISTS modified_wish_upd AFTER UPDATE OF title, notes, console, store_label, store_url, priority ON wishlist BEGIN
+    INSERT INTO modified VALUES (new.platform, new.external_id, CAST(strftime('%s','now') AS INTEGER))
+        ON CONFLICT(platform, external_id) DO UPDATE SET at = excluded.at;
+END;
 CREATE TABLE IF NOT EXISTS settings (
     key   TEXT PRIMARY KEY,
     value TEXT NOT NULL
@@ -186,6 +229,8 @@ pub struct GameView {
     pub early_access: Option<bool>,
     /// Última hoja (año) del Excel en la que aparece: aproxima cuándo se jugó.
     pub excel_year: Option<i64>,
+    /// Última modificación (segundos Unix), de solo lectura.
+    pub modified_at: Option<i64>,
 }
 
 /// Ficha de un juego en IGDB.
@@ -245,6 +290,8 @@ pub struct WishView {
     pub deal: Option<crate::ggdeals::Prices>,
     /// Si el juego está en Steam (`None` = sin comprobar).
     pub on_steam: Option<bool>,
+    /// Última modificación (segundos Unix), de solo lectura.
+    pub modified_at: Option<i64>,
 }
 
 #[derive(Debug, Serialize, PartialEq)]
@@ -413,8 +460,9 @@ impl Db {
                     u.console, m.igdb_id, m.name, m.cover_url, m.release_year, m.genres, m.summary, m.platforms,
                     u.season, u.episode, w.data, tr.url,
                     COALESCE(tr.release_date, m.release_date, CAST(m.release_year AS TEXT)), tr.updated_at, m.release_date,
-                    tr.early_access, u.excel_year
+                    tr.early_access, u.excel_year, md.at
              FROM games g
+             LEFT JOIN modified md ON md.platform = g.platform AND md.external_id = g.external_id
              LEFT JOIN trailer tr ON tr.platform = g.platform AND tr.external_id = g.external_id
              LEFT JOIN watch w ON w.platform = g.platform AND w.external_id = g.external_id
              LEFT JOIN user_data u ON u.platform = g.platform AND u.external_id = g.external_id
@@ -451,6 +499,7 @@ impl Db {
                 trailer_checked_at: r.get(24)?,
                 early_access: r.get(26)?,
                 excel_year: r.get(27)?,
+                modified_at: r.get(28)?,
                 meta: match r.get::<_, Option<i64>>(12)? {
                     Some(igdb_id) => Some(GameMeta {
                         igdb_id,
@@ -562,8 +611,9 @@ impl Db {
             "SELECT wishlist.platform, wishlist.external_id, title, added_at, priority, price, original_price, discount_pct,
                     cover_url, store_url, store_label, notes, console,
                     (SELECT data FROM watch w WHERE w.platform = wishlist.platform AND w.external_id = wishlist.external_id),
-                    tr.url, tr.release_date, tr.updated_at, tr.early_access, d.prices, d.on_steam
+                    tr.url, tr.release_date, tr.updated_at, tr.early_access, d.prices, d.on_steam, md.at
              FROM wishlist
+             LEFT JOIN modified md ON md.platform = wishlist.platform AND md.external_id = wishlist.external_id
              LEFT JOIN trailer tr ON tr.platform = wishlist.platform AND tr.external_id = wishlist.external_id
              LEFT JOIN deal d ON d.platform = wishlist.platform AND d.external_id = wishlist.external_id
              WHERE NOT EXISTS (SELECT 1 FROM hidden h WHERE h.wish = 1 AND h.platform = wishlist.platform AND h.external_id = wishlist.external_id)
@@ -594,6 +644,7 @@ impl Db {
                 early_access: r.get(17)?,
                 deal: r.get::<_, Option<String>>(18)?.and_then(|j| serde_json::from_str(&j).ok()),
                 on_steam: if platform_is_steam { Some(true) } else { r.get(19)? },
+                modified_at: r.get(20)?,
             })
         })?;
         Ok(rows.collect::<Result<_, _>>()?)
@@ -1000,6 +1051,28 @@ mod tests {
         let games = db.list_games().unwrap();
         assert_eq!(games.len(), 1);
         assert_eq!(games[0].platform, "gog");
+    }
+
+    #[test]
+    fn last_modified_follows_real_changes() {
+        let db = Db::open_in_memory().unwrap();
+        let at = |db: &Db| db.list_games().unwrap()[0].modified_at;
+        let reset = |db: &Db| db.conn().execute("UPDATE modified SET at = 1", []).unwrap();
+        db.replace_games("steam", &[game("1", "Uno", 60)]).unwrap();
+        assert!(at(&db).is_some_and(|t| t > 1));
+        reset(&db);
+        // Sincronizar sin cambios no cuenta.
+        db.replace_games("steam", &[game("1", "Uno", 60)]).unwrap();
+        assert_eq!(at(&db), Some(1));
+        // Más horas, sí.
+        db.replace_games("steam", &[game("1", "Uno", 90)]).unwrap();
+        assert!(at(&db).unwrap() > 1);
+        reset(&db);
+        db.set_status("steam", "1", Some("jugando")).unwrap();
+        assert!(at(&db).unwrap() > 1);
+        reset(&db);
+        db.add_tag("steam", "1", "rpg").unwrap();
+        assert!(at(&db).unwrap() > 1);
     }
 
     #[test]

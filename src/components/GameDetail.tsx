@@ -4,6 +4,7 @@ import {
   DEFAULT_CONSOLES,
   errorText,
   formatHours,
+  modifiedText,
   Game,
   GameMeta,
   isOwn,
@@ -141,6 +142,9 @@ export default function GameDetail({ kind, game, allTags, onClose, onChanged, on
           <span>{formatHours(game.playtimeMinutes)} según la tienda</span>
         )}
         {game.lastPlayed && <span>Última vez: {new Date(game.lastPlayed * 1000).toLocaleDateString("es-ES")}</span>}
+      </p>
+      <p className="modified hint small" title="Se actualiza sola cuando cambias algo o la tienda trae horas o nombre nuevos">
+        Última modificación: {modifiedText(game.modifiedAt) ?? "sin datos todavía"}
       </p>
       {game.releaseDate ? (
         <ReleaseLabel date={game.releaseDate} kind={kind} earlyAccess={game.earlyAccess} />

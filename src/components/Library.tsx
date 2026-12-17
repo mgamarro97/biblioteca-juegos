@@ -8,6 +8,7 @@ import {
   effectiveMinutes,
   errorText,
   formatHours,
+  watchedYear,
   Game,
   showsWatchOnCard,
   Kind,
@@ -28,7 +29,7 @@ import { InTopbar, PlusButton } from "./Topbar";
 import { useIncremental } from "../hooks/useIncremental";
 import { notify } from "./Notice";
 
-type Sort = "titulo" | "horas" | "anio" | "reciente";
+type Sort = "titulo" | "horas" | "anio" | "reciente" | "modificado";
 
 interface Props {
   /** Vista de backlog: sin botón de añadir y con su propio texto vacío. */
@@ -146,7 +147,16 @@ export default function Library({
     );
     const byTitle = (a: Game, b: Game) =>
       a.title.localeCompare(b.title, "es", { sensitivity: "base" });
+    const sorted = sortList(list, byTitle);
+    // Series y películas van en secciones por año (el más reciente arriba); dentro, el orden elegido.
+    if (isGame || backlog) return sorted;
+    return sorted.sort((a, b) => (watchedYear(b) ?? -1) - (watchedYear(a) ?? -1));
+  }, [games, query, platform, consoleF, service, status, tag, sort, avail, isGame, backlog]);
+
+  function sortList(list: Game[], byTitle: (a: Game, b: Game) => number): Game[] {
     switch (sort) {
+      case "modificado":
+        return list.sort((a, b) => (b.modifiedAt ?? 0) - (a.modifiedAt ?? 0) || byTitle(a, b));
       case "horas":
         return list.sort(
           (a, b) => effectiveMinutes(b) - effectiveMinutes(a) || byTitle(a, b),
@@ -163,9 +173,15 @@ export default function Library({
       default:
         return list.sort(byTitle);
     }
-  }, [games, query, platform, consoleF, service, status, tag, sort, avail]);
+  }
 
   const { visible, sentinel } = useIncremental(shown);
+  const sections = !isGame && !backlog;
+  const yearCounts = useMemo(() => {
+    const m = new Map<number | null, number>();
+    if (sections) shown.forEach((g) => m.set(watchedYear(g), (m.get(watchedYear(g)) ?? 0) + 1));
+    return m;
+  }, [shown, sections]);
 
   // +1 capítulo desde la tarjeta. Si la serie estaba pendiente, pasa a "en curso".
   const nextEpisode = useCallback(
@@ -299,6 +315,7 @@ export default function Library({
               {isGame && (
                 <option value="reciente">Orden: última vez jugado</option>
               )}
+              <option value="modificado">Orden: última modificación</option>
             </select>
             {!isGame && (
               <button
@@ -325,9 +342,17 @@ export default function Library({
           {isGame && ` · ${formatHours(totalMinutes)}`}
         </p>
         <div className="grid">
-          {visible.map((g) => {
+          {visible.map((g, i) => {
             const key = `${g.platform}:${g.externalId}`;
-            return (
+            const year = sections ? watchedYear(g) : null;
+            const header =
+              sections && (i === 0 || watchedYear(visible[i - 1]) !== year) ? (
+                <h3 key={`y-${year ?? "none"}`} className="year-section">
+                  {year ?? "Sin año"} <span className="count">{yearCounts.get(year) ?? 0}</span>
+                </h3>
+              ) : null;
+            return [
+              header,
               <GameCard
                 key={key}
                 id={key}
@@ -336,8 +361,8 @@ export default function Library({
                 selected={key === selected}
                 onSelect={setSelected}
                 onNextEpisode={kind === "serie" ? nextEpisode : undefined}
-              />
-            );
+              />,
+            ];
           })}
         </div>
         <div ref={sentinel} className="grid-sentinel" />

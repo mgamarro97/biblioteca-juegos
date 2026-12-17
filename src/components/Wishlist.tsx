@@ -1,5 +1,5 @@
 import { FormEvent, useMemo, useState } from "react";
-import { api, availability, isPcWish, money, priceText, Availability, AVAILABILITY_FILTERS, DEFAULT_CONSOLES, errorText, Game, isOwn, Kind, openExternal, PLATFORM_LABELS, Wish, watchSummary } from "../api";
+import { api, availability, isPcWish, modifiedText, money, priceText, Availability, AVAILABILITY_FILTERS, DEFAULT_CONSOLES, errorText, Game, isOwn, Kind, openExternal, PLATFORM_LABELS, Wish, watchSummary } from "../api";
 import Cover from "./Cover";
 import { ReleaseLabel, TrailerPlayer } from "./Trailer";
 import { InTopbar, PlusButton } from "./Topbar";
@@ -55,6 +55,7 @@ export default function Wishlist({ kind, wishes, games, onChanged, onError }: Pr
   const [platform, setPlatform] = useState("");
   const [onlyDiscount, setOnlyDiscount] = useState(false);
   const [avail, setAvail] = useState<Availability | "">("");
+  const [sort, setSort] = useState<"prioridad" | "modificado">("prioridad");
   const [query, setQuery] = useState("");
   const [adding, setAdding] = useState(false);
   const [busy, setBusy] = useState(false);
@@ -76,7 +77,11 @@ export default function Wishlist({ kind, wishes, games, onChanged, onError }: Pr
       ),
     [wishes, platform, onlyDiscount, q, avail],
   );
-  const { visible, sentinel } = useIncremental(shown);
+  const sorted = useMemo(
+    () => (sort === "modificado" ? [...shown].sort((a, b) => (b.modifiedAt ?? 0) - (a.modifiedAt ?? 0)) : shown),
+    [shown, sort],
+  );
+  const { visible, sentinel } = useIncremental(sorted);
 
   const run = async (f: () => Promise<string | void>) => {
     setBusy(true);
@@ -145,6 +150,10 @@ export default function Wishlist({ kind, wishes, games, onChanged, onError }: Pr
             ))}
           </select>
         )}
+        <select value={sort} onChange={(e) => setSort(e.target.value as "prioridad" | "modificado")} aria-label="Orden">
+          <option value="prioridad">Orden: tu prioridad</option>
+          <option value="modificado">Orden: última modificación</option>
+        </select>
         {isGame && (
         <label className="check">
           <input type="checkbox" checked={onlyDiscount} onChange={(e) => setOnlyDiscount(e.target.checked)} />
@@ -221,7 +230,11 @@ export default function Wishlist({ kind, wishes, games, onChanged, onError }: Pr
       )}
       <div className="grid">
         {visible.map((w) => (
-          <div key={`${w.platform}:${w.externalId}`} className="card">
+          <div
+            key={`${w.platform}:${w.externalId}`}
+            className="card"
+            title={modifiedText(w.modifiedAt) ? `Última modificación: ${modifiedText(w.modifiedAt)}` : undefined}
+          >
             <Cover url={w.coverUrl} title={w.title} />
             {isGame && isPcWish(w) && w.onSteam === false && (
               <span className="corner-flag" title="No está en Steam">
