@@ -80,6 +80,36 @@ pub fn parse_search(body: &str, genres: &HashMap<i64, String>) -> AppResult<Vec<
         .collect())
 }
 
+/// Añade a los resultados en español los nombres en inglés de la misma búsqueda, para reconocer
+/// títulos que el usuario escribió en inglés: un anime sin traducción sale en español con su nombre
+/// japonés, y su nombre en inglés no aparece en ningún campo. Los que solo salen en inglés van al final.
+pub fn merge_english(found: &mut Vec<GameMeta>, english: Vec<GameMeta>) {
+    for en in english {
+        match found.iter_mut().find(|f| f.igdb_id == en.igdb_id) {
+            Some(f) => {
+                if en.name != f.name && !f.aliases.contains(&en.name) {
+                    f.aliases.push(en.name);
+                }
+            }
+            None => found.push(en),
+        }
+    }
+}
+
+/// Las fichas que se proponen al usuario cuando ninguna coincide exactamente: las 3 de nombre más
+/// parecido y, a igual parecido, en el orden de TMDB (de más a menos relevante).
+pub fn candidates(found: &[GameMeta], title: &str) -> Vec<GameMeta> {
+    let score = |c: &GameMeta| {
+        std::iter::once(&c.name)
+            .chain(&c.aliases)
+            .map(|n| crate::assistant::similarity(title, n))
+            .fold(0.0, f64::max)
+    };
+    let mut scored: Vec<(f64, &GameMeta)> = found.iter().map(|c| (score(c), c)).collect();
+    scored.sort_by(|a, b| b.0.total_cmp(&a.0));
+    scored.into_iter().take(3).map(|(_, c)| c.clone()).collect()
+}
+
 /// Dónde ver un título en un país (datos de JustWatch servidos por TMDB).
 #[derive(Debug, Clone, Default, Serialize, Deserialize, PartialEq)]
 #[serde(rename_all = "camelCase")]
@@ -274,11 +304,12 @@ impl Tmdb {
         key: &str,
         kind: &str,
         title: &str,
+        language: &str,
     ) -> AppResult<Vec<GameMeta>> {
         let path = path_for(kind)?;
         let req = with_auth(http.get(format!("{API}/search/{path}")), key).query(&[
             ("query", title.trim()),
-            ("language", "es-ES"),
+            ("language", language),
             ("include_adult", "false"),
         ]);
         let res = req.send().await?;
@@ -301,6 +332,48 @@ impl Tmdb {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn english_names_help_to_match() {
+        let genres = HashMap::new();
+        // En español TMDB devuelve el nombre japonés; en inglés, el que usa el usuario.
+        let mut found = parse_search(
+            r#"{"results":[{"id":7,"name":"黄泉のツガイ","original_name":"黄泉のツガイ","first_air_date":"2026-01-10"},
+               {"id":8,"name":"Otra serie","original_name":"Otra serie"}]}"#,
+            &genres,
+        )
+        .unwrap();
+        assert!(crate::igdb::pick_best(&found, "Daemons of the Shadow Realm", None).is_none());
+        let english = parse_search(
+            r#"{"results":[{"id":7,"name":"Daemons of the Shadow Realm","original_name":"黄泉のツガイ"},
+               {"id":9,"name":"Shadow Realm Stories","original_name":"Shadow Realm Stories"}]}"#,
+            &genres,
+        )
+        .unwrap();
+        merge_english(&mut found, english);
+        assert_eq!(found.len(), 3);
+        let best = crate::igdb::pick_best(&found, "Daemons of the Shadow Realm", None).unwrap();
+        assert_eq!((best.igdb_id, best.name.as_str()), (7, "黄泉のツガイ"));
+        assert_eq!(best.release_year, Some(2026));
+    }
+
+    #[test]
+    fn proposes_the_three_most_similar() {
+        let found = parse_search(
+            r#"{"results":[{"id":1,"name":"Nada que ver"},{"id":2,"name":"Daemons Shadow Saga"},
+               {"id":3,"name":"Shadow Realm"},{"id":4,"name":"Daemons of the Shadow Realm Recap"},
+               {"id":5,"name":"Otra"}]}"#,
+            &HashMap::new(),
+        )
+        .unwrap();
+        let ids: Vec<i64> = candidates(&found, "Daemons of the Shadow Realm")
+            .iter()
+            .map(|c| c.igdb_id)
+            .collect();
+        // Los que contienen el nombre van primero (en el orden de TMDB); luego, el que comparte palabras.
+        assert_eq!(ids, vec![3, 4, 2]);
+        assert!(candidates(&[], "Algo").is_empty());
+    }
 
     #[test]
     fn parses_movies_and_series() {

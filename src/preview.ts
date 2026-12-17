@@ -1,7 +1,7 @@
 // Modo vista previa: cuando la interfaz se abre en un navegador normal (fuera de la app),
 // los comandos se resuelven aquí con datos de ejemplo guardados en localStorage.
 // Sirve para enseñar y revisar la UI sin instalar nada.
-import type { Alert, AlertsConfig, Game, GeminiUsage, ImportPreview, ImportSummary, Kind, OllamaStatus, PriceSync, Settings, SyncResult, Tag, Wish } from "./api";
+import type { Alert, AlertsConfig, Game, GameMeta, GeminiUsage, ImportPreview, ImportSummary, Kind, MetaCandidates, OllamaStatus, PriceSync, Settings, SyncResult, Tag, Wish } from "./api";
 
 const kindOf = (platform: string): Kind =>
   platform.endsWith("_serie") ? "serie" : platform.endsWith("_pelicula") ? "pelicula" : "juego";
@@ -57,6 +57,8 @@ const SAMPLE: State = {
       },
     },
     sample("manual_serie", "frieren", "Frieren", 0, "completado", 2026, []),
+    // Sin coincidencia exacta en TMDB: tiene fichas parecidas pendientes de elegir.
+    sample("manual_serie", "daemons", "Daemons of the Shadow Realm", 0, "jugando", null, []),
     // Películas: las pendientes salen en «Por ver», antes de las secciones por año.
     sample("manual_pelicula", "dune 2", "Dune: Parte dos", 0, "sin_empezar", null, []),
     sample("manual_pelicula", "past lives", "Vidas pasadas", 0, "sin_empezar", null, []),
@@ -301,6 +303,31 @@ async function update(args: Args, f: (g: Game) => void) {
   save();
 }
 
+const candidateMeta = (igdbId: number, name: string, year: number, aliases: string[] = []): GameMeta => ({
+  igdbId,
+  name,
+  coverUrl: null,
+  releaseYear: year,
+  genres: ["Animación", "Acción"],
+  summary: null,
+  platforms: [],
+  aliases,
+});
+// Candidatos de ficha que dejaría «Buscar fichas de series» para los títulos sin nombre exacto.
+let previewCandidates: MetaCandidates[] = [
+  {
+    platform: "manual_serie",
+    externalId: "daemons",
+    title: "Daemons of the Shadow Realm",
+    kind: "serie",
+    candidates: [
+      candidateMeta(245789, "Yomi no Tsugai", 2026, ["黄泉のツガイ", "Daemons of the Shadow Realm"]),
+      candidateMeta(120089, "Shadow Realm", 2021),
+      candidateMeta(98123, "Daemon Hunters", 2019),
+    ],
+  },
+];
+
 const onlyInApp = (what: string) => Promise.reject(`${what} solo funciona en la app instalada. Esto es una vista previa.`);
 
 let previewProvider: "ollama" | "google" = "ollama";
@@ -331,7 +358,7 @@ export async function previewInvoke<T>(cmd: string, args: Args = {}): Promise<T>
         xboxAccount: null,
         xboxLastSync: null,
         igdbConfigured: false,
-        tmdbConfigured: false,
+        tmdbConfigured: true,
         watchSearchConfigured: false,
         aiProvider: previewProvider,
         // Con Gemini elegido se simula una clave guardada, para ver el uso del plan gratuito.
@@ -597,8 +624,20 @@ export async function previewInvoke<T>(cmd: string, args: Args = {}): Promise<T>
       return r(undefined);
     case "save_igdb_settings":
       return onlyInApp("Conectar IGDB");
-    case "search_metadata":
+    case "list_meta_candidates":
+      return r(previewCandidates);
+    case "dismiss_meta_candidates":
+      previewCandidates = previewCandidates.filter((c) => !(c.platform === args.platform && c.externalId === args.externalId));
+      return r(undefined);
     case "apply_metadata":
+      // En la vista previa solo se pueden elegir los candidatos ya encontrados.
+      if (previewCandidates.some((c) => c.platform === args.platform && c.externalId === args.externalId)) {
+        await update(args, (g) => (g.meta = args.meta as GameMeta));
+        previewCandidates = previewCandidates.filter((c) => !(c.platform === args.platform && c.externalId === args.externalId));
+        return r(undefined);
+      }
+      return onlyInApp("Buscar fichas en IGDB");
+    case "search_metadata":
       return onlyInApp("Buscar fichas en IGDB");
     case "fetch_missing_metadata":
       return onlyInApp("Buscar fichas en IGDB");

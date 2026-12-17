@@ -22,6 +22,7 @@ import {
   statusLabel,
 } from "../api";
 import GeminiQuota from "./GeminiQuota";
+import { PendingMetaList } from "./MetaCandidates";
 import { isPreview } from "../preview";
 import { notify } from "./Notice";
 
@@ -367,7 +368,9 @@ export default function SettingsView({ onChanged, onError }: Props) {
     task(`meta-${kind}`, async () => {
       const r = await api.fetchMissingMetadata(kind);
       const label = KINDS.find((k) => k.id === kind)!.label.toLowerCase();
-      return `Fichas de ${label} encontradas: ${r.found}. Sin coincidencia exacta: ${r.notFound} (puedes buscarlas a mano desde la ficha de cada una).`;
+      return kind === "juego"
+        ? `Fichas de ${label} encontradas: ${r.found}. Sin coincidencia exacta: ${r.notFound} (puedes buscarlas a mano desde la ficha de cada uno).`
+        : `Fichas de ${label} encontradas: ${r.found}. Sin coincidencia exacta: ${r.notFound}; elige las buenas en «Pendientes de elegir ficha».`;
     });
 
   const fetchCovers = () =>
@@ -848,6 +851,16 @@ export default function SettingsView({ onChanged, onError }: Props) {
               : "Buscar fichas de películas"}
           </button>
         </div>
+        <p className="hint">
+          Se comparan los nombres en español, en inglés y el original. Las que no coinciden con ninguno
+          quedan abajo con las 3 fichas más parecidas para que elijas con un clic.
+        </p>
+        {settings?.tmdbConfigured && (
+          <>
+            <h4 className="pending-meta-title">Pendientes de elegir ficha</h4>
+            <PendingMetaList key={busy ?? "idle"} onChanged={onChanged} onError={onError} />
+          </>
+        )}
       </Section>
 
       <Section id="ggdeals" title="Precios (gg.deals)" ok={!!settings?.ggdealsKeySet} open={openSet.has("ggdeals")} onToggle={toggle}>
