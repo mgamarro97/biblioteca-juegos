@@ -15,6 +15,8 @@ use crate::error::{AppError, AppResult};
 pub const PLATFORM: &str = "nintendo";
 const CLIENT_ID: &str = "5c38e31cd085304b";
 const UA: &str = "com.nintendo.znej/1.13.0 (Android/7.1.2)";
+/// La dirección nueva exige `gentry-locale`, que además decide el idioma de los títulos.
+const LOCALE: &str = "es-ES";
 
 fn accounts_base() -> String {
     std::env::var("NINTENDO_ACCOUNTS_BASE")
@@ -23,7 +25,9 @@ fn accounts_base() -> String {
 
 fn history_url() -> String {
     std::env::var("NINTENDO_HISTORY_URL").unwrap_or_else(|_| {
-        "https://mypage-api.entry.nintendo.co.jp/api/v1/users/me/play_histories".into()
+        // Con la app Nintendo Store (2025) el historial cambió de sitio: mypage-api.entry.nintendo.co.jp
+        // ya no existe en el DNS y news-api.entry.nintendo.co.jp solo devuelve 590 (mantenimiento).
+        "https://app-api.znej.nintendo.com/api/v2.0/users/me/play_histories".into()
     })
 }
 
@@ -163,7 +167,11 @@ pub async fn session_token(
         .ok_or_else(|| AppError::Invalid("Nintendo no devolvió una sesión".into()))
 }
 
-async fn access_token(http: &reqwest::Client, session: &str) -> AppResult<String> {
+/// Access token e id token: el servicio del historial a veces solo acepta el segundo.
+async fn access_token(
+    http: &reqwest::Client,
+    session: &str,
+) -> AppResult<(String, Option<String>)> {
     let res = send(http, |c| {
         c.post(format!("{}/connect/1.0.0/api/token", accounts_base()))
             .header("User-Agent", UA)
@@ -180,52 +188,101 @@ async fn access_token(http: &reqwest::Client, session: &str) -> AppResult<String
         ));
     }
     let v: Value = res.error_for_status()?.json().await?;
-    v.get("access_token")
+    let access = v
+        .get("access_token")
         .and_then(Value::as_str)
         .map(str::to_owned)
-        .ok_or_else(|| AppError::Invalid("Nintendo no devolvió un token".into()))
+        .ok_or_else(|| AppError::Invalid("Nintendo no devolvió un token".into()))?;
+    let id = v.get("id_token").and_then(Value::as_str).map(str::to_owned);
+    Ok((access, id))
 }
 
+/// Un juego jugado en Switch y en Switch 2 viene dos veces (una por consola): aquí es uno
+/// solo, con los minutos sumados y la última partida más reciente.
 pub fn parse_history(body: &Value) -> Vec<SyncedGame> {
-    body.get("playHistories")
+    let mut out: Vec<SyncedGame> = Vec::new();
+    for h in body
+        .get("playHistories")
         .and_then(Value::as_array)
-        .map(|list| {
-            list.iter()
-                .filter_map(|h| {
-                    let id = h.get("titleId").and_then(Value::as_str)?.to_owned();
-                    let title = h
-                        .get("titleName")
-                        .and_then(Value::as_str)?
-                        .trim()
-                        .to_owned();
-                    (!title.is_empty()).then(|| SyncedGame {
-                        external_id: id,
-                        title,
-                        playtime_minutes: h
-                            .get("totalPlayedMinutes")
-                            .and_then(Value::as_i64)
-                            .unwrap_or(0),
-                        last_played: h
-                            .get("lastPlayedAt")
-                            .and_then(Value::as_str)
-                            .and_then(crate::psn::iso_to_unix),
-                        cover_url: h.get("imageUrl").and_then(Value::as_str).map(str::to_owned),
-                    })
-                })
-                .collect()
-        })
-        .unwrap_or_default()
+        .into_iter()
+        .flatten()
+    {
+        let Some(id) = h.get("titleId").and_then(Value::as_str) else {
+            continue;
+        };
+        let Some(title) = h.get("titleName").and_then(Value::as_str).map(str::trim) else {
+            continue;
+        };
+        if title.is_empty() {
+            continue;
+        }
+        let minutes = h
+            .get("totalPlayedMinutes")
+            .and_then(Value::as_i64)
+            .unwrap_or(0);
+        let last = h
+            .get("lastPlayedAt")
+            .and_then(Value::as_str)
+            .and_then(crate::psn::iso_to_unix);
+        if let Some(g) = out
+            .iter_mut()
+            .find(|g| g.external_id.eq_ignore_ascii_case(id))
+        {
+            g.playtime_minutes += minutes;
+            g.last_played = g.last_played.max(last);
+            continue;
+        }
+        out.push(SyncedGame {
+            external_id: id.to_owned(),
+            title: title.to_owned(),
+            playtime_minutes: minutes,
+            last_played: last,
+            cover_url: h.get("imageUrl").and_then(Value::as_str).map(str::to_owned),
+        });
+    }
+    out
+}
+
+async fn history(http: &reqwest::Client, bearer: &str) -> AppResult<reqwest::Response> {
+    send(http, |c| {
+        c.get(history_url())
+            .header("User-Agent", UA)
+            .header("Accept", "application/json")
+            .header("gentry-locale", LOCALE)
+            .bearer_auth(bearer)
+    })
+    .await
 }
 
 pub async fn fetch_games(http: &reqwest::Client, session: &str) -> AppResult<Vec<SyncedGame>> {
-    let token = access_token(http, session).await?;
-    let res = send(http, |c| {
-        c.get(history_url())
-            .header("User-Agent", UA)
-            .bearer_auth(&token)
-    })
-    .await?;
+    let (access, id) = access_token(http, session).await?;
+    let mut res = history(http, &access).await?;
+    if let (401 | 403, Some(id)) = (res.status().as_u16(), id) {
+        res = history(http, &id).await?;
+    }
+    match res.status().as_u16() {
+        401 | 403 => {
+            return Err(AppError::Invalid(
+                "Nintendo no deja leer el historial con esta sesión. Vuelve a conectar tu cuenta en Ajustes; si sigue igual, Nintendo ha cambiado algo y la app necesita una actualización.".into(),
+            ))
+        }
+        590 => {
+            return Err(AppError::Invalid(
+                "El historial de Nintendo está en mantenimiento. Prueba más tarde.".into(),
+            ))
+        }
+        _ => {}
+    }
     let body: Value = res.error_for_status()?.json().await?;
+    if body
+        .get("playHistories")
+        .and_then(Value::as_array)
+        .is_none()
+    {
+        return Err(AppError::Invalid(
+            "Nintendo ha devuelto el historial en un formato que la app no conoce. Hace falta una actualización.".into(),
+        ));
+    }
     Ok(parse_history(&body))
 }
 
@@ -264,6 +321,25 @@ mod tests {
             "{err}"
         );
         assert!(err.contains("Detalle:"), "{err}");
+    }
+
+    #[test]
+    fn same_game_on_switch_and_switch_2_is_one() {
+        // Formato de app-api.znej.nintendo.com: `platform` (HAC Switch, BEE Switch 2).
+        let body = json!({"playHistories": [
+            {"titleId": "0100F2C0115B6000", "titleName": "Zelda: Tears of the Kingdom", "platform": "HAC",
+             "lastPlayedAt": "2025-01-01T10:00:00+01:00", "totalPlayedMinutes": 600},
+            {"titleId": "0100f2c0115b6000", "titleName": "Zelda: Tears of the Kingdom", "platform": "BEE",
+             "lastPlayedAt": "2025-06-01T10:00:00+02:00", "totalPlayedMinutes": 120},
+            {"titleId": "0100", "titleName": "  ", "totalPlayedMinutes": 5}
+        ], "hiddenTitleList": []});
+        let g = parse_history(&body);
+        assert_eq!(g.len(), 1);
+        assert_eq!(g[0].playtime_minutes, 720);
+        assert_eq!(
+            g[0].last_played,
+            crate::psn::iso_to_unix("2025-06-01T10:00:00+02:00")
+        );
     }
 
     #[test]
