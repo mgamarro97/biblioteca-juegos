@@ -630,6 +630,8 @@ export interface UpdateInfo {
   notes: string | null;
   publishedAt: string | null;
   installerUrl: string | null;
+  /** CHANGELOG.md de la versión nueva (solo si hay una), para enseñar qué cambia. */
+  changelog: string | null;
 }
 
 /** Consultas a la API de GitHub (sin clave: 60 por hora y conexión). */

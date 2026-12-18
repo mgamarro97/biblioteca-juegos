@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useMemo, useState } from "react";
 import { listen } from "@tauri-apps/api/event";
-import { api, errorText, formatHours, Game, Kind, KINDS, Played, Tag, Wish } from "./api";
+import { api, errorText, formatHours, Game, Kind, KINDS, Played, Tag, UpdateInfo, Wish } from "./api";
 import Library from "./components/Library";
 import BacklogChat, { CHAT_TEXT } from "./components/BacklogChat";
 import Copilot from "./components/Copilot";
@@ -152,14 +152,30 @@ export default function App() {
   }, [reload]);
 
   // Al abrir, mira en silencio si hay una versión nueva (sin token o sin red, no dice nada).
-  const [newVersion, setNewVersion] = useState<string | null>(null);
+  // Ajustes la recibe para enseñar qué cambia sin volver a preguntar a GitHub.
+  const [updateInfo, setUpdateInfo] = useState<UpdateInfo | null>(null);
+  const [updateBanner, setUpdateBanner] = useState(false);
+  const [settingsFocus, setSettingsFocus] = useState<string | null>(null);
   useEffect(() => {
     if (isPreview) return;
     api
       .checkUpdate()
-      .then((u) => u.available && setNewVersion(u.latest))
+      .then((u) => {
+        setUpdateInfo(u);
+        setUpdateBanner(u.available);
+      })
       .catch(() => undefined);
   }, []);
+  // El salto a Actualizaciones vale para esa visita a Ajustes, no para las siguientes.
+  useEffect(() => {
+    if (!settings) setSettingsFocus(null);
+  }, [settings]);
+  const newVersion = updateBanner ? updateInfo?.latest ?? null : null;
+  const showUpdateChanges = () => {
+    setUpdateBanner(false);
+    setSettingsFocus("actualizaciones");
+    if (!settings) toggleSettings();
+  };
 
   // Películas: una sola pestaña, "Mi lista", con todas las películas.
   const hasWish = (k: Kind) => k !== "pelicula";
@@ -252,15 +268,16 @@ export default function App() {
       {newVersion && (
         <div className="banner update">
           Hay una versión nueva de la app ({newVersion}).{" "}
+          <button onClick={showUpdateChanges}>Ver qué cambia</button>{" "}
           <button
             onClick={() => {
-              setNewVersion(null);
+              setUpdateBanner(false);
               api.installUpdate().catch((e) => setError(errorText(e)));
             }}
           >
             Instalar y reiniciar
           </button>{" "}
-          <button onClick={() => setNewVersion(null)}>Más tarde</button>
+          <button onClick={() => setUpdateBanner(false)}>Más tarde</button>
         </div>
       )}
       <Toasts />
@@ -308,7 +325,14 @@ export default function App() {
             </Pane>
           );
         })}
-        {settings && <SettingsView onChanged={reload} onError={setError} />}
+        {settings && (
+          <SettingsView
+            onChanged={reload}
+            onError={setError}
+            knownUpdate={updateInfo}
+            focus={settingsFocus}
+          />
+        )}
       </main>
     </div>
     </TopbarSlot.Provider>

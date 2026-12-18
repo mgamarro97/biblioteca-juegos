@@ -1,7 +1,8 @@
 // Modo vista previa: cuando la interfaz se abre en un navegador normal (fuera de la app),
 // los comandos se resuelven aquí con datos de ejemplo guardados en localStorage.
 // Sirve para enseñar y revisar la UI sin instalar nada.
-import type { Alert, AlertsConfig, Game, GameMeta, GeminiUsage, ImportPreview, ImportSummary, Kind, MetaCandidates, OllamaStatus, PriceSync, Settings, SyncResult, Tag, Wish } from "./api";
+import type { Alert, AlertsConfig, Game, GameMeta, GeminiUsage, ImportPreview, ImportSummary, Kind, MetaCandidates, OllamaStatus, PriceSync, Settings, SyncResult, Tag, UpdateInfo, Wish } from "./api";
+import changelog from "../CHANGELOG.md?raw";
 
 const kindOf = (platform: string): Kind =>
   platform.endsWith("_serie") ? "serie" : platform.endsWith("_pelicula") ? "pelicula" : "juego";
@@ -372,6 +373,23 @@ let previewCandidates: MetaCandidates[] = [
     ],
   },
 ];
+
+/** Dos versiones nuevas simuladas encima del CHANGELOG.md de la app, cada una con lo suyo. */
+function previewUpdate(): UpdateInfo {
+  const extra =
+    "## Versión 0.3.212\n\n### Biblioteca\n- Ejemplo: **orden por nota** en la Biblioteca.\n\n" +
+    "## Versión 0.3.210\n\n### Ajustes y arreglos\n- Ejemplo: los avisos de precio ya no se repiten.\n- Ejemplo: Steam tarda menos en sincronizar.\n\n";
+  const at = changelog.indexOf("## ");
+  return {
+    current: "0.3.205",
+    latest: "0.3.212",
+    available: true,
+    notes: "- Ejemplo: **orden por nota** en la Biblioteca.",
+    publishedAt: new Date(Date.now() - 2 * 3600_000).toISOString(),
+    installerUrl: null,
+    changelog: changelog.slice(0, at) + extra + changelog.slice(at),
+  };
+}
 
 const onlyInApp = (what: string) => Promise.reject(`${what} solo funciona en la app instalada. Esto es una vista previa.`);
 
@@ -850,8 +868,9 @@ export async function previewInvoke<T>(cmd: string, args: Args = {}): Promise<T>
     case "github_rate_limit":
       return r({ limit: 60, remaining: 57, used: 3, reset: Math.floor(Date.now() / 1000) + 41 * 60 });
     case "check_update":
+      return r(previewUpdate());
     case "install_update":
-      return onlyInApp("Buscar actualizaciones");
+      return onlyInApp("Instalar actualizaciones");
     case "assistant_plan": {
       // Sin modelo: cada título de la biblioteca que salga en el mensaje se vuelve a buscar.
       await new Promise((ok) => setTimeout(ok, 1200));

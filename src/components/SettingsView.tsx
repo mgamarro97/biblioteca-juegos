@@ -1,4 +1,4 @@
-import { useEffect, useState } from "react";
+import { useEffect, useMemo, useState } from "react";
 import { open } from "@tauri-apps/plugin-dialog";
 import {
   priceText,
@@ -22,6 +22,7 @@ import {
   statusLabel,
 } from "../api";
 import GeminiQuota from "./GeminiQuota";
+import { ChangeGroups, pendingChanges } from "./Changelog";
 import GitHubQuota from "./GitHubQuota";
 import { PendingMetaList } from "./MetaCandidates";
 import { isPreview } from "../preview";
@@ -30,12 +31,16 @@ import { notify } from "./Notice";
 interface Props {
   onChanged: () => Promise<void>;
   onError: (e: string) => void;
+  /** Lo que encontró la búsqueda de actualizaciones al abrir la app. */
+  knownUpdate?: UpdateInfo | null;
+  /** Sección que abrir y enseñar nada más entrar (p. ej. desde el aviso de versión nueva). */
+  focus?: string | null;
 }
 
 /** Idiomas que se pueden elegir para lo recomendado. */
 const RECO_LANGUAGES = ["español", "inglés", "francés", "italiano", "alemán", "portugués", "japonés"];
 
-export default function SettingsView({ onChanged, onError }: Props) {
+export default function SettingsView({ onChanged, onError, knownUpdate = null, focus = null }: Props) {
   const [settings, setSettings] = useState<Settings | null>(null);
   const [apiKey, setApiKey] = useState("");
   const [steamUser, setSteamUser] = useState("");
@@ -59,7 +64,11 @@ export default function SettingsView({ onChanged, onError }: Props) {
   const [geminiModels, setGeminiModels] = useState<GeminiModel[]>([]);
   const [geminiModel, setGeminiModel] = useState("");
   const [hidden, setHidden] = useState<HiddenItem[]>([]);
-  const [update, setUpdate] = useState<UpdateInfo | null>(null);
+  const [update, setUpdate] = useState<UpdateInfo | null>(knownUpdate);
+  // La búsqueda del arranque puede llegar con Ajustes ya abierto.
+  useEffect(() => {
+    if (knownUpdate) setUpdate((u) => u ?? knownUpdate);
+  }, [knownUpdate]);
   // Sube tras cada búsqueda para que el contador de GitHub se vuelva a leer.
   const [ghRefresh, setGhRefresh] = useState(0);
 
@@ -420,7 +429,8 @@ export default function SettingsView({ onChanged, onError }: Props) {
     preview?.entries.filter((e) => e.kind === k).length ?? 0;
   const warnings = preview?.entries.filter((e) => e.warnings.length > 0) ?? [];
 
-  const [openSet, setOpenSet] = useState<Set<string>>(new Set());
+  // Con una versión nueva, Actualizaciones se ve abierta para leer qué cambia.
+  const [openSet, setOpenSet] = useState<Set<string>>(() => new Set(knownUpdate?.available ? ["actualizaciones"] : []));
   const toggle = (id: string, open: boolean) =>
     setOpenSet((prev) => {
       const next = new Set(prev);
@@ -432,6 +442,14 @@ export default function SettingsView({ onChanged, onError }: Props) {
     toggle(id, true);
     requestAnimationFrame(() => document.getElementById(`ajustes-${id}`)?.scrollIntoView({ behavior: "smooth", block: "start" }));
   };
+  useEffect(() => {
+    if (focus) goTo(focus);
+    // Solo al entrar: luego manda lo que abras o cierres tú.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [focus]);
+  useEffect(() => {
+    if (knownUpdate?.available) toggle("actualizaciones", true);
+  }, [knownUpdate]);
   const aiOk = settings?.aiProvider === "google" ? !!settings?.geminiKeySet : !!ollama?.reachable && !!ollama?.modelInstalled;
   const aiBad =
     settings?.aiProvider === "google" ? "Falta la clave" : ollama?.reachable ? "Falta el modelo" : "Ollama no responde";
@@ -464,7 +482,7 @@ export default function SettingsView({ onChanged, onError }: Props) {
       [
         ["horas", "Horas al día", null],
         ["avisos", "Avisos", null],
-        ["actualizaciones", "Actualizaciones", null],
+        ["actualizaciones", update?.available ? `Actualizaciones · nueva ${update.latest}` : "Actualizaciones", null],
         ["quitados", "Elementos quitados", null],
         ["portadas", "Portadas sin IGDB", null],
       ],
@@ -1430,9 +1448,7 @@ export default function SettingsView({ onChanged, onError }: Props) {
             </button>
           )}
         </div>
-        {update?.available && update.notes && (
-          <p className="hint">Novedades: {update.notes}</p>
-        )}
+        {update?.available && <UpdateChanges update={update} />}
         <GitHubQuota refresh={ghRefresh} />
       </Section>
 
@@ -1482,7 +1498,35 @@ export default function SettingsView({ onChanged, onError }: Props) {
   );
 }
 
-/** Sección desplegable de Ajustes, cerrada por defecto. */
+/** Qué trae la versión nueva: lo de su lista de novedades que aún no tienes. */
+function UpdateChanges({ update }: { update: UpdateInfo }) {
+  const versions = useMemo(() => (update.changelog ? pendingChanges(update.changelog) : []), [update.changelog]);
+  const date = update.publishedAt
+    ? new Date(update.publishedAt).toLocaleDateString("es-ES", { day: "numeric", month: "long", year: "numeric" })
+    : null;
+  return (
+    <div className="update-changes">
+      <strong>
+        Qué cambia en la {update.latest}
+        {date && <span className="muted"> · publicada el {date}</span>}
+      </strong>
+      {versions.length > 0 ? (
+        versions.map((v) => (
+          <div key={v.title}>
+            {versions.length > 1 && <h4 className="update-version">{v.title}</h4>}
+            <ChangeGroups groups={v.groups} />
+          </div>
+        ))
+      ) : update.notes ? (
+        // Sin lista de novedades (o sin nada nuevo en ella), la descripción de la versión.
+        <p className="update-notes">{update.notes}</p>
+      ) : (
+        <p className="hint">Esta versión no trae notas.</p>
+      )}
+    </div>
+  );
+}
+
 /** Aviso de los juegos que la sincronización ha marcado al 100% por tener todos los logros. */
 function completedText(r: import("../api").SyncResult): string {
   const n = r.completed100 ?? 0;
@@ -1490,6 +1534,7 @@ function completedText(r: import("../api").SyncResult): string {
   return ` ${n === 1 ? "1 juego marcado" : `${n} juegos marcados`} como completado al 100% (todos los logros).`;
 }
 
+/** Sección desplegable de Ajustes, cerrada por defecto. */
 function Section({
   id,
   title,
