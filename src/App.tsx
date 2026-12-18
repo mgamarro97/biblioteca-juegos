@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useState } from "react";
+import { useCallback, useEffect, useMemo, useState } from "react";
 import { listen } from "@tauri-apps/api/event";
 import { api, errorText, formatHours, Game, Kind, KINDS, Played, Tag, Wish } from "./api";
 import Library from "./components/Library";
@@ -13,6 +13,7 @@ import "./styles.css";
 import Toasts, { notify } from "./components/Notice";
 import AlertsBell from "./components/AlertsBell";
 import Changelog from "./components/Changelog";
+import { Pane } from "./components/KeepAlive";
 
 // El backlog ya no es una pestaña: es el filtro «Pendientes» de la Biblioteca.
 type Tab = "biblioteca" | "deseados";
@@ -38,7 +39,6 @@ export default function App() {
   const [kind, setKindState] = useState<Kind>(savedKind);
   // Cada categoría recuerda en qué pestaña estabas.
   const [tabByKind, setTabByKind] = useState<Partial<Record<Kind, Tab>>>({});
-  const tab = tabByKind[kind] ?? "biblioteca";
   // La app se abre en el panel de inicio; elegir una categoría lo cierra.
   const [screen, setScreen] = useState<Screen>("inicio");
   const home = screen === "inicio";
@@ -55,8 +55,11 @@ export default function App() {
       setScreen("ajustes");
     }
   };
-  // Ficha que abrir al llegar desde el panel de inicio.
-  const [openId, setOpenId] = useState<string | null>(null);
+  // Ficha que abrir al llegar desde el panel de inicio (un objeto nuevo cada vez, aunque sea la misma).
+  const [openReq, setOpenReq] = useState<Partial<Record<Kind, { id: string }>>>({});
+  // Vistas ya abiertas: se quedan montadas (ocultas) para no perder lo que tenías abierto en cada
+  // categoría, la conversación de su Copilot ni una respuesta que esté llegando.
+  const [opened, setOpened] = useState<Set<string>>(() => new Set());
   const setTab = (t: Tab) => {
     setHome(false);
     setTabByKind((m) => ({ ...m, [kind]: t }));
@@ -85,7 +88,6 @@ export default function App() {
 
   const setKind = (k: Kind) => {
     setHome(false);
-    setOpenId(null);
     setKindState(k);
     try {
       localStorage.setItem(KIND_KEY, k);
@@ -97,7 +99,7 @@ export default function App() {
   const openFromHome = (t: OpenTarget) => {
     setKind(t.kind);
     setTabByKind((m) => ({ ...m, [t.kind]: t.tab }));
-    setOpenId(t.id ?? null);
+    if (t.id) setOpenReq((m) => ({ ...m, [t.kind]: { id: t.id! } }));
   };
 
   // Ctrl+1, 2 y 3 cambian de categoría; Ctrl+0, el inicio.
@@ -159,13 +161,33 @@ export default function App() {
       .catch(() => undefined);
   }, []);
 
-  const items = games.filter((g) => g.kind === kind);
-  const wished = wishes.filter((w) => w.kind === kind);
   // Películas: una sola pestaña, "Mi lista", con todas las películas.
-  const hasWishTab = kind !== "pelicula";
-  const activeTab = tab === "deseados" && !hasWishTab ? "biblioteca" : tab;
+  const hasWish = (k: Kind) => k !== "pelicula";
+  const tabOf = (k: Kind): Tab => {
+    const t = tabByKind[k] ?? "biblioteca";
+    return t === "deseados" && !hasWish(k) ? "biblioteca" : t;
+  };
+  // Repartidos una vez por carga: las vistas ocultas no recalculan nada si no cambian sus datos.
+  const byKind = useMemo(
+    () => Object.fromEntries(KINDS.map(({ id }) => [id, games.filter((g) => g.kind === id)])) as Record<Kind, Game[]>,
+    [games],
+  );
+  const wishesByKind = useMemo(
+    () => Object.fromEntries(KINDS.map(({ id }) => [id, wishes.filter((w) => w.kind === id)])) as Record<Kind, Wish[]>,
+    [wishes],
+  );
+  const items = byKind[kind];
+  const wished = wishesByKind[kind];
+  const hasWishTab = hasWish(kind);
+  const activeTab = tabOf(kind);
   const libraryLabel = kind === "serie" ? "En curso" : kind === "pelicula" ? "Mi lista" : "Biblioteca";
   const wishLabel = kind === "juego" ? "Deseados" : "Mi lista";
+
+  const view = `${kind}:${activeTab}`;
+  useEffect(() => {
+    if (inKind && !opened.has(view)) setOpened((o) => new Set(o).add(view));
+  }, [inKind, view, opened]);
+  const isOpened = (k: Kind, t: Tab) => opened.has(`${k}:${t}`) || (inKind && view === `${k}:${t}`);
 
   return (
     <TopbarSlot.Provider value={slot}>
@@ -244,35 +266,48 @@ export default function App() {
       <Toasts />
       <main>
         {home && <Dashboard games={games} wishes={wishes} onOpen={openFromHome} onChanged={reload} onError={setError} />}
-        {inKind && activeTab === "biblioteca" && (
-          <div className="copilot-view">
-            <Library
-              key={kind}
-              kind={kind}
-              games={items}
-              tags={tags}
-              onChanged={reload}
-              onError={setError}
-              initialSelected={openId}
-            />
-            <Copilot key={`copilot-${kind}`} kind={kind} onChanged={reload} />
-          </div>
-        )}
-        {inKind && activeTab === "deseados" && kind === "juego" && (
-          <div className={`backlog-view ${chatOpen ? "with-chat" : ""}`}>
-            <Wishlist key={kind} kind={kind} wishes={wished} games={items} onChanged={reload} onError={setError} />
-            {chatOpen ? (
-              <BacklogChat mode="deseados" onClose={() => setChatOpen(false)} />
-            ) : (
-              <button className="chat-open" onClick={() => setChatOpen(true)}>
-                {CHAT_TEXT.deseados.open}
-              </button>
-            )}
-          </div>
-        )}
-        {inKind && activeTab === "deseados" && kind !== "juego" && (
-          <Wishlist key={kind} kind={kind} wishes={wished} games={items} onChanged={reload} onError={setError} />
-        )}
+        {KINDS.map(({ id: k }) => {
+          const here = inKind && kind === k;
+          const own = byKind[k];
+          const ownWishes = wishesByKind[k];
+          return (
+            <Pane key={k} active={here}>
+              {isOpened(k, "biblioteca") && (
+                <Pane active={tabOf(k) === "biblioteca"}>
+                  <div className="copilot-view">
+                    <Library
+                      kind={k}
+                      games={own}
+                      tags={tags}
+                      onChanged={reload}
+                      onError={setError}
+                      openRequest={openReq[k] ?? null}
+                    />
+                    <Copilot kind={k} onChanged={reload} />
+                  </div>
+                </Pane>
+              )}
+              {hasWish(k) && isOpened(k, "deseados") && (
+                <Pane active={tabOf(k) === "deseados"}>
+                  {k === "juego" ? (
+                    <div className={`backlog-view ${chatOpen ? "with-chat" : ""}`}>
+                      <Wishlist kind={k} wishes={ownWishes} games={own} onChanged={reload} onError={setError} />
+                      {chatOpen ? (
+                        <BacklogChat mode="deseados" onClose={() => setChatOpen(false)} />
+                      ) : (
+                        <button className="chat-open" onClick={() => setChatOpen(true)}>
+                          {CHAT_TEXT.deseados.open}
+                        </button>
+                      )}
+                    </div>
+                  ) : (
+                    <Wishlist kind={k} wishes={ownWishes} games={own} onChanged={reload} onError={setError} />
+                  )}
+                </Pane>
+              )}
+            </Pane>
+          );
+        })}
         {settings && <SettingsView onChanged={reload} onError={setError} />}
       </main>
     </div>

@@ -9,6 +9,8 @@ Lo que ha ido cambiando en Media Tracker, de lo más nuevo a lo más antiguo.
 - Recuerda lo hablado: «recomiéndame algo como Hades» y luego «apunta el segundo».
 - Le puedes preguntar **a qué jugar**: tira de tus pendientes y de juegos que aún no tienes, nunca de lo que ya está en curso, en pausa, completado o abandonado.
 - La pestaña Backlog pasa a ser el filtro **Pendientes** de la Biblioteca.
+- **Cada categoría sigue como la dejaste**: si tienes una ficha abierta en Series y vas a Pelis o al inicio, al volver sigue ahí, con su scroll y su filtro.
+- **Un Copilot para cada categoría**, con su propia conversación y abierto o cerrado por separado. Si le preguntas algo y te vas a otra, la respuesta te espera al volver.
 
 ### Panel de inicio
 - **Nueva pantalla de inicio** con lo que tienes entre manos: juegos en curso, capítulos por ver, series «Al día» y deseados en su precio más bajo.
