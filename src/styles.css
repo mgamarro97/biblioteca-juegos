@@ -564,6 +564,7 @@ details.section { padding: 12px 16px; margin-bottom: 10px; }
 .alert-body { display: flex; flex-direction: column; gap: 2px; flex: 1; min-width: 0; }
 .alert-title { font-weight: 600; }
 .alert-text { color: var(--muted); font-size: 13px; }
+.alert-mark { color: var(--item); font-weight: 700; }
 /* Novedades (CHANGELOG.md) */
 .changelog-dot {
   position: absolute; top: 4px; right: 4px; width: 8px; height: 8px; border-radius: 50%; background: var(--kind);
@@ -613,6 +614,7 @@ details.section { padding: 12px 16px; margin-bottom: 10px; }
 .dash-restore button.link { background: none; border: none; padding: 0; color: var(--accent); font-size: inherit; }
 .dash-badge.uptodate { color: #7dd3fc; }
 .dash-next.later { color: #7dd3fc; font-weight: 500; }
+.dash-mark { color: var(--sec); font-weight: 700; }
 /* Barras de desplazamiento finas en las cajas del panel; toman el color de la caja al pasar el ratón. */
 .dashboard ::-webkit-scrollbar, .dashboard::-webkit-scrollbar { width: 6px; height: 6px; }
 .dashboard ::-webkit-scrollbar-track, .dashboard::-webkit-scrollbar-track { background: transparent; }

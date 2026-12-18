@@ -180,6 +180,14 @@ export function announcedLabel(up: { number: number; airDate: string | null }): 
   return `T${up.number}${date ? ` · ${date}` : ""}`;
 }
 
+/** "T2 E11 · 15 ene 2027": capítulo anunciado con el mismo formato que la temporada nueva. El número sale
+ * de la primera temporada con capítulos por emitir; sin guía que lo diga, solo la fecha. */
+export function newEpisodeLabel(g: Pick<Game, "episodes">, date: string): string {
+  const s = g.episodes?.seasons.find((x) => x.aired < x.episodes);
+  const when = shortDate(date);
+  return s ? `T${s.number} E${s.aired + 1} · ${when}` : (when ?? "");
+}
+
 const todayIso = () => new Date().toLocaleDateString("sv-SE");
 
 /** Tiene todos los logros: según Steam o, sin datos de Steam, marcado como completado al 100 % (platino). */

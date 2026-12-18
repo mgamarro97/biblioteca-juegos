@@ -1,7 +1,9 @@
 import { useCallback, useEffect, useLayoutEffect, useRef, useState } from "react";
 import {
+  announcedLabel,
   announcedSeason,
   newEpisodeDate,
+  newEpisodeLabel,
   api,
   compareRelease,
   effectiveMinutes,
@@ -17,7 +19,6 @@ import {
   openExternal,
   progressLabel,
   regularAbove,
-  shortDate,
   sourceLabel,
   Status,
   Wish,
@@ -686,15 +687,15 @@ function SeriesCard({
   const [busy, setBusy] = useState(false);
   const step = nextStep(g);
   const announced = announcedSeason(g);
+  const next = step.kind === "next" ? `Siguiente: T${step.season} · Cap. ${step.episode}` : null;
+  // Lo anunciado, con la marca de la franja de la tarjeta: "Nuevo capítulo: ✦ T2 E11 · 15 ene 2027".
   // El estreno de la temporada anunciada es temporada nueva, no capítulo nuevo.
-  const next =
-    step.kind === "next"
-      ? `Siguiente: T${step.season} · Cap. ${step.episode}`
-      : step.kind === "uptodate" && newEpisodeDate(g, step.date)
-        ? `Nuevo cap.: ${shortDate(step.date)}`
-        : step.kind === "uptodate" && announced
-          ? `Nueva temporada: T${announced.number}${announced.airDate ? ` · ${shortDate(announced.airDate)}` : ""}`
-          : null;
+  const mark =
+    step.kind === "uptodate" && step.date && newEpisodeDate(g, step.date)
+      ? { label: "Nuevo capítulo", text: newEpisodeLabel(g, step.date) }
+      : step.kind === "uptodate" && announced
+        ? { label: "Nueva temporada", text: announcedLabel(announced) }
+        : null;
   const close = useCallback(() => setMenuOpen(false), [setMenuOpen]);
   const actions = useRef<HTMLDivElement>(null);
   return (
@@ -734,7 +735,15 @@ function SeriesCard({
         <div className="dash-body">
           <span className="title" title={g.title}>{g.title}</span>
           <span className="meta">{progressLabel(g) ? `Vas por ${progressLabel(g)}` : "Sin empezar"}</span>
-          {next && <span className={`dash-next ${pending ? "" : "later"}`}>{next}</span>}
+          {next && <span className="dash-next">{next}</span>}
+          {mark && (
+            <span className="dash-next later">
+              {mark.label}:{" "}
+              <b className="dash-mark">
+                <span aria-hidden="true">✦</span> {mark.text}
+              </b>
+            </span>
+          )}
         </div>
       </button>
     </div>

@@ -18,6 +18,7 @@ import {
   announcedSeason,
   isUpcoming,
   announcedLabel,
+  newEpisodeLabel,
   newEpisodeDate,
   watchedYear,
   Game,
@@ -776,6 +777,9 @@ const GameCard = memo(function GameCard({
   const [confirming, setConfirming] = useState(false);
   const announced = kind === "serie" ? announcedSeason(g) : null;
   const step = kind === "serie" && g.status !== "completado" && g.status !== "completado_100" ? nextStep(g) : null;
+  // Capítulo anunciado de lo que llevas al día (o terminaste): misma franja que la temporada nueva.
+  const episodeDate =
+    kind === "serie" ? newEpisodeDate(g, step?.kind === "uptodate" ? step.date : step ? null : announcedEpisode(g)) : null;
   return (
     <div className="card-wrap">
       {onNextEpisode && step && step.kind !== "uptodate" && (
@@ -826,13 +830,23 @@ const GameCard = memo(function GameCard({
           <Cover url={g.coverUrl} title={g.title} fallback={g.meta?.coverUrl} />
           {/* Sobre la portada, para que la tarjeta no crezca. */}
           <EarlyAccessBadge kind={kind} earlyAccess={g.earlyAccess} />
-          {announced && (
-            <span className="season-band" title={`Nueva temporada anunciada: temporada ${announced.number}`}>
-              <small>Nueva temporada</small>
+          {/* Si hay capítulo y temporada, primero llega el capítulo. */}
+          {episodeDate ? (
+            <span className="season-band" title={`Nuevo capítulo anunciado: ${shortDate(episodeDate)}`}>
+              <small>Nuevo capítulo</small>
               <span>
-                <span aria-hidden="true">✦</span> {announcedLabel(announced)}
+                <span aria-hidden="true">✦</span> {newEpisodeLabel(g, episodeDate)}
               </span>
             </span>
+          ) : (
+            announced && (
+              <span className="season-band" title={`Nueva temporada anunciada: temporada ${announced.number}`}>
+                <small>Nueva temporada</small>
+                <span>
+                  <span aria-hidden="true">✦</span> {announcedLabel(announced)}
+                </span>
+              </span>
+            )
           )}
         </div>
         <div className="card-body">
@@ -876,12 +890,7 @@ const GameCard = memo(function GameCard({
           />
           {step?.kind === "uptodate" && (
             <span className="up-to-date" title="Has visto todo lo emitido">
-              Al día{newEpisodeDate(g, step.date) ? ` · nuevo cap. ${shortDate(step.date)}` : ""}
-            </span>
-          )}
-          {!step && kind === "serie" && newEpisodeDate(g, announcedEpisode(g)) && (
-            <span className="up-to-date" title="La terminaste, pero hay capítulos nuevos anunciados">
-              Nuevo cap. {shortDate(announcedEpisode(g))}
+              Al día
             </span>
           )}
           {showsWatchOnCard(g) && (
