@@ -237,6 +237,11 @@ tienes en curso, en pausa, completado o abandonado, que nunca te recomienda. Tam
    tarda unos minutos. También puedes hacerlo desde una terminal con `ollama pull qwen3.5:9b`.
 3. Abre el **Copilot** en la Biblioteca (Ctrl+K) y pregunta, por ejemplo, "Tengo un par de horas esta tarde, ¿a qué juego?".
 
+Las conversaciones se guardan en la base de datos de la app, en tu PC: siguen ahí al cerrar y volver a abrir, y la
+respuesta no se pierde aunque cambies de pestaña mientras piensa. **Empezar de cero** abre una conversación nueva y
+deja la anterior en **Anteriores**, desde donde puedes volver a ella o borrarla (🗑). Al modelo solo se le mandan los
+últimos 20 mensajes, para no gastar de más; en pantalla ves la conversación entera.
+
 El modelo por defecto es `qwen3.5:9b`, que va bien con una gráfica de 8 GB o con 16 GB de RAM. Si tu PC va justo,
 escribe `qwen3.5:4b` en **Modelo**, guarda y descárgalo. Puedes usar cualquier otro modelo que tengas en Ollama.
 La primera respuesta tarda más porque Ollama tiene que cargar el modelo en memoria.

@@ -362,6 +362,77 @@ let previewAlerts: Alert[] = [
   { id: 1, kind: "estreno", itemKind: "pelicula", platform: "propio_pelicula", externalId: "dune 3", title: "Dune: Parte tres", text: "Se estrena hoy", createdAt: hoursAgo(3), read: true },
 ];
 
+/** Conversaciones del chat (en la app, en la base local). Trae un par de ejemplo para ver «Anteriores». */
+const CHATS = "biblioteca-preview-chats";
+interface PreviewChat {
+  id: number;
+  mode: string;
+  title: string;
+  updatedAt: number;
+  messages: { role: "user" | "assistant"; content: string }[];
+}
+interface PreviewChats {
+  chats: PreviewChat[];
+  current: Record<string, number | undefined>;
+}
+function loadChats(): PreviewChats {
+  try {
+    const raw = localStorage.getItem(CHATS);
+    if (raw) return JSON.parse(raw) as PreviewChats;
+  } catch {
+    /* sin almacenamiento */
+  }
+  return {
+    current: {},
+    chats: [
+      {
+        id: 2,
+        mode: "backlog",
+        title: "Algo cortito que pueda terminar esta semana",
+        updatedAt: hoursAgo(26),
+        messages: [
+          { role: "user", content: "Algo cortito que pueda terminar esta semana" },
+          { role: "assistant", content: "Te diría Celeste: unas 8 horas y lo tienes empezado." },
+        ],
+      },
+      {
+        id: 1,
+        mode: "backlog",
+        title: "Algo tranquilo para desconectar",
+        updatedAt: hoursAgo(24 * 9),
+        messages: [
+          { role: "user", content: "Algo tranquilo para desconectar" },
+          { role: "assistant", content: "Stardew Valley encaja muy bien." },
+          { role: "user", content: "¿Y algo más corto?" },
+          { role: "assistant", content: "Unpacking: unas 4 horas, sin prisas." },
+        ],
+      },
+    ],
+  };
+}
+function saveChats(c: PreviewChats) {
+  try {
+    localStorage.setItem(CHATS, JSON.stringify(c));
+  } catch {
+    /* sin almacenamiento */
+  }
+}
+function chatThread(c: PreviewChats, mode: string) {
+  const chat = c.chats.find((x) => x.id === c.current[mode] && x.mode === mode);
+  return { id: chat?.id ?? null, messages: chat?.messages ?? [] };
+}
+function chatAppend(c: PreviewChats, mode: string, id: number | null, m: PreviewChat["messages"][number]): PreviewChat {
+  let chat = c.chats.find((x) => x.id === id && x.mode === mode);
+  if (!chat) {
+    chat = { id: Math.max(0, ...c.chats.map((x) => x.id)) + 1, mode, title: m.content.slice(0, 60), updatedAt: 0, messages: [] };
+    c.chats.push(chat);
+    c.current[mode] = chat.id;
+  }
+  chat.messages.push(m);
+  chat.updatedAt = Math.floor(Date.now() / 1000);
+  return chat;
+}
+
 export async function previewInvoke<T>(cmd: string, args: Args = {}): Promise<T> {
   const s = await load();
   const r = (v: unknown) => v as T;
@@ -392,7 +463,8 @@ export async function previewInvoke<T>(cmd: string, args: Args = {}): Promise<T>
         consoles: ["PC", "PS2", "PS3", "GBA", "NDS", "3DS", "Wii", "Switch"],
       } satisfies Settings);
     case "list_games":
-      return r([...s.games].sort((a, b) => a.title.localeCompare(b.title, "es", { sensitivity: "base" })));
+      // Copias: si se devolvieran los mismos objetos (cambiados en el sitio), las tarjetas memorizadas no se repintarían.
+      return r(structuredClone(s.games).sort((a, b) => a.title.localeCompare(b.title, "es", { sensitivity: "base" })));
     case "list_wishlist":
       return r(s.wishes);
     case "list_tags": {
@@ -627,6 +699,13 @@ export async function previewInvoke<T>(cmd: string, args: Args = {}): Promise<T>
       s.games = s.games.filter((g) => !(g.platform === args.platform && g.externalId === args.externalId));
       save();
       return r(undefined);
+    case "delete_items": {
+      const gone = new Set((args.items as { platform: string; externalId: string }[]).map((k) => `${k.platform}:${k.externalId}`));
+      const before = s.games.length;
+      s.games = s.games.filter((g) => !gone.has(`${g.platform}:${g.externalId}`));
+      save();
+      return r(before - s.games.length);
+    }
     case "save_tmdb_settings":
       return onlyInApp("Conectar TMDB");
     case "sync_watch":
@@ -810,8 +889,13 @@ export async function previewInvoke<T>(cmd: string, args: Args = {}): Promise<T>
       const actions = args.actions as { summary: string }[];
       return r(actions.map((a) => ({ summary: a.summary, ok: true, detail: "(vista previa: en la app busca la ficha en TMDB o IGDB)" })));
     }
-    case "refresh_item":
-      return onlyInApp("Actualizar un título");
+    case "refresh_item": {
+      // Simula la espera para ver el indicador y el aviso del resultado.
+      await new Promise((ok) => setTimeout(ok, 1500));
+      const g = s.games.find((x) => x.platform === args.platform && x.externalId === args.externalId);
+      const updated = ["ficha", "portada", ...(g?.kind === "juego" ? ["duración (HowLongToBeat)"] : ["dónde verlo"])];
+      return r({ updated, missing: ["tráiler"], suggestedTitle: null });
+    }
     case "find_trailer":
     case "fetch_missing_trailers":
       return onlyInApp("Buscar tráileres con el modelo local");
@@ -826,15 +910,63 @@ export async function previewInvoke<T>(cmd: string, args: Args = {}): Promise<T>
     }
     case "save_ollama_search_key":
       return onlyInApp("La búsqueda web de Ollama");
+    case "chat_load": {
+      const c = loadChats();
+      const mode = (args.mode as string) ?? "backlog";
+      if (args.chatId != null) c.current[mode] = args.chatId as number;
+      saveChats(c);
+      return r(chatThread(c, mode));
+    }
+    case "chat_list": {
+      const mode = (args.mode as string) ?? "backlog";
+      return r(
+        loadChats()
+          .chats.filter((x) => x.mode === mode)
+          .sort((a, b) => b.updatedAt - a.updatedAt)
+          .map((x) => ({ id: x.id, title: x.title, updatedAt: x.updatedAt, messages: x.messages.length })),
+      );
+    }
+    case "chat_new": {
+      const c = loadChats();
+      delete c.current[(args.mode as string) ?? "backlog"];
+      saveChats(c);
+      return r(undefined);
+    }
+    case "chat_delete": {
+      const c = loadChats();
+      c.chats = c.chats.filter((x) => x.id !== args.chatId);
+      saveChats(c);
+      return r(undefined);
+    }
+    case "chat_import": {
+      const c = loadChats();
+      const mode = (args.mode as string) ?? "backlog";
+      if (!chatThread(c, mode).id) {
+        let id: number | null = null;
+        for (const m of args.messages as PreviewChat["messages"]) id = chatAppend(c, mode, id, m).id;
+      }
+      saveChats(c);
+      return r(chatThread(c, mode));
+    }
     case "backlog_chat": {
-      // Sin modelo en el navegador: respuesta de ejemplo.
+      const c = loadChats();
+      const mode = (args.mode as string) ?? "backlog";
+      const chat = chatAppend(c, mode, (args.chatId as number | null) ?? null, { role: "user", content: args.content as string });
+      saveChats(c);
+      // Sin modelo en el navegador: respuesta de ejemplo, guardada como en la app.
       await new Promise((ok) => setTimeout(ok, 900));
+      const answer = (reply: string) => {
+        const c2 = loadChats();
+        chatAppend(c2, mode, chat.id, { role: "assistant", content: reply });
+        saveChats(c2);
+        return r({ chatId: chat.id, reply });
+      };
       const note = "(Vista previa: respuesta de ejemplo. En la app contesta el modelo que elijas en Ajustes.)\n\n";
       if (args.mode === "deseados") {
         const wants = s.wishes.filter((w) => w.kind === "juego");
         const picks = [...wants].sort(() => Math.random() - 0.5).slice(0, 3);
-        if (!picks.length) return r("Tu lista de deseados está vacía, ¡nada que comprar de momento!");
-        return r(
+        if (!picks.length) return answer("Tu lista de deseados está vacía, ¡nada que comprar de momento!");
+        return answer(
           note + "Yo me pillaría:\n" +
             picks.map((w, i) => `${i + 1}. ${w.title}: pinta muy de tu estilo.`).join("\n"),
         );
@@ -843,8 +975,8 @@ export async function previewInvoke<T>(cmd: string, args: Args = {}): Promise<T>
         (g) => g.kind === "juego" && (g.status === "sin_empezar" || (g.status == null && (g.playtimeOverrideMinutes ?? g.playtimeMinutes) === 0)),
       );
       const picks = [...pending].sort(() => Math.random() - 0.5).slice(0, 3);
-      if (!picks.length) return r("Tu backlog está vacío, ¡no hay nada que elegir!");
-      return r(
+      if (!picks.length) return answer("Tu backlog está vacío, ¡no hay nada que elegir!");
+      return answer(
         note + "Te propongo:\n" +
           picks.map((g, i) => `${i + 1}. ${g.title}: encaja con lo que buscas.`).join("\n"),
       );
