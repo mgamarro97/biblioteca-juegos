@@ -36,6 +36,8 @@ import {
   type Status,
   watchServices,
   watchSummary,
+  watchlistDate,
+  watchlistReason,
   Key,
 } from "../api";
 import Cover from "./Cover";
@@ -87,6 +89,8 @@ interface Props {
   /** Ficha abierta al entrar (desde el panel de inicio). */
   /** Ficha que abrir al llegar desde el panel de inicio (un objeto nuevo por cada vez). */
   openRequest?: { id: string } | null;
+  /** Pestaña Watchlist: lo que llega pronto arriba y lo pendiente debajo; sin añadir ni asistente. */
+  watchlist?: boolean;
 }
 
 /** Clave de la sección de películas pendientes (los años usan su número o «sin»). */
@@ -98,6 +102,7 @@ const SIN_ESTADO = "sin-estado";
 /** Orden de las secciones de series: lo que estás viendo, lo pendiente, lo terminado y el resto. */
 const SERIE_ORDER: (Status | typeof SIN_ESTADO)[] = [
   "jugando",
+  "al_dia",
   "sin_empezar",
   "completado",
   "en_pausa",
@@ -111,7 +116,11 @@ function announcedEpisode(g: Game): string | null {
   if (g.kind !== "serie" || g.status === "abandonado") return null;
   const date = g.episodes?.nextAirDate;
   if (!date || !isUpcoming(date)) return null;
-  const caughtUp = g.status === "completado" || g.status === "completado_100" || nextStep(g).kind === "uptodate";
+  const caughtUp =
+    g.status === "completado" ||
+    g.status === "completado_100" ||
+    g.status === "al_dia" ||
+    nextStep(g).kind === "uptodate";
   return caughtUp ? date : null;
 }
 
@@ -138,11 +147,13 @@ export default function Library({
   onItemChanged,
   onError,
   openRequest = null,
+  watchlist = false,
 }: Props) {
   const isGame = kind === "juego";
   // Sección de cada tarjeta: series con temporada anunciada y títulos sin año aún por estrenar,
   // «Próximamente»; las demás series, por estado; películas pendientes, «Por ver»; si no, su año.
   const sectionOf = (g: Game) => {
+    if (watchlist) return watchlistReason(g) === "pendiente" ? POR_VER : PROXIMAMENTE;
     const year = watchedYear(g);
     if (announcedSerie(g) || (year == null && isUpcoming(g.releaseDate))) return PROXIMAMENTE;
     if (kind === "serie") return g.status ?? SIN_ESTADO;
@@ -179,7 +190,7 @@ export default function Library({
     }
   };
 
-  const addForm = (
+  const addForm = watchlist ? null : (
     <InTopbar>
       <PlusButton label={`Añadir ${one}`} active={adding != null} onClick={() => setAdding((a) => (a == null ? "" : null))} />
       {adding != null && (
@@ -192,7 +203,8 @@ export default function Library({
       )}
     </InTopbar>
   );
-  const mem = (name: string) => `${kind}:lista:${name}`;
+  const mem = (name: string) => `${kind}:${watchlist ? "watchlist" : "lista"}:${name}`;
+  const foldKey = `plegados-${kind}${watchlist ? "-watchlist" : ""}`;
   // «Pendientes» (el antiguo Backlog): solo juegos sin empezar o de tienda sin estado ni horas.
   const [pendingOnly, setPendingOnly] = useRemembered<boolean>(mem("pendientes"), false);
   const backlog = isGame && pendingOnly;
@@ -290,7 +302,12 @@ export default function Library({
     // «Próximamente» va siempre por fecha de estreno, sea cual sea el orden elegido.
     return sorted.sort(
       (a, b) =>
-        sectionRank(b) - sectionRank(a) || (sectionOf(a) === PROXIMAMENTE ? byPremiere(a, b) : 0),
+        sectionRank(b) - sectionRank(a) ||
+        (sectionOf(a) === PROXIMAMENTE
+          ? watchlist
+            ? compareRelease(watchlistDate(a), watchlistDate(b))
+            : byPremiere(a, b)
+          : 0),
     );
   }, [games, query, platform, consoleF, service, status, sort, reversed, minRating, avail, installed, isGame, backlog]);
 
@@ -319,7 +336,9 @@ export default function Library({
     key === PROXIMAMENTE
       ? "Próximamente"
       : key === POR_VER
-        ? "Por ver"
+        ? watchlist
+          ? "Pendientes"
+          : "Por ver"
         : key === "sin"
           ? "Sin año"
           : key === SIN_ESTADO
@@ -330,7 +349,7 @@ export default function Library({
   // Años plegados (se recuerdan por categoría). Del año plegado se queda solo el primero, para pintar su cabecera.
   const [collapsed, setCollapsed] = useState<Set<string>>(() => {
     try {
-      return new Set(JSON.parse(localStorage.getItem(`plegados-${kind}`) ?? "[]") as string[]);
+      return new Set(JSON.parse(localStorage.getItem(foldKey) ?? "[]") as string[]);
     } catch {
       return new Set();
     }
@@ -341,7 +360,7 @@ export default function Library({
       if (next.has(key)) next.delete(key);
       else next.add(key);
       try {
-        localStorage.setItem(`plegados-${kind}`, JSON.stringify([...next]));
+        localStorage.setItem(foldKey, JSON.stringify([...next]));
       } catch {
         /* sin almacenamiento */
       }
@@ -395,7 +414,8 @@ export default function Library({
       try {
         if (step.kind === "next") {
           await api.setProgress(k, step.season, step.episode);
-          if (!g.status || g.status === "sin_empezar") await api.setStatus(k, "jugando");
+          // Al día y con capítulo nuevo visto: vuelves a estar viéndola.
+          if (!g.status || g.status === "sin_empezar" || g.status === "al_dia") await api.setStatus(k, "jugando");
         } else if (step.kind === "finish") {
           await api.setStatus(k, "completado");
           await api.setCompletedYear(k, new Date().getFullYear());
@@ -524,6 +544,17 @@ export default function Library({
   const willHide = pickedShown.some((g) => !isOwn(g.platform));
   const willDelete = pickedShown.some((g) => isOwn(g.platform));
 
+  if (games.length === 0 && watchlist) {
+    return (
+      <div className="empty">
+        <p>Tu watchlist está vacía.</p>
+        <p>
+          Aquí salen los estrenos que esperas{kind === "serie" ? ", las series con capítulos nuevos que no estás viendo" : ""} y
+          lo que marques como <strong>Pendiente</strong>.
+        </p>
+      </div>
+    );
+  }
   if (games.length === 0) {
     return (
       <div className="empty">
@@ -893,7 +924,7 @@ const GameCard = memo(function GameCard({
               compact
             />
           )}
-          {step?.kind === "uptodate" && (
+          {step?.kind === "uptodate" && g.status !== "al_dia" && (
             <span className="up-to-date" title="Has visto todo lo emitido">
               Al día
             </span>

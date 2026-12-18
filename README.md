@@ -17,7 +17,12 @@ No lanza ni instala juegos. Todo se guarda en local, en una base SQLite dentro d
   la nota media de IGDB (juegos) o TMDB (series y películas) junto al título.
 - Series con temporada y capítulo (selectores con solo los valores válidos) y un botón **+1** en la tarjeta que salta de temporada, avisa cuando vas al día y da la serie por terminada en el último capítulo. Los capítulos de cada temporada salen de TMDB o de una búsqueda web. Si hay una **temporada nueva anunciada**, la tarjeta lo dice en una franja sobre la portada («Nueva temporada · ✦ T4 · 5 mar 2027»), también en series terminadas o pendientes (no en las abandonadas); con TMDB se revisa una vez por semana. Las que llevas al día o terminaste con un **capítulo nuevo anunciado** usan la misma franja («Nuevo capítulo · ✦ T2 E11 · 15 ene 2027»), igual que el panel de inicio y la campana. La fecha de estreno de las series ya estrenadas solo sale en la ficha.
 - Nombre editable a mano desde la ficha (✎).
-- Series agrupadas en secciones por estado (Viendo, Pendiente, Terminada, En pausa, Abandonada) y películas por año,
+- Estado **Al día** en series: vista entera hasta lo emitido y a la espera de capítulos nuevos (siguen los avisos y el
+  +1 la devuelve a Viendo).
+- Pestaña **Watchlist** en Series y Pelis: en «Próximamente», por fecha, lo que aún no se ha estrenado y las series con
+  capítulos o temporada nueva anunciados que no estás viendo (al día, terminadas, en pausa o sin estado); debajo, en
+  «Pendientes», lo marcado como Pendiente. Las abandonadas no salen.
+- Series agrupadas en secciones por estado (Viendo, Al día, Pendiente, Terminada, En pausa, Abandonada) y películas por año,
   todas plegables. Las series no tienen estado «En emisión» (lo antiguo cuenta como Viendo). Arriba del todo, en «Próximamente» y ordenadas por
   fecha de estreno, las series con temporada nueva anunciada (sea cual sea su estado, salvo abandonadas), las que llevas al día o
   tienes terminadas y tienen capítulo nuevo anunciado, y lo que aún no

@@ -669,6 +669,7 @@ fn started(g: &GameView) -> bool {
         g.status.as_deref(),
         Some(
             "jugando"
+                | "al_dia"
                 | "en_pausa"
                 | "completado"
                 | "completado_100"

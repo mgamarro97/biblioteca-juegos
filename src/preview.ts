@@ -89,6 +89,10 @@ const SAMPLE: State = {
     },
     serie("severance", "Severance", "jugando", 2, 10, [9, 10], false, "2027-01-15", [9, 12]),
     serie("andor", "Andor", "en_pausa", 1, 9, [12, 12], true, null),
+    // Al día con lo emitido y esperando el próximo capítulo: sale en la Watchlist.
+    serie("mashle", "Mashle", "al_dia", 2, 12, [12, 12], false, inDays(23), [12, 24]),
+    // Serie nueva aún por estrenar: Watchlist, con la fecha en la franja de la portada.
+    { ...sample("manual_serie", "the wanted man", "The Wanted Man", 0, "sin_empezar", null, []), releaseDate: inDays(19) },
     // Pendiente y abandonada, para ver todas las secciones por estado.
     serie("shogun", "Shōgun", "sin_empezar", 1, 0, [10], true, null),
     serie("lost", "Lost", "abandonado", 2, 5, [25, 24], true, null),
@@ -102,8 +106,6 @@ const SAMPLE: State = {
       ...serie("the studio", "The Studio", "sin_empezar", 1, 0, [10], false, null),
       episodes: { seasons: [{ number: 1, episodes: 10, aired: 10 }], ended: false, nextAirDate: null, updatedAt: 0, upcoming: { number: 2, airDate: null } },
     },
-    // Aún sin estrenar: la fecha va en la franja de la portada, como las temporadas nuevas.
-    { ...sample("manual_serie", "the wanted man", "The Wanted Man", 0, "sin_empezar", null, []), releaseDate: inDays(19) },
     // Terminadas: con datos de dónde verla se ve en la tarjeta; sin datos, no sale el aviso.
     {
       ...sample("manual_serie", "death note", "Death Note", 0, "completado", 2026, []),

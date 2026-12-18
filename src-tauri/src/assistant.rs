@@ -269,6 +269,7 @@ fn statuses(kind: &str) -> &'static [(&'static str, &'static str)] {
         k if k == kinds::SERIES => &[
             ("sin_empezar", "pendiente, por ver"),
             ("jugando", "viendo, en curso"),
+            ("al_dia", "al día, esperando capítulos nuevos"),
             ("en_pausa", "en pausa"),
             ("completado", "terminada, vista"),
             ("abandonado", "abandonada, dejada"),
@@ -532,6 +533,7 @@ fn done(g: &GameView) -> bool {
                 | "completado_100"
                 | "abandonado"
                 | "jugando"
+                | "al_dia"
                 | "en_pausa"
                 | "live_service"
         )
@@ -549,6 +551,7 @@ fn seen_line(g: &GameView) -> String {
         Some("abandonado") => "LO DEJÓ, no le gustó",
         Some("completado_100") => "completado al 100%",
         Some("jugando" | "en_pausa" | "live_service") => "en curso",
+        Some("al_dia") => "al día",
         _ => "terminado",
     };
     out.push_str(&format!(" [{how}]"));

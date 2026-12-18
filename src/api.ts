@@ -12,7 +12,9 @@ export type Status =
   | "completado"
   | "completado_100"
   | "abandonado"
-  | "live_service";
+  | "live_service"
+  /** Solo series: has visto todo lo emitido y esperas capítulos nuevos. */
+  | "al_dia";
 
 export type Kind = "juego" | "serie" | "pelicula";
 
@@ -34,7 +36,7 @@ const KIND_STATUS: Record<Kind, Partial<Record<Status, string>>> = {
 
 const KIND_STATUSES: Record<Kind, Status[]> = {
   juego: ["sin_empezar", "jugando", "en_pausa", "completado", "completado_100", "abandonado", "live_service"],
-  serie: ["sin_empezar", "jugando", "en_pausa", "completado", "abandonado"],
+  serie: ["sin_empezar", "jugando", "al_dia", "en_pausa", "completado", "abandonado"],
   pelicula: ["sin_empezar", "completado", "abandonado"],
 };
 
@@ -49,6 +51,7 @@ export const STATUS_LABELS: Record<Status, string> = {
   completado_100: "Completado al 100%",
   abandonado: "Abandonado",
   live_service: "Juego como servicio",
+  al_dia: "Al día",
 };
 
 export const PLATFORM_LABELS: Record<string, string> = {
@@ -743,7 +746,7 @@ export function showsWatchOnCard(g: Game): boolean {
   if (g.watch) return true;
   const pending = g.status == null || g.status === "sin_empezar";
   if (g.kind === "pelicula") return pending;
-  return pending || g.status === "jugando" || g.status === "en_pausa" || g.status === "live_service";
+  return pending || g.status === "jugando" || g.status === "al_dia" || g.status === "en_pausa" || g.status === "live_service";
 }
 
 export function formatHours(minutes: number): string {
@@ -1048,4 +1051,42 @@ export function errorText(e: unknown): string {
 export function openExternal(url: string) {
   if (isPreview) window.open(url, "_blank", "noopener");
   else openUrl(url);
+}
+
+/** Por qué sale algo en la Watchlist de series y películas, o null si no sale. */
+export type WatchlistReason = "estreno" | "capitulos" | "pendiente";
+
+/** Estados de una serie que ya estás viendo (o has dejado): sus capítulos nuevos no van a la Watchlist. */
+const WATCHING_OR_DROPPED: (Status | null)[] = ["jugando", "live_service", "abandonado", "sin_empezar"];
+
+/** Watchlist: títulos aún por estrenar, series con capítulos o temporada nueva anunciados que no estás viendo
+ * ahora (al día, terminadas, en pausa o sin estado) y lo marcado como Pendiente. */
+export function watchlistReason(g: Game): WatchlistReason | null {
+  if (g.kind !== "serie" && g.kind !== "pelicula") return null;
+  if (g.status === "abandonado") return null;
+  if (isUpcoming(g.releaseDate)) return "estreno";
+  if (g.kind === "serie" && !WATCHING_OR_DROPPED.includes(g.status) && watchlistEpisodeDate(g) !== undefined)
+    return "capitulos";
+  if (g.status === "sin_empezar") return "pendiente";
+  return null;
+}
+
+/** Fecha de lo próximo que llega de una serie: el próximo capítulo o, si no, la temporada anunciada (null si
+ * está anunciada sin fecha; undefined si no llega nada). */
+function watchlistEpisodeDate(g: Game): string | null | undefined {
+  const next = g.episodes?.nextAirDate;
+  if (next && isUpcoming(next)) return next;
+  const up = announcedSeason(g);
+  if (!up) return undefined;
+  if (!up.airDate) return null;
+  // Fecha ya pasada sin capítulos por emitir: no llega nada nuevo.
+  return isUpcoming(up.airDate) ? up.airDate : undefined;
+}
+
+/** Fecha con la que se ordena lo que llega pronto en la Watchlist. */
+export function watchlistDate(g: Game): string | null {
+  const r = watchlistReason(g);
+  if (r === "estreno") return g.releaseDate ?? null;
+  if (r === "capitulos") return watchlistEpisodeDate(g) ?? null;
+  return null;
 }
