@@ -490,6 +490,13 @@ export default function Copilot({ kind, onChanged }: { kind: Kind; onChanged: ()
                                         · como «{rec.because}», que ya {kind === "juego" ? "jugaste" : "viste"}
                                       </span>
                                     )}
+                                    {!rec.owned && (rec.platforms || rec.status || rec.language) && (
+                                      <span className="rec-details">
+                                        {rec.platforms && <span>📍 {rec.platforms}</span>}
+                                        {rec.status && <span>⏱ {rec.status}</span>}
+                                        {rec.language && <span>🗣 {rec.language}</span>}
+                                      </span>
+                                    )}
                                     {state && state !== "busy" && state !== "ok" && (
                                       <span className="hint"> — no se ha podido apuntar: {state}</span>
                                     )}

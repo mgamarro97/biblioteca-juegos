@@ -103,6 +103,7 @@ guardan solo en tu ordenador.
 3. Cópialo entero, pégalo en **Código NPSSO** y pulsa **Conectar**. Después, **Sincronizar biblioteca**.
 
 Trae los juegos de PS4 y PS5 con horas y trofeos. Los de PS3/Vita no tienen horas. El código NPSSO no se guarda.
+Los juegos con todos los trofeos quedan como **Completado al 100%**, igual que en Steam.
 
 **Xbox**
 
@@ -111,7 +112,8 @@ Trae los juegos de PS4 y PS5 con horas y trofeos. Los de PS3/Vita no tienen hora
 3. Pulsa **Sincronizar biblioteca**.
 
 Trae juegos de Xbox y de PC con Game Pass, con horas y logros. Las horas se piden juego a juego, solo de los
-que has jugado desde la última vez, así que la primera sincronización tarda más.
+que has jugado desde la última vez, así que la primera sincronización tarda más. Los juegos con todos los logros
+quedan como **Completado al 100%**, igual que en Steam.
 
 **Nintendo Switch**
 
@@ -321,7 +323,8 @@ seguir el hilo: «recomiéndame algo como Hades» y luego «apunta el segundo».
 acciones o te contesta:
 
 - **Añadir:** "añade Celeste, terminado en 2024 al 100% en Switch, 30 h". Crea el título con esos datos y busca
-  solo la ficha, la portada, dónde verlo, el tráiler y la fecha de salida.
+  solo la ficha, la portada, dónde verlo, el tráiler y la fecha de salida. Si no dices el estado, lo saca de lo que
+  cuentas: con año de terminado o «me lo pasé», completado; con capítulo u horas, en curso; sin nada, pendiente.
 - **Cambiar:** "pon Hades II en pausa", "voy por el capítulo 5 de Severance", "añade la etiqueta roguelike a Balatro".
 - **Borrar y fusionar**, solo si lo pides expresamente: "borra Tetris", "fusiona Silksong con Hollow Knight:
   Silksong". Antes de hacerlo enseña qué va a pasar y espera a que pulses **Sí, hazlo**. Solo se borran títulos
@@ -330,6 +333,11 @@ acciones o te contesta:
 
 - **Preguntar:** "tengo un par de horas, ¿a qué juego?", "¿qué tengo en pausa?". Contesta con tus pendientes y, si
   encaja mejor, con títulos que aún no tienes; nunca con lo que ya está en curso, en pausa, completado o abandonado.
+- **Recomendar:** "recomiéndame algo como Fargo". Siempre son 5: dos con más de 85 de nota media entre prensa y
+  usuarios, dos con más de 78 y, al final, una 💎 menos conocida con más de 68 (en juegos, con la nota real de IGDB).
+  Lo que pides manda: "no, quiero rol en primera persona" cambia la búsqueda entera, y como mucho una es de tus
+  pendientes. Mezcla épocas: como mucho dos de antes de 2010, dos de 2010 a 2018 o dos de 2019 en adelante. De lo que aún no tienes te dice siempre dónde verlo o jugarlo, si está en curso o terminado y si está en
+  tu idioma o con subtítulos; el idioma se elige en **Ajustes → Recomendaciones**.
 
 Añadir y cambiar se aplican directamente y se ve el resultado de cada acción.
 

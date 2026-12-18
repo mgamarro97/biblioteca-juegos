@@ -37,6 +37,9 @@ interface Props {
   focus?: string | null;
 }
 
+/** Idiomas que se pueden elegir para lo recomendado. */
+const RECO_LANGUAGES = ["español", "inglés", "francés", "italiano", "alemán", "portugués", "japonés"];
+
 export default function SettingsView({ onChanged, onError, knownUpdate = null, focus = null }: Props) {
   const [settings, setSettings] = useState<Settings | null>(null);
   const [apiKey, setApiKey] = useState("");
@@ -68,6 +71,15 @@ export default function SettingsView({ onChanged, onError, knownUpdate = null, f
   }, [knownUpdate]);
   // Sube tras cada búsqueda para que el contador de GitHub se vuelva a leer.
   const [ghRefresh, setGhRefresh] = useState(0);
+
+  const saveReco = async (language: string) => {
+    try {
+      await api.saveRecommendSettings(language);
+      await load();
+    } catch (e) {
+      onError(errorText(e));
+    }
+  };
 
   const load = async () => {
     const s = await api.getSettings();
@@ -241,8 +253,7 @@ export default function SettingsView({ onChanged, onError, knownUpdate = null, f
       const r = await api.syncSteam();
       let msg = `Steam sincronizado: ${r.games} juegos y ${r.wishlist} deseados.`;
       if (r.linked) msg += ` ${r.linked} juegos del Excel enlazados con Steam.`;
-      if (r.completed100)
-        msg += ` ${r.completed100 === 1 ? "1 juego marcado" : `${r.completed100} juegos marcados`} como completado al 100% (todos los logros).`;
+      msg += completedText(r);
       if (r.wishlistError)
         msg += ` No se pudo leer la lista de deseados: ${r.wishlistError}`;
       if (r.achievementsError) msg += ` ${r.achievementsError}`;
@@ -283,6 +294,7 @@ export default function SettingsView({ onChanged, onError, knownUpdate = null, f
       const r = await run();
       let msg = `${store} sincronizado: ${r.games} juegos.`;
       if (r.linked) msg += ` ${r.linked} juegos del Excel enlazados con ${store}.`;
+      msg += completedText(r);
       if (r.achievementsError) msg += ` ${r.achievementsError}`;
       return msg;
     });
@@ -458,7 +470,13 @@ export default function SettingsView({ onChanged, onError, knownUpdate = null, f
         ["excel", "Importar Excel", null],
       ],
     ],
-    ["Inteligencia artificial", [["ia", settings?.aiProvider === "google" ? "Modelo: Gemini" : "Modelo: Ollama", aiOk]]],
+    [
+      "Inteligencia artificial",
+      [
+        ["ia", settings?.aiProvider === "google" ? "Modelo: Gemini" : "Modelo: Ollama", aiOk],
+        ["recomendaciones", "Recomendaciones", null],
+      ],
+    ],
     [
       "La app",
       [
@@ -1316,6 +1334,29 @@ export default function SettingsView({ onChanged, onError, knownUpdate = null, f
         )}
       </Section>
 
+      <Section id="recomendaciones" title="Recomendaciones" open={openSet.has("recomendaciones")} onToggle={toggle}>
+        <p className="hint">
+          Para el Copilot de Juegos, Series y Pelis. De lo que aún no tienes te dice siempre dónde verlo o jugarlo, si
+          está en curso o terminado y si está en tu idioma o con subtítulos.
+        </p>
+        {settings && (
+          <label>
+            Idioma{" "}
+            <select value={settings.recommendLanguage} onChange={(e) => saveReco(e.target.value)} aria-label="Idioma">
+              {[...new Set([...RECO_LANGUAGES, settings.recommendLanguage])].map((l) => (
+                <option key={l} value={l}>
+                  {l[0].toUpperCase() + l.slice(1)}
+                </option>
+              ))}
+            </select>
+          </label>
+        )}
+        <p className="hint">
+          Siempre te da 5: dos con más de 85 de nota media entre prensa y usuarios, dos con más de 78 y, al final, una
+          💎 menos conocida con más de 68. Lo que le pides manda: si dices «rol en primera persona», todas lo son. Y mezcla épocas: ni todo antiguo ni todo nuevo.
+        </p>
+      </Section>
+
       <h3 className="settings-group">La app</h3>
 
       <Section id="horas" title="Horas al día" open={openSet.has("horas")} onToggle={toggle}>
@@ -1457,7 +1498,6 @@ export default function SettingsView({ onChanged, onError, knownUpdate = null, f
   );
 }
 
-/** Sección desplegable de Ajustes, cerrada por defecto. */
 /** Qué trae la versión nueva: lo de su lista de novedades que aún no tienes. */
 function UpdateChanges({ update }: { update: UpdateInfo }) {
   const versions = useMemo(() => (update.changelog ? pendingChanges(update.changelog) : []), [update.changelog]);
@@ -1487,6 +1527,14 @@ function UpdateChanges({ update }: { update: UpdateInfo }) {
   );
 }
 
+/** Aviso de los juegos que la sincronización ha marcado al 100% por tener todos los logros. */
+function completedText(r: import("../api").SyncResult): string {
+  const n = r.completed100 ?? 0;
+  if (!n) return "";
+  return ` ${n === 1 ? "1 juego marcado" : `${n} juegos marcados`} como completado al 100% (todos los logros).`;
+}
+
+/** Sección desplegable de Ajustes, cerrada por defecto. */
 function Section({
   id,
   title,

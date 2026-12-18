@@ -48,7 +48,7 @@ No lanza ni instala juegos. Todo se guarda en local, en una base SQLite dentro d
 - Los chats guardan sus conversaciones en la base local: no se pierden al cerrar la app y puedes volver a las anteriores.
 
 **Copilot**
-- Un panel ✨ Copilot a la derecha de la Biblioteca (Ctrl+K) con su conversación, donde escribes en lenguaje normal para crear, actualizar, corregir, borrar o fusionar elementos ("Me pasé Celeste al 100 %", "La portada de Hades es de otro juego", "Frieren no muestra datos"). Recuerda lo hablado ("apúntalo", "el segundo"), y borrar o fusionar siempre te lo confirma antes. Las recomendaciones van de mayor a menor nota media de prensa y usuarios (en juegos, la de IGDB si está configurado) y siempre incluyen una opción menos conocida. Juegos, Series y Pelis tienen cada una su Copilot con su propia conversación, sin ver los datos de las otras, y lo que tengas abierto en una categoría sigue ahí al volver de otra.
+- Un panel ✨ Copilot a la derecha de la Biblioteca (Ctrl+K) con su conversación, donde escribes en lenguaje normal para crear, actualizar, corregir, borrar o fusionar elementos ("Me pasé Celeste al 100 %", "La portada de Hades es de otro juego", "Frieren no muestra datos"). Recuerda lo hablado ("apúntalo", "el segundo"), y borrar o fusionar siempre te lo confirma antes. Las recomendaciones van de mayor a menor nota media de prensa y usuarios (en juegos, la de IGDB si está configurado) y siempre incluyen una opción menos conocida. De lo que aún no tienes dice dónde verlo o jugarlo, si está en curso o terminado y si está en tu idioma (el idioma se elige en Ajustes → Recomendaciones). Siempre son 5: dos de más de 85, dos de más de 78 y una menos conocida de más de 68. Juegos, Series y Pelis tienen cada una su Copilot con su propia conversación, sin ver los datos de las otras, y lo que tengas abierto en una categoría sigue ahí al volver de otra.
 - Contesta preguntas como "Tengo un par de horas, ¿a qué juego?": tira de tus pendientes y de juegos que aún no tienes, nunca de lo que ya está en curso, en pausa, completado o abandonado.
 - También recomienda: "Quiero ver algo como Backrooms" o "Recomiéndame un juego parecido a Hades" te da unos cuantos títulos parecidos con el porqué. Compara con lo que ya has terminado (y evita lo que se parece a lo que dejaste), te dice a cuál de los tuyos se parece cada uno, no repite lo que ya has visto y cada uno se apunta como pendiente con un clic. Con Google Gemini (o Ollama con búsqueda web) busca antes en internet, así acierta también con estrenos recientes.
 - Funciona con **Ollama** en tu PC (Qwen) o con **Google Gemini** en la nube (plan gratuito), a elegir en Ajustes. Con
@@ -131,9 +131,9 @@ de funcionar algún día. Los pasos están en **Ajustes → Integraciones** y en
 [guía de configuración](docs/CONFIGURACION.md#2c-playstation-xbox-y-nintendo-switch).
 
 - **PlayStation**: inicia sesión en playstation.com, abre la página del código NPSSO y pégalo. Trae juegos de
-  PS4/PS5, horas y trofeos.
+  PS4/PS5, horas y trofeos (con todos, el juego pasa a **Completado al 100%**).
 - **Xbox**: pulsa **Conectar con Microsoft**, escribe el código en microsoft.com/link y listo. Trae juegos,
-  horas y logros.
+  horas y logros (con todos, el juego pasa a **Completado al 100%**).
 - **Nintendo Switch**: inicia sesión en la página de Nintendo, copia el enlace de **Elegir a esta persona** y
   pégalo. Trae juegos y horas del historial de juego.
 
