@@ -165,6 +165,59 @@ pub fn parse_games(body: &str) -> AppResult<Vec<GameMeta>> {
         .collect())
 }
 
+#[derive(Deserialize)]
+struct ApiRated {
+    name: String,
+    #[serde(default)]
+    alternative_names: Vec<ApiNamed>,
+    /// Nota de la prensa (0-100).
+    aggregated_rating: Option<f64>,
+    /// Nota de los usuarios de IGDB (0-100).
+    rating: Option<f64>,
+}
+
+/// Juego con sus nombres y su nota media (prensa y usuarios; si solo hay una, esa).
+pub struct Rated {
+    pub names: Vec<String>,
+    pub score: Option<f64>,
+}
+
+pub fn parse_ratings(body: &str) -> AppResult<Vec<Rated>> {
+    let games: Vec<ApiRated> = serde_json::from_str(body)?;
+    Ok(games
+        .into_iter()
+        .map(|g| {
+            let notes: Vec<f64> = [g.aggregated_rating, g.rating]
+                .into_iter()
+                .flatten()
+                .collect();
+            Rated {
+                names: std::iter::once(g.name)
+                    .chain(g.alternative_names.into_iter().filter_map(|n| n.name))
+                    .collect(),
+                score: (!notes.is_empty()).then(|| notes.iter().sum::<f64>() / notes.len() as f64),
+            }
+        })
+        .collect())
+}
+
+/// La nota del juego que se llama así (o casi): ante la duda, ninguna antes que la de otro juego.
+pub fn pick_rating(games: &[Rated], title: &str) -> Option<f64> {
+    let key = normalize_title(title);
+    let exact = games
+        .iter()
+        .find(|g| g.names.iter().any(|n| normalize_title(n) == key));
+    exact
+        .or_else(|| {
+            games.iter().find(|g| {
+                g.names
+                    .iter()
+                    .any(|n| crate::assistant::similarity(title, n) >= 0.85)
+            })
+        })
+        .and_then(|g| g.score)
+}
+
 /// Elige la ficha que corresponde a un título (y a una consola, si se sabe).
 /// Solo acepta nombres que coinciden: ante la duda, mejor ninguna ficha que una equivocada.
 pub fn pick_best<'a>(
@@ -296,6 +349,24 @@ impl Igdb {
             .unwrap_or_default())
     }
 
+    /// Nota media de prensa y usuarios de un juego (0-100), para ordenar las recomendaciones.
+    /// `None` si IGDB no lo encuentra o aún no tiene notas.
+    pub async fn rating(
+        &self,
+        http: &reqwest::Client,
+        client_id: &str,
+        secret: &str,
+        title: &str,
+    ) -> AppResult<Option<f64>> {
+        let term: String = title.chars().filter(|c| *c != '"' && *c != '\\').collect();
+        let body = format!(
+            "search \"{}\"; fields name,alternative_names.name,aggregated_rating,rating; limit 10;",
+            term.trim()
+        );
+        let text = self.post(http, client_id, secret, body).await?;
+        Ok(pick_rating(&parse_ratings(&text)?, title))
+    }
+
     async fn query(
         &self,
         http: &reqwest::Client,
@@ -303,6 +374,16 @@ impl Igdb {
         secret: &str,
         body: String,
     ) -> AppResult<Vec<GameMeta>> {
+        parse_games(&self.post(http, client_id, secret, body).await?)
+    }
+
+    async fn post(
+        &self,
+        http: &reqwest::Client,
+        client_id: &str,
+        secret: &str,
+        body: String,
+    ) -> AppResult<String> {
         let token = self.token(http, client_id, secret).await?;
         let res = http
             .post("https://api.igdb.com/v4/games")
@@ -321,13 +402,31 @@ impl Igdb {
             429 => Err(AppError::Invalid(
                 "IGDB está limitando las peticiones. Prueba en un minuto.".into(),
             )),
-            _ => parse_games(&res.error_for_status()?.text().await?),
+            _ => Ok(res.error_for_status()?.text().await?),
         }
     }
 }
 
 #[cfg(test)]
 mod tests {
+    #[test]
+    fn ratings_average_press_and_users() {
+        let body = r#"[
+            {"id": 1, "name": "Hades II", "aggregated_rating": 90.0, "rating": 86.0},
+            {"id": 2, "name": "Hades", "alternative_names": [{"id": 9, "name": "Hades: Battle Out of Hell"}],
+             "aggregated_rating": 93.2, "rating": 90.8},
+            {"id": 3, "name": "Hades Fan Remake", "rating": 40.0},
+            {"id": 4, "name": "Sin notas"}
+        ]"#;
+        let games = super::parse_ratings(body).unwrap();
+        assert_eq!(super::pick_rating(&games, "Hades"), Some(92.0));
+        assert_eq!(super::pick_rating(&games, "Hades II"), Some(88.0));
+        assert_eq!(super::pick_rating(&games, "Sin notas"), None);
+        assert_eq!(super::pick_rating(&games, "Celeste"), None);
+        // Solo usuarios: esa nota.
+        assert_eq!(super::pick_rating(&games, "Hades Fan Remake"), Some(40.0));
+    }
+
     use super::*;
 
     const BODY: &str = r#"[

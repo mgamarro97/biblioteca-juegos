@@ -418,8 +418,14 @@ export default function Copilot({ kind, onChanged }: { kind: Kind; onChanged: ()
                               return (
                                 <li key={rec.title}>
                                   <span className="rec-text">
+                                    {rec.lesserKnown && <span className="rec-gem">💎 Menos conocida</span>}
                                     <span className="rec-title">{rec.title}</span>
                                     {rec.year && <span className="hint"> ({rec.year})</span>}
+                                    {rec.score != null && (
+                                      <span className="rec-score" title="Nota media de prensa y usuarios (IGDB)">
+                                        {Math.round(rec.score)}
+                                      </span>
+                                    )}
                                     {rec.reason && <span className="hint"> — {rec.reason}</span>}
                                     {rec.because && (
                                       <span className="hint">
