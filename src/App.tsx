@@ -1,6 +1,19 @@
 import { useCallback, useEffect, useMemo, useState } from "react";
 import { listen } from "@tauri-apps/api/event";
-import { api, applyGamesPatch, errorText, formatHours, Game, Key, Kind, KINDS, Played, UpdateInfo, Wish } from "./api";
+import {
+  api,
+  applyGamesPatch,
+  errorText,
+  formatHours,
+  Game,
+  Key,
+  Kind,
+  KINDS,
+  Played,
+  UpdateInfo,
+  Wish,
+  watchlistReason,
+} from "./api";
 import Library from "./components/Library";
 import BacklogChat, { CHAT_TEXT } from "./components/BacklogChat";
 import Copilot from "./components/Copilot";
@@ -16,7 +29,8 @@ import Changelog from "./components/Changelog";
 import { Pane } from "./components/KeepAlive";
 
 // El backlog ya no es una pestaña: es el filtro «Pendientes» de la Biblioteca.
-type Tab = "biblioteca" | "deseados";
+// Watchlist: solo series y películas (estrenos, capítulos nuevos y lo pendiente).
+type Tab = "biblioteca" | "deseados" | "watchlist";
 // Inicio y Ajustes son pantallas comunes a toda la app; «categoria» es la de Juegos, Series o Pelis.
 type Screen = "inicio" | "categoria" | "ajustes";
 
@@ -187,14 +201,25 @@ export default function App() {
 
   // Películas: una sola pestaña, "Mi lista", con todas las películas.
   const hasWish = (k: Kind) => k !== "pelicula";
+  const hasWatchlist = (k: Kind) => k !== "juego";
   const tabOf = (k: Kind): Tab => {
     const t = tabByKind[k] ?? "biblioteca";
-    return t === "deseados" && !hasWish(k) ? "biblioteca" : t;
+    if (t === "deseados" && !hasWish(k)) return "biblioteca";
+    if (t === "watchlist" && !hasWatchlist(k)) return "biblioteca";
+    return t;
   };
   // Repartidos una vez por carga: las vistas ocultas no recalculan nada si no cambian sus datos.
   const byKind = useMemo(
     () => Object.fromEntries(KINDS.map(({ id }) => [id, games.filter((g) => g.kind === id)])) as Record<Kind, Game[]>,
     [games],
+  );
+  const watchlistByKind = useMemo(
+    () =>
+      Object.fromEntries(KINDS.map(({ id }) => [id, byKind[id].filter((g) => watchlistReason(g) != null)])) as Record<
+        Kind,
+        Game[]
+      >,
+    [byKind],
   );
   const wishesByKind = useMemo(
     () => Object.fromEntries(KINDS.map(({ id }) => [id, wishes.filter((w) => w.kind === id)])) as Record<Kind, Wish[]>,
@@ -241,6 +266,11 @@ export default function App() {
           {hasWishTab && (
             <button className={activeTab === "deseados" ? "active" : ""} onClick={() => setTab("deseados")}>
               {wishLabel} <span className="count">{wished.length}</span>
+            </button>
+          )}
+          {hasWatchlist(kind) && (
+            <button className={activeTab === "watchlist" ? "active" : ""} onClick={() => setTab("watchlist")}>
+              Watchlist <span className="count">{watchlistByKind[kind].length}</span>
             </button>
           )}
         </nav>
@@ -310,6 +340,18 @@ export default function App() {
                     />
                     <Copilot kind={k} onChanged={reload} />
                   </div>
+                </Pane>
+              )}
+              {hasWatchlist(k) && isOpened(k, "watchlist") && (
+                <Pane active={tabOf(k) === "watchlist"}>
+                  <Library
+                    kind={k}
+                    games={watchlistByKind[k]}
+                    onChanged={reload}
+                    onItemChanged={reloadOne}
+                    onError={setError}
+                    watchlist
+                  />
                 </Pane>
               )}
               {hasWish(k) && isOpened(k, "deseados") && (

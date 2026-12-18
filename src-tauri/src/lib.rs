@@ -1678,7 +1678,7 @@ async fn refresh_hltb(
 fn wants_watch(kind: &str, status: Option<&str>) -> bool {
     match status {
         None | Some("sin_empezar") => true,
-        Some("jugando" | "en_pausa" | "live_service") => kind == kinds::SERIES,
+        Some("jugando" | "al_dia" | "en_pausa" | "live_service") => kind == kinds::SERIES,
         _ => false,
     }
 }
@@ -2599,7 +2599,10 @@ fn wants_episodes(status: Option<&str>) -> bool {
 }
 
 fn follows_series(status: Option<&str>) -> bool {
-    matches!(status, Some("jugando" | "en_pausa" | "live_service"))
+    matches!(
+        status,
+        Some("jugando" | "al_dia" | "en_pausa" | "live_service")
+    )
 }
 
 fn show_main(app: &tauri::AppHandle) {
@@ -4507,6 +4510,7 @@ mod tests {
         assert!(!wants_watch(kinds::MOVIE, Some("completado")));
         assert!(wants_watch(kinds::SERIES, Some("jugando")));
         assert!(wants_watch(kinds::SERIES, Some("live_service")));
+        assert!(wants_watch(kinds::SERIES, Some("al_dia")));
         assert!(!wants_watch(kinds::SERIES, Some("abandonado")));
     }
 }

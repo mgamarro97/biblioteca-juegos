@@ -1,6 +1,6 @@
 import { FormEvent, useMemo, useState } from "react";
-import { api, availability, compareRelease, isPcWish, modifiedText, priceNumber, priceText, AVAILABILITY_FILTERS, DEFAULT_CONSOLES, errorText, formatRating, Game, isExcel, isOwn, Kind, platformsOf, openExternal, PLATFORM_LABELS, Wish, watchSummary } from "../api";
-import Cover from "./Cover";
+import { api, availability, compareRelease, isPcWish, modifiedText, priceNumber, priceText, AVAILABILITY_FILTERS, DEFAULT_CONSOLES, errorText, Game, isExcel, isOwn, Kind, platformsOf, openExternal, PLATFORM_LABELS, Wish, watchSummary } from "../api";
+import Cover, { CoverRating } from "./Cover";
 import DealPrices from "./DealPrices";
 import WishDetail from "./WishDetail";
 import { EarlyAccessBadge, ReleaseLabel, TrailerPlayer } from "./Trailer";
@@ -324,6 +324,7 @@ export default function Wishlist({ kind, wishes, games, onChanged, onError }: Pr
             <div className="cover-box">
               <Cover url={w.coverUrl} title={w.title} />
               <EarlyAccessBadge kind={kind} earlyAccess={w.earlyAccess} />
+              <CoverRating rating={w.meta?.rating} source={isGame ? "IGDB" : "TMDB"} />
             </div>
             {w.storeUrl && (
               <button
@@ -358,11 +359,6 @@ export default function Wishlist({ kind, wishes, games, onChanged, onError }: Pr
                 )}
               </span>
               {!isGame && watchSummary(w.watch) && <span className="watch">{watchSummary(w.watch)}</span>}
-              {formatRating(w.meta?.rating) && (
-                <span className="rating small" title={`Nota de ${isGame ? "IGDB" : "TMDB"}`}>
-                  <span aria-hidden="true">★</span> {formatRating(w.meta?.rating)}
-                </span>
-              )}
               <ReleaseLabel date={w.releaseDate} kind={kind} earlyAccess={w.earlyAccess} compact />
               {inLibrary(owned, w) && <span className="status s-completado">Ya en tu biblioteca</span>}
               {w.notes && <span className="note">{w.notes}</span>}
