@@ -1349,6 +1349,9 @@ async fn add_wish(
         )
         .await;
     }
+    if let Some(m) = &meta {
+        state.db.set_meta(kinds::own_platform(kind), &id, m)?;
+    }
     let mut cover = meta.and_then(|m| m.cover_url);
     if cover.is_none() && kind == kinds::GAME {
         cover = covers::find_cover(&state.http, title).await.ok().flatten();
@@ -1357,6 +1360,114 @@ async fn add_wish(
         state
             .db
             .set_wish_cover(kinds::own_platform(kind), &id, &c)?;
+    }
+    Ok(())
+}
+
+/// Días que se espera antes de volver a buscar la ficha de un deseado que no se encontró.
+const WISH_META_RETRY_DAYS: i64 = 30;
+
+/// Busca la ficha (y con ella la nota) de los deseados de un tipo que no tienen, para la ficha de
+/// detalles y para ordenar por nota. Solo coincidencias exactas de nombre; las que no se encuentran
+/// no se vuelven a buscar hasta pasado un mes. Sin IGDB o TMDB conectados no hace nada.
+#[tauri::command]
+async fn fetch_wish_meta(state: State<'_, AppState>, kind: String) -> AppResult<usize> {
+    let kind = kinds::validate(&kind)?;
+    let configured = if kind == kinds::GAME {
+        igdb_credentials(&state.db)?.is_some()
+    } else {
+        state.db.get_setting(KEY_TMDB)?.is_some()
+    };
+    if !configured {
+        return Ok(0);
+    }
+    let retry_after = db::now() - WISH_META_RETRY_DAYS * 86_400;
+    let mut found = 0;
+    for w in state.db.list_wishlist()? {
+        if w.kind != kind || w.meta.is_some() {
+            continue;
+        }
+        if state
+            .db
+            .meta_searched_at(&w.platform, &w.external_id)?
+            .is_some_and(|at| at > retry_after)
+        {
+            continue;
+        }
+        match find_meta(&state, kind, &w.title, w.console.as_deref()).await? {
+            Some(m) => {
+                state.db.set_meta(&w.platform, &w.external_id, &m)?;
+                found += 1;
+            }
+            None => state.db.mark_meta_searched(&w.platform, &w.external_id)?,
+        }
+        // IGDB admite 4 peticiones por segundo; TMDB, unas 40.
+        tokio::time::sleep(Duration::from_millis(if kind == kinds::GAME {
+            300
+        } else {
+            60
+        }))
+        .await;
+    }
+    fill_missing_ratings(&state, kind).await?;
+    Ok(found)
+}
+
+/// Lo que falta en la ficha de un deseado al abrirla: ficha (con nota y vídeos) y, en juegos, la
+/// duración de HowLongToBeat. Sin tráiler ni búsqueda web, que son más lentos: eso lo hace
+/// «Actualizar todo».
+#[tauri::command]
+async fn wish_details(
+    state: State<'_, AppState>,
+    platform: String,
+    external_id: String,
+) -> AppResult<()> {
+    let w = state
+        .db
+        .list_wishlist()?
+        .into_iter()
+        .find(|w| w.platform == platform && w.external_id == external_id)
+        .ok_or_else(|| AppError::Invalid("No encuentro ese deseado".into()))?;
+    let kind = kinds::kind_of(&platform);
+    let mut meta = w.meta.clone();
+    if meta.is_none() {
+        match find_meta(&state, kind, &w.title, w.console.as_deref()).await? {
+            Some(m) => {
+                state.db.set_meta(&platform, &external_id, &m)?;
+                meta = Some(m);
+            }
+            None => state.db.mark_meta_searched(&platform, &external_id)?,
+        }
+    }
+    if let Some(m) = meta.as_ref().filter(|m| !m.rating_read) {
+        // Solo la de este deseado: abrir una ficha no debe pedir las notas de toda la lista.
+        let rating = if kind == kinds::GAME {
+            match igdb_credentials(&state.db)? {
+                Some((id, secret)) => Some(
+                    state
+                        .igdb
+                        .ratings(&state.http, &id, &secret, &[m.igdb_id])
+                        .await?
+                        .get(&m.igdb_id)
+                        .copied()
+                        .flatten(),
+                ),
+                None => None,
+            }
+        } else {
+            match state.db.get_setting(KEY_TMDB)? {
+                Some(key) => Some(state.tmdb.rating(&state.http, &key, kind, m.igdb_id).await?),
+                None => None,
+            }
+        };
+        if let Some(rating) = rating {
+            state.db.set_rating(&platform, &external_id, rating)?;
+        }
+    }
+    if kind == kinds::GAME && w.hltb.is_none() {
+        let name = meta.as_ref().map_or(w.title.as_str(), |m| m.name.as_str());
+        let year = meta.as_ref().and_then(|m| m.release_year);
+        update_hltb(&state, &platform, &external_id, name, year).await?;
     }
     Ok(())
 }
@@ -1918,14 +2029,23 @@ async fn fetch_missing_metadata(
 
 /// Pide la nota de las fichas guardadas antes de que la app la leyera. Devuelve cuántas tienen.
 async fn fill_missing_ratings(state: &AppState, kind: &str) -> AppResult<usize> {
-    let pending: Vec<(String, String, i64)> = state
+    let games = state
         .db
         .list_games()?
         .into_iter()
-        .filter(|g| g.kind == kind)
-        .filter_map(|g| {
-            let m = g.meta.filter(|m| !m.rating_read)?;
-            Some((g.platform, g.external_id, m.igdb_id))
+        .map(|g| (g.kind, g.platform, g.external_id, g.meta));
+    // También los deseados: se ordenan por nota.
+    let wishes = state
+        .db
+        .list_wishlist()?
+        .into_iter()
+        .map(|w| (w.kind, w.platform, w.external_id, w.meta));
+    let pending: Vec<(String, String, i64)> = games
+        .chain(wishes)
+        .filter(|(k, ..)| k == kind)
+        .filter_map(|(_, platform, external_id, meta)| {
+            let m = meta.filter(|m| !m.rating_read)?;
+            Some((platform, external_id, m.igdb_id))
         })
         .collect();
     let mut with_rating = 0;
@@ -2920,7 +3040,7 @@ fn lookup_item(db: &Db, platform: &str, external_id: &str) -> AppResult<Item> {
             title: w.title,
             console: w.console,
             is_wish: true,
-            meta: None,
+            meta: w.meta,
             cover_url: w.cover_url,
             trailer_url: w.trailer_url,
             release_date: w.release_date,
@@ -3067,7 +3187,10 @@ async fn refresh(state: &AppState, platform: &str, external_id: &str) -> AppResu
     if meta.is_none() {
         match find_meta(state, kind, &item.title, item.console.as_deref()).await {
             Ok(Some(m)) => {
-                if !item.is_wish {
+                if item.is_wish {
+                    // Sin `save_meta`: la consola de un deseado vive en `wishlist`, no en `user_data`.
+                    state.db.set_meta(&platform, &external_id, &m)?;
+                } else {
                     save_meta(
                         &state.db,
                         &platform,
@@ -3091,7 +3214,6 @@ async fn refresh(state: &AppState, platform: &str, external_id: &str) -> AppResu
             Err(e) => report.missing.push(format!("ficha ({e})")),
         }
     } else if kind == kinds::GAME
-        && !item.is_wish
         && let Some(m) = meta.as_mut()
         && let Some((id, secret)) = igdb_credentials(&state.db)?
     {
@@ -3116,7 +3238,6 @@ async fn refresh(state: &AppState, platform: &str, external_id: &str) -> AppResu
             Err(e) => report.missing.push(format!("vídeos y nota de IGDB ({e})")),
         }
     } else if kind != kinds::GAME
-        && !item.is_wish
         && let Some(m) = meta.as_mut()
         && let Some(key) = state.db.get_setting(KEY_TMDB)?
     {
@@ -3179,7 +3300,7 @@ async fn refresh(state: &AppState, platform: &str, external_id: &str) -> AppResu
             Err(e) => report.missing.push(format!("dónde verlo ({e})")),
         }
     }
-    if kind == kinds::GAME && !item.is_wish {
+    if kind == kinds::GAME {
         let name = meta
             .as_ref()
             .map(|m| m.name.clone())
@@ -4015,6 +4136,8 @@ pub fn run() {
             disconnect_epic,
             sync_epic,
             refresh_hltb,
+            fetch_wish_meta,
+            wish_details,
             connect_psn,
             disconnect_psn,
             sync_psn,

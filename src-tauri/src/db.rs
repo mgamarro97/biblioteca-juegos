@@ -166,6 +166,13 @@ CREATE TABLE IF NOT EXISTS hltb (
     data        TEXT NOT NULL,
     PRIMARY KEY (platform, external_id)
 );
+-- Deseados a los que ya se buscó ficha sin encontrarla: no se repite en cada sincronización.
+CREATE TABLE IF NOT EXISTS meta_searched (
+    platform    TEXT NOT NULL,
+    external_id TEXT NOT NULL,
+    searched_at INTEGER NOT NULL,
+    PRIMARY KEY (platform, external_id)
+);
 -- Precios de gg.deals de los deseados y si el juego está en Steam.
 CREATE TABLE IF NOT EXISTS deal (
     platform     TEXT NOT NULL,
@@ -433,6 +440,10 @@ pub struct WishView {
     pub on_steam: Option<bool>,
     /// Última modificación (segundos Unix), de solo lectura.
     pub modified_at: Option<i64>,
+    /// Ficha de IGDB (juegos) o TMDB (series y películas): nota, descripción y vídeos.
+    pub meta: Option<GameMeta>,
+    /// Duración según HowLongToBeat (juegos).
+    pub hltb: Option<crate::hltb::Hltb>,
 }
 
 /// Aviso de la campana tal como lo ve la interfaz.
@@ -867,11 +878,35 @@ impl Db {
             "DELETE FROM watch WHERE platform = ?1 AND external_id = ?2",
             params![platform, external_id],
         )?;
-        conn.execute(
-            "DELETE FROM trailer WHERE platform = ?1 AND external_id = ?2",
-            params![platform, external_id],
+        for table in ["trailer", "game_meta", "hltb", "meta_searched"] {
+            conn.execute(
+                &format!("DELETE FROM {table} WHERE platform = ?1 AND external_id = ?2"),
+                params![platform, external_id],
+            )?;
+        }
+        Ok(())
+    }
+
+    /// Apunta que se ha buscado la ficha de un deseado, para no repetir la búsqueda en cada sincronización.
+    pub fn mark_meta_searched(&self, platform: &str, external_id: &str) -> AppResult<()> {
+        self.conn().execute(
+            "INSERT INTO meta_searched (platform, external_id, searched_at) VALUES (?1, ?2, ?3)
+             ON CONFLICT(platform, external_id) DO UPDATE SET searched_at = excluded.searched_at",
+            params![platform, external_id, now()],
         )?;
         Ok(())
+    }
+
+    /// Cuándo se buscó por última vez la ficha de un deseado sin encontrarla.
+    pub fn meta_searched_at(&self, platform: &str, external_id: &str) -> AppResult<Option<i64>> {
+        Ok(self
+            .conn()
+            .query_row(
+                "SELECT searched_at FROM meta_searched WHERE platform = ?1 AND external_id = ?2",
+                params![platform, external_id],
+                |r| r.get(0),
+            )
+            .optional()?)
     }
 
     pub fn set_wish_cover(&self, platform: &str, external_id: &str, url: &str) -> AppResult<()> {
@@ -885,16 +920,22 @@ impl Db {
     pub fn list_wishlist(&self) -> AppResult<Vec<WishView>> {
         let conn = self.conn();
         let mut stmt = conn.prepare(
-            "SELECT wishlist.platform, wishlist.external_id, title, added_at, priority, price, original_price, discount_pct,
-                    cover_url, store_url, store_label, notes, console,
+            "SELECT wishlist.platform, wishlist.external_id, wishlist.title, wishlist.added_at, wishlist.priority, wishlist.price,
+                    wishlist.original_price, wishlist.discount_pct, COALESCE(wishlist.cover_url, m.cover_url), wishlist.store_url,
+                    wishlist.store_label, wishlist.notes, wishlist.console,
                     (SELECT data FROM watch w WHERE w.platform = wishlist.platform AND w.external_id = wishlist.external_id),
-                    tr.url, tr.release_date, tr.updated_at, tr.early_access, d.prices, d.on_steam, md.at
+                    tr.url, COALESCE(tr.release_date, m.release_date, CAST(m.release_year AS TEXT)), tr.updated_at, tr.early_access,
+                    d.prices, d.on_steam, md.at,
+                    m.igdb_id, m.name, m.cover_url, m.release_year, m.release_date, m.genres, m.summary, m.platforms,
+                    m.videos, m.rating, m.rating_read,
+                    (SELECT data FROM hltb h WHERE h.platform = wishlist.platform AND h.external_id = wishlist.external_id)
              FROM wishlist
+             LEFT JOIN game_meta m ON m.platform = wishlist.platform AND m.external_id = wishlist.external_id
              LEFT JOIN modified md ON md.platform = wishlist.platform AND md.external_id = wishlist.external_id
              LEFT JOIN trailer tr ON tr.platform = wishlist.platform AND tr.external_id = wishlist.external_id
              LEFT JOIN deal d ON d.platform = wishlist.platform AND d.external_id = wishlist.external_id
              WHERE NOT EXISTS (SELECT 1 FROM hidden h WHERE h.wish = 1 AND h.platform = wishlist.platform AND h.external_id = wishlist.external_id)
-             ORDER BY COALESCE(priority, 1e9), title COLLATE NOCASE",
+             ORDER BY COALESCE(wishlist.priority, 1e9), wishlist.title COLLATE NOCASE",
         )?;
         let rows = stmt.query_map([], |r| {
             let platform: String = r.get(0)?;
@@ -928,6 +969,28 @@ impl Db {
                     r.get(19)?
                 },
                 modified_at: r.get(20)?,
+                meta: match r.get::<_, Option<i64>>(21)? {
+                    Some(igdb_id) => Some(GameMeta {
+                        igdb_id,
+                        name: r.get(22)?,
+                        cover_url: r.get(23)?,
+                        release_year: r.get(24)?,
+                        release_date: r.get(25)?,
+                        genres: split_list(r.get(26)?),
+                        summary: r.get(27)?,
+                        platforms: split_list(r.get(28)?),
+                        aliases: Vec::new(),
+                        videos: r
+                            .get::<_, Option<String>>(29)?
+                            .and_then(|j| serde_json::from_str(&j).ok()),
+                        rating: r.get(30)?,
+                        rating_read: r.get::<_, Option<bool>>(31)?.unwrap_or(false),
+                    }),
+                    None => None,
+                },
+                hltb: r
+                    .get::<_, Option<String>>(32)?
+                    .and_then(|j| serde_json::from_str(&j).ok()),
             })
         })?;
         Ok(rows.collect::<Result<_, _>>()?)
@@ -1246,6 +1309,7 @@ impl Db {
             "trailer",
             "episodes",
             "hltb",
+            "meta_searched",
             "modified",
             "alerts",
             "alert_seen",
@@ -2425,6 +2489,63 @@ mod tests {
             db.deal_lookup(&platform, &id).unwrap(),
             Some((None, Some(false)))
         );
+    }
+
+    #[test]
+    fn wish_meta_and_hltb() {
+        let db = Db::open_in_memory().unwrap();
+        let id = db
+            .add_manual_wish("juego", "Hollow Knight Silksong", None, None, None, None)
+            .unwrap();
+        let platform = "propio_juego";
+        assert!(db.list_wishlist().unwrap()[0].meta.is_none());
+        assert_eq!(db.meta_searched_at(platform, &id).unwrap(), None);
+        db.mark_meta_searched(platform, &id).unwrap();
+        assert!(db.meta_searched_at(platform, &id).unwrap().is_some());
+        let meta = GameMeta {
+            igdb_id: 7,
+            name: "Hollow Knight: Silksong".into(),
+            cover_url: None,
+            release_year: Some(2025),
+            release_date: Some("2025-09-04".into()),
+            genres: vec!["Plataformas".into()],
+            summary: Some("Hornet explora un reino nuevo.".into()),
+            platforms: vec!["PC".into()],
+            aliases: vec![],
+            videos: None,
+            rating: None,
+            rating_read: false,
+        };
+        db.set_meta(platform, &id, &meta).unwrap();
+        db.set_rating(platform, &id, Some(88.0)).unwrap();
+        let h = crate::hltb::Hltb {
+            id: 1,
+            name: "Hollow Knight: Silksong".into(),
+            main: Some(1800),
+            plus: None,
+            full: None,
+            all: None,
+            count: Some(10),
+            url: "https://howlongtobeat.com/game/1".into(),
+            updated_at: 1,
+        };
+        db.set_hltb(platform, &id, &h).unwrap();
+        let w = &db.list_wishlist().unwrap()[0];
+        let m = w.meta.as_ref().unwrap();
+        assert_eq!(m.rating, Some(88.0));
+        assert!(m.rating_read);
+        assert_eq!(m.summary.as_deref(), Some("Hornet explora un reino nuevo."));
+        // Sin fecha guardada aparte, la de la ficha.
+        assert_eq!(w.release_date.as_deref(), Some("2025-09-04"));
+        assert_eq!(w.hltb.as_ref(), Some(&h));
+        // La ficha de un deseado no aparece en la biblioteca.
+        assert!(db.list_games().unwrap().is_empty());
+        // Al quitarlo se va también su ficha.
+        db.remove_manual_wish(platform, &id).unwrap();
+        db.add_manual_wish("juego", "Otro", None, None, None, None)
+            .unwrap();
+        assert_eq!(db.meta_searched_at(platform, &id).unwrap(), None);
+        assert!(db.list_wishlist().unwrap()[0].meta.is_none());
     }
 
     #[test]
