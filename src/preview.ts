@@ -335,6 +335,29 @@ const candidateMeta = (igdbId: number, name: string, year: number, aliases: stri
   aliases,
 });
 // Candidatos de ficha que dejaría «Buscar fichas de series» para los títulos sin nombre exacto.
+/** Fichas que el Copilot ha propuesto en la vista previa: se pueden elegir. */
+const copilotMetaIds = new Set<number>();
+
+function copilotMetaChoices(title: string, kind: string): GameMeta[] {
+  const words = title.split(/\s+/);
+  const names = [title, `${title}: Edición completa`, words.slice(0, Math.max(1, words.length - 1)).join(" ")];
+  return names.map((name, i) => {
+    const igdbId = 900000 + Math.floor(Math.random() * 90000) * 10 + i;
+    copilotMetaIds.add(igdbId);
+    return {
+      igdbId,
+      name,
+      coverUrl: null,
+      releaseYear: 2024 - i * 3,
+      releaseDate: null,
+      genres: [],
+      summary: null,
+      platforms: kind === "juego" ? ["PC", "Switch"].slice(0, i === 2 ? 2 : 1) : [],
+      aliases: [],
+    } as GameMeta;
+  });
+}
+
 let previewCandidates: MetaCandidates[] = [
   {
     platform: "manual_serie",
@@ -743,7 +766,11 @@ export async function previewInvoke<T>(cmd: string, args: Args = {}): Promise<T>
       previewCandidates = previewCandidates.filter((c) => !(c.platform === args.platform && c.externalId === args.externalId));
       return r(undefined);
     case "apply_metadata":
-      // En la vista previa solo se pueden elegir los candidatos ya encontrados.
+      // En la vista previa solo se pueden elegir los candidatos ya encontrados (o los del Copilot).
+      if (copilotMetaIds.has((args.meta as GameMeta).igdbId)) {
+        await update(args, (g) => (g.meta = args.meta as GameMeta));
+        return r(undefined);
+      }
       if (previewCandidates.some((c) => c.platform === args.platform && c.externalId === args.externalId)) {
         await update(args, (g) => (g.meta = args.meta as GameMeta));
         previewCandidates = previewCandidates.filter((c) => !(c.platform === args.platform && c.externalId === args.externalId));
@@ -910,6 +937,8 @@ export async function previewInvoke<T>(cmd: string, args: Args = {}): Promise<T>
           into: null,
           summary: `Actualizar «${g.title}»: volver a buscar ficha y portada`,
           error: null,
+          // Fichas parecidas de ejemplo (en la app salen de IGDB o TMDB) para elegir la buena.
+          metaChoices: copilotMetaChoices(g.title, g.kind),
         })),
       );
     }

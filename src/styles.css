@@ -443,6 +443,12 @@ details.section { padding: 12px 16px; margin-bottom: 10px; }
 .device-code { font-family: ui-monospace, Consolas, monospace; font-size: 26px; letter-spacing: .18em; margin: 6px 0; user-select: all; }
 .hours-breakdown { list-style: none; margin: 0 0 8px; padding: 0; display: grid; gap: 4px; font-size: 13px; }
 .hours-breakdown li { display: flex; gap: 8px; align-items: center; }
+.meta-choices { display: flex; flex-direction: column; gap: 6px; margin: 6px 0 2px 18px; }
+.meta-choices ul { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: 4px; }
+.meta-choices li button { display: flex; align-items: center; gap: 10px; width: 100%; text-align: left; padding: 4px 8px; }
+.meta-choices li img, .meta-choices li .thumb { width: 32px; height: 43px; object-fit: cover; border-radius: 3px; background: var(--panel); flex-shrink: 0; }
+.meta-choices li span { display: flex; flex-direction: column; min-width: 0; }
+.meta-choices button.link { align-self: flex-start; background: none; border: none; color: var(--accent); padding: 0; font-size: 12px; }
 .assistant-candidates { display: flex; flex-wrap: wrap; gap: 6px; align-items: center; margin: 6px 0 2px 18px; }
 .assistant-candidates button { font-size: 12px; padding: 3px 8px; }
 .assistant-candidates button.link { background: none; border: none; color: var(--accent); }
