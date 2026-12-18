@@ -386,7 +386,7 @@ export async function previewInvoke<T>(cmd: string, args: Args = {}): Promise<T>
         ggdealsKeySet: previewGg != null,
         ggdealsLastSync: previewGg,
         appVersion: "vista previa",
-        consoles: ["PC", "PS2", "PS3", "GBA", "NDS", "3DS", "Switch"],
+        consoles: ["PC", "PS2", "PS3", "GBA", "NDS", "3DS", "Wii", "Switch"],
       } satisfies Settings);
     case "list_games":
       return r([...s.games].sort((a, b) => a.title.localeCompare(b.title, "es", { sensitivity: "base" })));
