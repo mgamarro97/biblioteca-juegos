@@ -373,15 +373,17 @@ let previewCandidates: MetaCandidates[] = [
   },
 ];
 
-/** Versión nueva simulada: el CHANGELOG.md de la app con un par de novedades más. */
+/** Dos versiones nuevas simuladas encima del CHANGELOG.md de la app, cada una con lo suyo. */
 function previewUpdate(): UpdateInfo {
-  const extra = "### Ajustes\n- **Qué cambia** en cada versión nueva, en Ajustes → Actualizaciones.\n- Botón «Ver qué cambia» en el aviso de versión nueva.\n\n";
-  const at = changelog.indexOf("### ");
+  const extra =
+    "## Versión 0.3.212\n\n### Biblioteca\n- Ejemplo: **orden por nota** en la Biblioteca.\n\n" +
+    "## Versión 0.3.210\n\n### Ajustes y arreglos\n- Ejemplo: los avisos de precio ya no se repiten.\n- Ejemplo: Steam tarda menos en sincronizar.\n\n";
+  const at = changelog.indexOf("## ");
   return {
-    current: "0.3.187",
-    latest: "0.3.190",
+    current: "0.3.205",
+    latest: "0.3.212",
     available: true,
-    notes: "Qué cambia en cada versión nueva",
+    notes: "- Ejemplo: **orden por nota** en la Biblioteca.",
     publishedAt: new Date(Date.now() - 2 * 3600_000).toISOString(),
     installerUrl: null,
     changelog: changelog.slice(0, at) + extra + changelog.slice(at),

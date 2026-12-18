@@ -16,6 +16,7 @@ lenguaje natural. Repositorio `mgamarro97/biblioteca-juegos` (el identificador T
 ```bash
 npm ci                                   # dependencias del frontend
 npx tsc --noEmit -p .                    # tipos del frontend
+node --test scripts/*.test.mjs           # pruebas de los scripts de la CI
 cd src-tauri && cargo test               # pruebas (unas 90; 5 ignoradas necesitan red)
 cd src-tauri && cargo clippy --all-targets   # debe quedar sin avisos
 cd src-tauri && cargo fmt                # formato
@@ -121,6 +122,10 @@ src-tauri/src/             Rust (Tauri 2, rusqlite, reqwest + rustls, tokio)
 - Cada cambio visible añade una línea sencilla en `CHANGELOG.md`, bajo la versión en curso. La app la
   muestra tal cual en el icono de Novedades (`src/components/Changelog.tsx`): solo `##` versión, `###` grupo,
   `- ` novedad y `**negrita**`.
+- Las novedades se escriben siempre bajo `## Versión 0.3` (sin número de parche). Al compilar, la CI ejecuta
+  `scripts/changelog-por-version.mjs`, que las reparte en `## Versión 0.3.N` según la etiqueta en que apareció
+  cada línea, adjunta ese `CHANGELOG.md` a la release y usa lo nuevo como notas. No cambies el texto de una
+  novedad ya publicada: contaría como nueva. Pruebas del script: `node --test scripts/*.test.mjs`.
 
 ## Documentación
 
