@@ -59,6 +59,7 @@ export const PLATFORM_LABELS: Record<string, string> = {
   xbox: "Xbox",
   nintendo: "Nintendo",
   ea: "EA",
+  ubisoft: "Ubisoft",
   manual: "Excel",
   manual_serie: "Excel",
   manual_pelicula: "Excel",
@@ -172,11 +173,11 @@ export function newEpisodeDate(g: Pick<Game, "status" | "episodes">, date: strin
   return date;
 }
 
-/** "T5 anunciada · mar 2027" (mes y año para que quepa en la tarjeta); con fecha pasada o sin ella, solo
- * "T5 anunciada". */
+/** "T5 · 5 mar 2027" con fecha exacta, "T5 · mar 2027" si solo se sabe el mes; con fecha pasada o sin
+ * ella, solo "T5". */
 export function announcedLabel(up: { number: number; airDate: string | null }): string {
-  const date = up.airDate && up.airDate >= todayIso().slice(0, up.airDate.length) ? shortDate(up.airDate.slice(0, 7)) : null;
-  return `T${up.number} anunciada${date ? ` · ${date}` : ""}`;
+  const date = up.airDate && up.airDate >= todayIso().slice(0, up.airDate.length) ? shortDate(up.airDate) : null;
+  return `T${up.number}${date ? ` · ${date}` : ""}`;
 }
 
 const todayIso = () => new Date().toLocaleDateString("sv-SE");
@@ -436,6 +437,10 @@ export interface Settings {
   nintendoLastSync: number | null;
   xboxAccount: string | null;
   xboxLastSync: number | null;
+  eaAccount: string | null;
+  eaLastSync: number | null;
+  ubisoftAccount: string | null;
+  ubisoftLastSync: number | null;
   igdbConfigured: boolean;
   tmdbConfigured: boolean;
   watchSearchConfigured: boolean;
@@ -583,7 +588,7 @@ export interface AssistantRecommendation {
 }
 
 export interface AssistantAction {
-  action: "add" | "update" | "delete" | "merge" | "recommend";
+  action: "add" | "update" | "delete" | "merge" | "recommend" | "answer";
   title: string;
   fields: AssistantFields;
   target: { platform: string; externalId: string; title: string } | null;
@@ -594,6 +599,8 @@ export interface AssistantAction {
   candidates?: { platform: string; externalId: string; title: string }[];
   /** En recommend: títulos parecidos para apuntar. */
   recommendations?: AssistantRecommendation[];
+  /** En answer: la respuesta del Copilot a una pregunta. */
+  reply?: string | null;
 }
 
 export interface AssistantResult {
@@ -731,6 +738,14 @@ export const api = {
   connectXbox: (code: XboxCode) => invoke<string>("connect_xbox", { code }),
   disconnectXbox: () => invoke<void>("disconnect_xbox"),
   syncXbox: () => invoke<SyncResult>("sync_xbox"),
+  /** Abre la ventana de EA y espera a que inicies sesión. Devuelve el nombre de la cuenta. */
+  connectEa: () => invoke<string>("connect_ea"),
+  disconnectEa: () => invoke<void>("disconnect_ea"),
+  syncEa: () => invoke<SyncResult>("sync_ea"),
+  /** Abre la ventana de Ubisoft y espera a que inicies sesión. Devuelve el nombre de la cuenta. */
+  connectUbisoft: () => invoke<string>("connect_ubisoft"),
+  disconnectUbisoft: () => invoke<void>("disconnect_ubisoft"),
+  syncUbisoft: () => invoke<SyncResult>("sync_ubisoft"),
   listGames: () => invoke<Game[]>("list_games"),
   listWishlist: () => invoke<Wish[]>("list_wishlist"),
   listTags: () => invoke<Tag[]>("list_tags"),
@@ -786,7 +801,8 @@ export const api = {
     invoke<void>("set_trailer", { ...k, url, releaseDate }),
   fetchMissingTrailers: (kind: Kind) =>
     invoke<{ found: number; notFound: number }>("fetch_missing_trailers", { kind }),
-  assistantPlan: (kind: Kind, message: string) => invoke<AssistantAction[]>("assistant_plan", { kind, message }),
+  assistantPlan: (kind: Kind, message: string, history: ChatMessage[] = []) =>
+    invoke<AssistantAction[]>("assistant_plan", { kind, message, history }),
   assistantApply: (kind: Kind, actions: AssistantAction[]) =>
     invoke<AssistantResult[]>("assistant_apply", { kind, actions }),
   listAlerts: () => invoke<Alert[]>("list_alerts"),

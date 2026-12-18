@@ -1,4 +1,4 @@
-//! Un mismo juego en varias tiendas (Steam, Epic, PlayStation, Xbox, Nintendo): en la biblioteca
+//! Un mismo juego en varias tiendas (Steam, Epic, PlayStation, Xbox, Nintendo, EA, Ubisoft): en la biblioteca
 //! sale una sola vez, con la suma de horas, y la ficha muestra el desglose por tienda.
 //! Los del Excel y los añadidos a mano no cuentan: sus datos ya se copian a la tienda al enlazar.
 
@@ -22,10 +22,12 @@ pub struct Source {
 
 /// Orden fijo para elegir qué tienda manda (la que guarda estado, notas y etiquetas).
 fn rank(platform: &str) -> usize {
-    ["steam", "epic", "psn", "xbox", "nintendo", "gog", "ea"]
-        .iter()
-        .position(|p| *p == platform)
-        .unwrap_or(99)
+    [
+        "steam", "epic", "psn", "xbox", "nintendo", "gog", "ea", "ubisoft",
+    ]
+    .iter()
+    .position(|p| *p == platform)
+    .unwrap_or(99)
 }
 
 pub fn group(games: Vec<GameView>) -> Vec<GameView> {

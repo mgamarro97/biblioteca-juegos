@@ -4,6 +4,7 @@ mod assistant;
 mod autosync;
 mod covers;
 mod db;
+mod ea;
 mod epic;
 mod episodes;
 mod error;
@@ -15,6 +16,7 @@ mod igdb;
 mod import_excel;
 mod installed;
 mod kinds;
+mod login_window;
 mod nintendo;
 mod ollama;
 mod playing;
@@ -23,6 +25,7 @@ mod sources;
 mod steam;
 mod tmdb;
 mod trailers;
+mod ubisoft;
 mod update;
 mod xbox;
 mod xlsx;
@@ -71,6 +74,15 @@ const KEY_XBOX_REFRESH: &str = "xbox.refresh_token";
 const KEY_XBOX_NAME: &str = "xbox.gamertag";
 const KEY_XBOX_SYNC: &str = "xbox.last_sync";
 const KEY_XBOX_PLAYED: &str = "xbox.minutes_read_at";
+/// Cookies de sesión de accounts.ea.com («nombre=valor; …»): con ellas se piden tokens nuevos.
+const KEY_EA_COOKIES: &str = "ea.cookies";
+const KEY_EA_NAME: &str = "ea.display_name";
+const KEY_EA_SYNC: &str = "ea.last_sync";
+const KEY_UBISOFT_REMEMBER: &str = "ubisoft.remember_me";
+const KEY_UBISOFT_NAME: &str = "ubisoft.name";
+const KEY_UBISOFT_SYNC: &str = "ubisoft.last_sync";
+/// Juegos de Ubisoft sin estadística de tiempo y cuándo se vio (se vuelven a consultar cada semana).
+const KEY_UBISOFT_NO_STATS: &str = "ubisoft.no_stats";
 const KEY_IGDB_ID: &str = "igdb.client_id";
 const KEY_IGDB_SECRET: &str = "igdb.client_secret";
 const KEY_TMDB: &str = "tmdb.key";
@@ -105,6 +117,12 @@ struct Settings {
     /// Gamertag de la cuenta de Xbox conectada.
     xbox_account: Option<String>,
     xbox_last_sync: Option<i64>,
+    /// Nombre de la cuenta de EA conectada.
+    ea_account: Option<String>,
+    ea_last_sync: Option<i64>,
+    /// Nombre de la cuenta de Ubisoft conectada.
+    ubisoft_account: Option<String>,
+    ubisoft_last_sync: Option<i64>,
     igdb_configured: bool,
     tmdb_configured: bool,
     /// El modelo puede buscar en la web: dónde ver y tráileres.
@@ -162,6 +180,32 @@ fn get_settings(app: tauri::AppHandle, state: State<'_, AppState>) -> AppResult<
         xbox_last_sync: state
             .db
             .get_setting(KEY_XBOX_SYNC)?
+            .and_then(|v| v.parse().ok()),
+        ea_account: match state.db.get_setting(KEY_EA_COOKIES)? {
+            Some(_) => Some(
+                state
+                    .db
+                    .get_setting(KEY_EA_NAME)?
+                    .unwrap_or_else(|| "EA".into()),
+            ),
+            None => None,
+        },
+        ea_last_sync: state
+            .db
+            .get_setting(KEY_EA_SYNC)?
+            .and_then(|v| v.parse().ok()),
+        ubisoft_account: match state.db.get_setting(KEY_UBISOFT_REMEMBER)? {
+            Some(_) => Some(
+                state
+                    .db
+                    .get_setting(KEY_UBISOFT_NAME)?
+                    .unwrap_or_else(|| "Ubisoft".into()),
+            ),
+            None => None,
+        },
+        ubisoft_last_sync: state
+            .db
+            .get_setting(KEY_UBISOFT_SYNC)?
             .and_then(|v| v.parse().ok()),
         igdb_configured: igdb_credentials(&state.db)?.is_some(),
         tmdb_configured: state.db.get_setting(KEY_TMDB)?.is_some(),
@@ -683,6 +727,192 @@ async fn sync_xbox_now(state: &AppState) -> AppResult<SyncResult> {
         .db
         .set_setting(KEY_XBOX_PLAYED, &serde_json::to_string(&read_at)?)?;
     state.db.set_setting(KEY_XBOX_SYNC, &now.to_string())?;
+    let linked = import_excel::reconcile(&state.db)?;
+    Ok(SyncResult {
+        games,
+        wishlist: 0,
+        wishlist_error: None,
+        linked,
+        achievements_error: None,
+        completed100: 0,
+    })
+}
+
+// ---------- EA App ----------
+
+/// Abre la ventana de EA, espera al inicio de sesión y guarda las cookies de sesión.
+/// Devuelve el nombre de la cuenta.
+#[tauri::command]
+async fn connect_ea(app: tauri::AppHandle, state: State<'_, AppState>) -> AppResult<String> {
+    let (window, url) = login_window::open(
+        &app,
+        login_window::Login {
+            label: "login-ea",
+            title: "Iniciar sesión en EA",
+            url: ea::login_url(),
+            // Por si la ventana no avisa de la dirección con `#`: la página de vuelta la reenvía.
+            scripts: vec![(
+                ea::REDIRECT.to_owned(),
+                format!(
+                    "location.replace({:?} + '?' + location.hash.slice(1))",
+                    login_window::CAPTURE
+                ),
+            )],
+            done: |u| {
+                (login_window::is_capture(u) || u.as_str().starts_with(ea::REDIRECT))
+                    && ea::token_from_url(u.as_str()).is_some()
+            },
+        },
+    )
+    .await?;
+    let cookies = login_window::cookies(&window, &ea::cookies_url());
+    let _ = window.destroy();
+    let cookies = cookies?;
+    let token = ea::token_from_url(&url)
+        .ok_or_else(|| AppError::Invalid("EA no devolvió la sesión".into()))?;
+    if cookies.is_empty() {
+        return Err(AppError::Invalid(
+            "EA no dejó la sesión guardada: vuelve a intentarlo y marca «Recordarme»".into(),
+        ));
+    }
+    let name = ea::fetch_name(&state.http, &token).await;
+    state.db.set_setting(KEY_EA_COOKIES, &cookies)?;
+    state.db.set_setting(KEY_EA_NAME, &name)?;
+    Ok(name)
+}
+
+/// Olvida la sesión de EA. Los juegos ya sincronizados se quedan.
+#[tauri::command]
+fn disconnect_ea(state: State<'_, AppState>) -> AppResult<()> {
+    for key in [KEY_EA_COOKIES, KEY_EA_NAME] {
+        state.db.delete_setting(key)?;
+    }
+    Ok(())
+}
+
+#[tauri::command]
+async fn sync_ea(state: State<'_, AppState>) -> AppResult<SyncResult> {
+    let _sync = state.sync_lock.lock().await;
+    sync_ea_now(&state).await
+}
+
+async fn sync_ea_now(state: &AppState) -> AppResult<SyncResult> {
+    let cookies = state
+        .db
+        .get_setting(KEY_EA_COOKIES)?
+        .ok_or_else(|| AppError::Invalid("Conecta tu cuenta de EA en Ajustes".into()))?;
+    let (token, cookies) =
+        forget_on_auth_error(&state.db, KEY_EA_COOKIES, ea::renew(&cookies).await)?;
+    // EA cambia alguna cookie de sesión en cada renovación.
+    state.db.set_setting(KEY_EA_COOKIES, &cookies)?;
+    let list = ea::fetch_games(&state.http, &token).await?;
+    let games = state.db.replace_games(ea::PLATFORM, &list)?;
+    state.db.set_setting(KEY_EA_SYNC, &db::now().to_string())?;
+    let linked = import_excel::reconcile(&state.db)?;
+    Ok(SyncResult {
+        games,
+        wishlist: 0,
+        wishlist_error: None,
+        linked,
+        achievements_error: None,
+        completed100: 0,
+    })
+}
+
+// ---------- Ubisoft Connect ----------
+
+/// Abre la ventana de Ubisoft, espera al inicio de sesión y guarda el «rememberMeTicket».
+/// Devuelve el nombre de la cuenta.
+#[tauri::command]
+async fn connect_ubisoft(app: tauri::AppHandle, state: State<'_, AppState>) -> AppResult<String> {
+    let (window, url) = login_window::open(
+        &app,
+        login_window::Login {
+            label: "login-ubisoft",
+            title: "Iniciar sesión en Ubisoft Connect",
+            url: ubisoft::login_url(),
+            scripts: vec![(
+                ubisoft::READY_URL.to_owned(),
+                ubisoft::capture_js(login_window::CAPTURE),
+            )],
+            done: login_window::is_capture,
+        },
+    )
+    .await?;
+    let _ = window.destroy();
+    let data = tauri::Url::parse(&url)
+        .ok()
+        .and_then(|u| {
+            u.query_pairs()
+                .find(|(k, _)| k == "d")
+                .map(|(_, v)| v.into_owned())
+        })
+        .unwrap_or_default();
+    let remember = ubisoft::remember_me_from_storage(&data)?;
+    let session = ubisoft::login(&state.http, &remember).await?;
+    save_ubisoft_session(&state.db, &session, &remember)?;
+    Ok(session.name_on_platform.unwrap_or_else(|| "Ubisoft".into()))
+}
+
+fn save_ubisoft_session(db: &Db, s: &ubisoft::Session, remember: &str) -> AppResult<()> {
+    db.set_setting(
+        KEY_UBISOFT_REMEMBER,
+        s.remember_me_ticket.as_deref().unwrap_or(remember),
+    )?;
+    if let Some(name) = s.name_on_platform.as_deref().filter(|n| !n.is_empty()) {
+        db.set_setting(KEY_UBISOFT_NAME, name)?;
+    }
+    Ok(())
+}
+
+/// Olvida la sesión de Ubisoft. Los juegos ya sincronizados se quedan.
+#[tauri::command]
+fn disconnect_ubisoft(state: State<'_, AppState>) -> AppResult<()> {
+    for key in [KEY_UBISOFT_REMEMBER, KEY_UBISOFT_NAME] {
+        state.db.delete_setting(key)?;
+    }
+    Ok(())
+}
+
+#[tauri::command]
+async fn sync_ubisoft(state: State<'_, AppState>) -> AppResult<SyncResult> {
+    let _sync = state.sync_lock.lock().await;
+    sync_ubisoft_now(&state).await
+}
+
+async fn sync_ubisoft_now(state: &AppState) -> AppResult<SyncResult> {
+    let remember = state
+        .db
+        .get_setting(KEY_UBISOFT_REMEMBER)?
+        .ok_or_else(|| AppError::Invalid("Conecta tu cuenta de Ubisoft en Ajustes".into()))?;
+    let session = forget_on_auth_error(
+        &state.db,
+        KEY_UBISOFT_REMEMBER,
+        ubisoft::login(&state.http, &remember).await,
+    )?;
+    save_ubisoft_session(&state.db, &session, &remember)?;
+    // Juego → cuándo se vio que no guarda tiempo. Pasada una semana se vuelve a preguntar.
+    let no_stats: std::collections::HashMap<String, i64> = state
+        .db
+        .get_setting(KEY_UBISOFT_NO_STATS)?
+        .and_then(|v| serde_json::from_str(&v).ok())
+        .unwrap_or_default();
+    let now = db::now();
+    let skip = ubisoft::skip_for_now(&no_stats, now);
+    let previous: std::collections::HashMap<String, (i64, Option<i64>)> = state
+        .db
+        .list_games()?
+        .into_iter()
+        .filter(|g| g.platform == ubisoft::PLATFORM)
+        .map(|g| (g.external_id, (g.playtime_minutes, g.last_played)))
+        .collect();
+    let lib = ubisoft::fetch_games(&state.http, &session, &skip, &previous).await?;
+    let games = state.db.replace_games(ubisoft::PLATFORM, &lib.games)?;
+    let no_stats = ubisoft::next_no_stats(&no_stats, &skip, &lib.no_stats, now);
+    state
+        .db
+        .set_setting(KEY_UBISOFT_NO_STATS, &serde_json::to_string(&no_stats)?)?;
+    state.db.set_setting(KEY_UBISOFT_SYNC, &now.to_string())?;
     let linked = import_excel::reconcile(&state.db)?;
     Ok(SyncResult {
         games,
@@ -2518,7 +2748,6 @@ async fn search_trailer(
     platform: &str,
     external_id: &str,
 ) -> AppResult<TrailerView> {
-    let engine = engine(&state.db)?;
     let item = lookup_item(&state.db, platform, external_id)?;
     let kind = kinds::kind_of(platform);
     let manual = item.trailer_url.is_some() && state.db.trailer_is_manual(platform, external_id)?;
@@ -2527,7 +2756,9 @@ async fn search_trailer(
     } else {
         official_trailer(state, kind, item.meta.as_ref()).await
     };
-    if !engine.can_search() {
+    // Sin IA configurada (o sin clave) cuenta como «sin búsqueda web»: el oficial se guarda igual.
+    let engine = engine(&state.db).ok().filter(|e| e.can_search());
+    let Some(engine) = engine else {
         let Some(url) = official else {
             return Err(AppError::Invalid(
                 "Para buscar tráileres conecta la búsqueda de Ollama o usa Google Gemini en Ajustes → Modelo de IA".into(),
@@ -2547,7 +2778,7 @@ async fn search_trailer(
             release_date,
             early_access: item.early_access,
         });
-    }
+    };
     let year = item.meta.as_ref().and_then(|m| m.release_year);
     // Se busca con el nombre oficial de la ficha; el vídeo vale si coincide con ese o con el guardado.
     let mut names: Vec<String> = item
@@ -2909,6 +3140,7 @@ async fn assistant_plan(
     state: State<'_, AppState>,
     kind: String,
     message: String,
+    history: Option<Vec<ollama::ChatMessage>>,
 ) -> AppResult<Vec<assistant::Action>> {
     let kind = kinds::validate(&kind)?;
     if message.trim().is_empty() {
@@ -2921,6 +3153,7 @@ async fn assistant_plan(
         &engine,
         kind,
         message.trim(),
+        &history.unwrap_or_default(),
         &state.db.list_games()?,
         year,
     )
@@ -3441,6 +3674,12 @@ pub fn run() {
             connect_xbox,
             disconnect_xbox,
             sync_xbox,
+            connect_ea,
+            disconnect_ea,
+            sync_ea,
+            connect_ubisoft,
+            disconnect_ubisoft,
+            sync_ubisoft,
             set_ai_provider,
             save_gemini_settings,
             list_gemini_models,
@@ -3587,6 +3826,21 @@ mod tests {
         let hidden = db.list_hidden().unwrap();
         assert_eq!(hidden.len(), 1);
         assert_eq!(hidden[0].title, "Alfa");
+    }
+
+    #[test]
+    fn only_auth_errors_forget_the_session() {
+        let db = Db::open_in_memory().unwrap();
+        db.set_setting(KEY_EA_COOKIES, "remid=A").unwrap();
+        let r: AppResult<()> = Err(AppError::Service("EA respondió con error 503".into()));
+        assert!(forget_on_auth_error(&db, KEY_EA_COOKIES, r).is_err());
+        assert_eq!(
+            db.get_setting(KEY_EA_COOKIES).unwrap().as_deref(),
+            Some("remid=A")
+        );
+        let r: AppResult<()> = Err(AppError::Invalid("La sesión de EA ha caducado".into()));
+        assert!(forget_on_auth_error(&db, KEY_EA_COOKIES, r).is_err());
+        assert_eq!(db.get_setting(KEY_EA_COOKIES).unwrap(), None);
     }
 
     #[test]

@@ -15,9 +15,10 @@ use tauri::{AppHandle, Emitter, Manager};
 use crate::error::{AppError, AppResult};
 use crate::installed::{self, Installed};
 use crate::{
-    AppState, KEY_EPIC_REFRESH, KEY_EPIC_SYNC, KEY_NINTENDO_SESSION, KEY_NINTENDO_SYNC,
-    KEY_PSN_REFRESH, KEY_PSN_SYNC, KEY_STEAM_API, KEY_STEAM_ID, KEY_STEAM_SYNC, KEY_XBOX_REFRESH,
-    KEY_XBOX_SYNC, alerts_config, db, epic, playing, save_epic_session, steam,
+    AppState, KEY_EA_COOKIES, KEY_EA_SYNC, KEY_EPIC_REFRESH, KEY_EPIC_SYNC, KEY_NINTENDO_SESSION,
+    KEY_NINTENDO_SYNC, KEY_PSN_REFRESH, KEY_PSN_SYNC, KEY_STEAM_API, KEY_STEAM_ID, KEY_STEAM_SYNC,
+    KEY_UBISOFT_REMEMBER, KEY_UBISOFT_SYNC, KEY_XBOX_REFRESH, KEY_XBOX_SYNC, alerts_config, db,
+    epic, playing, save_epic_session, steam,
 };
 
 /// Cada cuánto se sincroniza sola una tienda.
@@ -32,7 +33,7 @@ struct Store {
     last_sync: &'static str,
 }
 
-const STORES: [Store; 5] = [
+const STORES: [Store; 7] = [
     Store {
         id: "steam",
         needs: &[KEY_STEAM_API, KEY_STEAM_ID],
@@ -57,6 +58,16 @@ const STORES: [Store; 5] = [
         id: "xbox",
         needs: &[KEY_XBOX_REFRESH],
         last_sync: KEY_XBOX_SYNC,
+    },
+    Store {
+        id: "ea",
+        needs: &[KEY_EA_COOKIES],
+        last_sync: KEY_EA_SYNC,
+    },
+    Store {
+        id: "ubisoft",
+        needs: &[KEY_UBISOFT_REMEMBER],
+        last_sync: KEY_UBISOFT_SYNC,
     },
 ];
 
@@ -122,6 +133,8 @@ async fn sync_store(state: &AppState, id: &str) -> AppResult<()> {
         "psn" => crate::sync_psn_now(state).await.map(drop),
         "nintendo" => crate::sync_nintendo_now(state).await.map(drop),
         "xbox" => crate::sync_xbox_now(state).await.map(drop),
+        "ea" => crate::sync_ea_now(state).await.map(drop),
+        "ubisoft" => crate::sync_ubisoft_now(state).await.map(drop),
         _ => Ok(()),
     }
 }

@@ -108,6 +108,8 @@ main { flex: 1; overflow: hidden; }
 .p-psn { background: #12306b; }
 .p-xbox { background: #155c1f; }
 .p-nintendo { background: #7a1620; }
+.p-ea { background: #3d2a6e; }
+.p-ubisoft { background: #0f3f66; }
 .p-manual { background: #2e3a2a; }
 .status { font-size: 12px; align-self: flex-start; padding: 1px 6px; border-radius: 4px; color: #111; }
 .s-completado, .s-completado_100 { background: var(--ok); }
@@ -287,29 +289,18 @@ button.danger { border-color: #7a3a3a; color: #f0a0a0; align-self: flex-start; }
 .player-head { display: flex; justify-content: space-between; align-items: center; padding: 10px 14px; }
 .player iframe { width: 100%; aspect-ratio: 16 / 9; border: 0; background: #000; }
 
-/* Asistente de la biblioteca */
-/* Barra ✨ flotante: no empuja la lista. Cerrada, un botón en la esquina como el chat de Deseados. */
-.assistant-fab { position: fixed; z-index: 40; }
-.assistant.raised .assistant-fab { bottom: 68px; }
-.assistant-float {
-  position: fixed; z-index: 45; left: 50%; transform: translateX(-50%); bottom: 20px;
-  width: min(720px, calc(100vw - 80px)); display: flex; flex-direction: column; gap: 8px;
-}
-.assistant-examples { background: var(--panel); border: 1px solid var(--line); border-radius: 8px; padding: 8px 12px; margin: 0; }
-.assistant-input { display: flex; gap: 8px; align-items: center; background: var(--panel); border: 1px solid var(--accent); border-radius: 12px; padding: 8px 8px 8px 14px; box-shadow: 0 10px 30px rgba(0, 0, 0, 0.55); }
-.assistant-input kbd { border: 1px solid var(--line); border-radius: 4px; padding: 1px 5px; font-family: inherit; }
-.assistant-input input { flex: 1; border: none; background: transparent; }
-.assistant-input input:focus { outline: none; }
-.assistant-icon { font-size: 16px; }
-.assistant-turn {
-  position: relative; display: flex; flex-direction: column; gap: 6px; padding: 10px 34px 10px 12px;
-  background: var(--panel); border: 1px solid var(--line); border-radius: 10px;
-  box-shadow: 0 8px 24px rgba(0, 0, 0, 0.5); animation: toast-in 0.15s ease-out;
-}
-.assistant-turn > .toast-close { position: absolute; top: 6px; right: 8px; }
-.assistant-turn .bubble { max-width: 100%; }
+/* Copilot: panel lateral de la Biblioteca con su conversación. Cerrado, un botón en la esquina. */
+.copilot-view { display: flex; height: 100%; position: relative; }
+.copilot-view > .library, .copilot-view > .empty { flex: 1; min-width: 0; }
+.copilot { width: 380px; }
+.copilot-open { position: fixed; z-index: 40; }
+.copilot-turn { display: flex; flex-direction: column; gap: 6px; }
+.copilot .bubble.assistant { max-width: 100%; }
 .assistant-actions { margin: 0; padding: 0; list-style: none; display: flex; flex-direction: column; gap: 4px; }
-.assistant .actions { display: flex; gap: 8px; align-items: center; margin-top: 8px; }
+.copilot .actions { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; margin-top: 8px; }
+.copilot .chat-input textarea:disabled { opacity: 0.6; }
+.pending-toggle.on { background: var(--kind); color: #0f1115; border-color: var(--kind); }
+.pending-toggle.on .count { color: inherit; }
 .banner.update { background: #1f3350; cursor: default; }
 .banner.update button { margin-left: 6px; padding: 2px 10px; }
 .topbar-actions { margin-left: auto; display: flex; align-items: center; gap: 4px; position: relative; }
@@ -332,13 +323,11 @@ button.danger { border-color: #7a3a3a; color: #f0a0a0; align-self: flex-start; }
 .rename-suggest { background: var(--panel-2); border: 1px solid var(--accent); border-radius: 8px; padding: 8px 10px; }
 .rename-suggest p { margin: 0 0 6px; }
 
-/* Filtros y asistente fijos arriba al hacer scroll. */
+/* Filtros fijos arriba al hacer scroll. */
 .list-head {
   position: sticky; top: -16px; z-index: 5; margin: -16px -20px 0; padding: 16px 20px 6px;
   background: var(--bg); border-bottom: 1px solid var(--line);
 }
-/* Las respuestas del asistente no deben tapar la cuadrícula. */
-.list-head .assistant-log { max-height: 34vh; overflow-y: auto; display: flex; flex-direction: column; gap: 8px; }
 .list-head + .hint, .list-head + .summary { margin-top: 10px; }
 
 /* Tarjeta con el botón +1 de las series encima, visible al pasar el ratón. */
@@ -393,6 +382,15 @@ button.danger { border-color: #7a3a3a; color: #f0a0a0; align-self: flex-start; }
 .announced { font-size: 12px; align-self: flex-start; padding: 1px 6px; border-radius: 4px; color: var(--kind); border: 1px solid color-mix(in srgb, var(--kind) 55%, transparent); background: color-mix(in srgb, var(--kind) 12%, transparent); }
 .episodes-hint { margin: -4px 0 8px; }
 .detail-announced { display: inline-block; margin: 0 0 8px; }
+/* En la tarjeta, franja con degradado al pie de la portada: no añade alto. */
+.cover-box { position: relative; }
+.season-band {
+  position: absolute; left: 0; right: 0; bottom: 0; display: flex; flex-direction: column; gap: 1px;
+  padding: 26px 10px 7px; pointer-events: none; font-size: 13px; font-weight: 700; color: var(--kind);
+  white-space: nowrap; overflow: hidden; text-overflow: ellipsis; text-shadow: 0 1px 3px rgba(0, 0, 0, .8);
+  background: linear-gradient(to top, rgba(8, 9, 12, .95) 0%, rgba(8, 9, 12, .75) 55%, transparent 100%);
+}
+.season-band small { font-size: 10px; font-weight: 600; letter-spacing: .06em; text-transform: uppercase; color: rgba(255, 255, 255, .75); }
 .editable-title { display: flex; align-items: flex-start; gap: 6px; }
 .editable-title .icon-btn { opacity: 0; font-size: 14px; padding: 2px 6px; transition: opacity .15s; }
 .editable-title:hover .icon-btn, .editable-title .icon-btn:focus-visible { opacity: 1; }
