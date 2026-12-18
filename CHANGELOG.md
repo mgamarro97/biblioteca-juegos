@@ -57,6 +57,8 @@ Lo que ha ido cambiando en Media Tracker, de lo más nuevo a lo más antiguo.
 - Para sumar horas basta con una sola casilla.
 - Años plegables en la biblioteca y pestañas de categoría (Ctrl+1, Ctrl+2, Ctrl+3).
 - **Wii** en la lista de consolas, también al leer las fichas de IGDB.
+- Al abrir la ficha de un elemento, **la lista ya no se desplaza**: la tarjeta pulsada se queda donde estaba.
+- La etiqueta **Early access** va sobre la portada de la tarjeta, y también sale en los juegos de tu biblioteca de Steam.
 
 ### Fichas
 - **Doble clic en el nombre** de la ficha para cambiarlo.
@@ -85,6 +87,7 @@ Lo que ha ido cambiando en Media Tracker, de lo más nuevo a lo más antiguo.
 - Los chats **guardan sus conversaciones**: no se pierden al cerrar la app ni al cambiar de pestaña, y «Empezar de cero» las deja en **Anteriores** para volver a ellas.
 
 ### Ajustes y arreglos
+- **Copias de seguridad**: la app guarda tu biblioteca antes de cada actualización y una vez por semana, y desde Ajustes → Copias de seguridad puedes hacer una a mano o volver a cualquiera.
 - Cambiar el estado, las horas, las notas o sumar un capítulo es **más rápido**: la app ya no vuelve a cargar toda la biblioteca, solo lo que has tocado, y la ventana no se queda parada mientras guarda.
 - Nuevas tiendas: **EA App** (juegos y horas) y **Ubisoft Connect** (juegos, y horas en los que las guardan).
 - Conectar **Ubisoft** ya no se queda en una página de error al terminar de iniciar sesión, y si EA no devuelve tus juegos la app te dice por qué.

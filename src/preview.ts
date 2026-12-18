@@ -41,6 +41,8 @@ const SAMPLE: State = {
     },
     sample("steam", "1030300", "Hollow Knight: Silksong", 8300, "completado_100", 2025, ["metroidvania"]),
     sample("steam", "2246340", "Monster Hunter Wilds", 2350, "completado", 2025, []),
+    // En early access: en la app lo dice la tienda de Steam al sincronizar.
+    { ...sample("steam", "2868840", "Slay the Spire 2", 1260, "jugando", null, []), earlyAccess: true, lastPlayed: daysAgo(1) },
     sample("manual", "nier automata", "NieR: Automata", 2085, "jugando", null, []),
     sample("manual", "alan wake 2", "Alan Wake 2", 0, "sin_empezar", null, []),
     // El original de 2005: el remake de 2023 en Deseados no sale como «Ya en tu biblioteca».
@@ -792,6 +794,18 @@ export async function previewInvoke<T>(cmd: string, args: Args = {}): Promise<T>
       return r(undefined);
     case "list_hidden":
       return r([]);
+    case "list_backups": {
+      const now = Math.floor(Date.now() / 1000);
+      return r([
+        { file: "biblioteca_2026-12-17_1830_version-0.3.120.sqlite3", kind: "version", version: "0.3.120", at: now - 86400 * 0.6, bytes: 4_812_800 },
+        { file: "biblioteca_2026-12-12_0900_semanal.sqlite3", kind: "semanal", version: null, at: now - 86400 * 6, bytes: 4_771_840 },
+        { file: "biblioteca_2026-12-05_0900_semanal.sqlite3", kind: "semanal", version: null, at: now - 86400 * 13, bytes: 4_689_920 },
+      ]);
+    }
+    case "create_backup":
+    case "restore_backup":
+    case "open_backups_folder":
+      return onlyInApp("Copias de seguridad");
     case "restore_item":
       return r(undefined);
     case "delete_item":

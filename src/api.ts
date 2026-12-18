@@ -807,6 +807,10 @@ export const api = {
   addWish: (w: NewWish) => invoke<void>("add_wish", { ...w }),
   removeWish: (platform: string, externalId: string) => invoke<void>("remove_wish", { platform, externalId }),
   listHidden: () => invoke<HiddenItem[]>("list_hidden"),
+  listBackups: () => invoke<BackupInfo[]>("list_backups"),
+  createBackup: () => invoke<BackupInfo>("create_backup"),
+  restoreBackup: (file: string) => invoke<void>("restore_backup", { file }),
+  openBackupsFolder: () => invoke<void>("open_backups_folder"),
   restoreItem: (platform: string, externalId: string, wish: boolean) =>
     invoke<void>("restore_item", { platform, externalId, wish }),
   addItem: (kind: Kind, title: string) => invoke<void>("add_item", { kind, title }),
@@ -947,6 +951,33 @@ export const AVAILABILITY_FILTERS: [Availability, string][] = [
 /** Casilla de «Más filtros» que deja solo los juegos instalados en este equipo. */
 export const INSTALLED_FILTER = "instalados";
 
+
+/** Copia de seguridad de la base (carpeta «copias» junto a los datos de la app). */
+export interface BackupInfo {
+  file: string;
+  /** semanal, manual, antes-de-restaurar o version. */
+  kind: string;
+  /** Versión que se iba a instalar, en las copias de tipo «version». */
+  version: string | null;
+  at: number;
+  bytes: number;
+}
+
+/** Texto cercano del motivo de una copia. */
+export function backupReason(b: BackupInfo): string {
+  switch (b.kind) {
+    case "semanal":
+      return "Copia semanal";
+    case "manual":
+      return "Hecha a mano";
+    case "antes-de-restaurar":
+      return "Antes de restaurar otra";
+    case "version":
+      return b.version ? `Antes de instalar la ${b.version}` : "Antes de una actualización";
+    default:
+      return b.kind;
+  }
+}
 
 export interface HiddenItem {
   kind: Kind;

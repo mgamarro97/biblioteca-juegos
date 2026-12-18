@@ -378,7 +378,13 @@ España casi todo el año).
 
 Al pulsar **Actualizar todo** en un juego, la app comprueba si sigue en early access (acceso anticipado). Para los de
 Steam lo mira en la tienda; para el resto, lo busca el modelo. Un juego en early access cuenta como **no salido**
-hasta su versión 1.0. En las tarjetas, los juegos que ya salieron no muestran la fecha.
+hasta su versión 1.0. En las tarjetas, los juegos que ya salieron no muestran la fecha, y los que siguen en early
+access llevan la etiqueta **Early access** sobre la portada (con la fecha de la 1.0 debajo, si se sabe).
+
+Los juegos de tu **biblioteca de Steam** se miran solos al sincronizar Steam, como mucho 120 cada vez y primero los
+que nunca se han mirado. Los que siguen en early access se vuelven a mirar una vez al día (por si ya salió la 1.0), los
+que la tienda no tiene, una vez a la semana, y los que ya tienen versión completa, nunca. Si un juego está en varias
+tiendas, vale lo que diga Steam.
 
 En **Deseados** no hace falta ir uno a uno: al pulsar **Sincronizar deseados** (o al sincronizar Steam), los juegos
 sin fecha, con la salida pendiente o en early access se completan solos:
@@ -480,7 +486,19 @@ En la biblioteca de juegos, **Orden: última vez jugado**:
 ## Dónde se guardan tus datos
 
 Todo está en `%APPDATA%\com.mgamarro.bibliotecajuegos\biblioteca.sqlite3`, con tus claves de Steam e IGDB. Para
-hacer una copia de seguridad, cierra la app y copia ese fichero. Para empezar de cero, cierra la app y bórralo.
+empezar de cero, cierra la app y bórralo.
+
+### Copias de seguridad
+
+La app guarda copias sola en la carpeta `copias`, junto a la base:
+
+- **Antes de cada actualización**, la primera vez que se abre la versión nueva y antes de que toque tus datos.
+- **Una vez por semana**, mientras la app está abierta.
+
+De cada tipo (actualización, semanal, a mano) se quedan las 5 más recientes. En **Ajustes → Copias de seguridad**
+puedes hacer una copia al momento, abrir la carpeta o **Restaurar** cualquiera. Antes de restaurar, la app guarda
+otra copia de cómo está todo ahora, por si te equivocas de copia. Las copias llevan tus claves, igual que la base:
+no las compartas.
 
 ## Problemas frecuentes
 
