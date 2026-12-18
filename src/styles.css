@@ -657,3 +657,16 @@ details.section { padding: 12px 16px; margin-bottom: 10px; }
 .pending-item .results { max-height: none; }
 .meta-candidates { border: 1px dashed var(--kind); border-radius: 8px; padding: 8px; margin-bottom: 8px; }
 .meta-candidates .results { max-height: none; }
+/* «Próximos lanzamientos»: filtro por tipo y color de cada tipo en sus tarjetas. */
+.dash-kinds { display: flex; flex-wrap: wrap; gap: 6px; margin: -2px 0 10px 13px; flex: none; }
+.dash-kinds button { --kc: var(--text); display: flex; align-items: center; gap: 5px; padding: 3px 10px; border-radius: 999px; font-size: 12px; font-weight: 600; color: var(--muted); background: var(--panel-2); border: 1px solid var(--line); }
+.dash-kinds button small { font-size: 11px; opacity: .75; }
+.dash-kinds button:hover { color: var(--kc); border-color: var(--kc); }
+.dash-kinds button.on { background: var(--kc); border-color: var(--kc); color: #0f1115; }
+.dash-kinds .k-juego, .card-wrap.by-kind.k-juego { --kc: #2dd4bf; }
+.dash-kinds .k-serie, .card-wrap.by-kind.k-serie { --kc: #facc15; }
+.dash-kinds .k-pelicula, .card-wrap.by-kind.k-pelicula { --kc: #f472b6; }
+.card-wrap.by-kind .dash-card { box-shadow: inset 4px 0 0 var(--kc); }
+.card-wrap.by-kind .dash-card .cover { margin-left: 4px; }
+.card-wrap.by-kind .dash-card:hover:not(:disabled) { border-color: var(--kc); }
+.dash-kind { align-self: flex-start; padding: 0 6px; border-radius: 4px; font-size: 11px; font-weight: 700; line-height: 16px; color: var(--kc); border: 1px solid color-mix(in srgb, var(--kc) 55%, transparent); background: color-mix(in srgb, var(--kc) 14%, transparent); }

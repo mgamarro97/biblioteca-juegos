@@ -126,6 +126,7 @@ const SAMPLE: State = {
     futureWish("juego", "demo-fable", "Aventura de ejemplo", 6),
     futureWish("juego", "demo-orbit", "Órbita Lejana", 23),
     futureWish("serie", "demo-serie", "Serie de estreno", 12),
+    futureWish("pelicula", "demo-peli", "Película de estreno", 17),
     futureWish("juego", "demo-lejos", "Secuela muy esperada", 140),
     // Con solo mes o solo año: van detrás de los que tienen día.
     { ...futureWish("juego", "demo-mes", "Remake con mes", 0), releaseDate: inDays(35).slice(0, 7) },
