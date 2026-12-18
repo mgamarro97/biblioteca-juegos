@@ -9,6 +9,7 @@ import {
   GameMeta,
   Kind,
   OllamaStatus,
+  openExternal,
   PLATFORM_LABELS,
   refreshText,
 } from "../api";
@@ -364,6 +365,67 @@ export default function Copilot({ kind, onChanged }: { kind: Kind; onChanged: ()
     }
   };
 
+  /** Tarjetas de recomendaciones (de «recomiéndame…» o de una respuesta del chat), con «＋ Apuntar». */
+  const recList = (i: number, t: Turn, recs: AssistantRecommendation[]) => (
+    <ul className="assistant-recs">
+                            {recs.map((rec) => {
+                              const state = t.noted?.[rec.title];
+                              return (
+                                <li key={rec.title}>
+                                  {rec.coverUrl ? (
+                                    <img className="rec-cover" src={rec.coverUrl} alt="" loading="lazy" />
+                                  ) : (
+                                    <span className="rec-cover none" aria-hidden>
+                                      {WORDS[kind].icon}
+                                    </span>
+                                  )}
+                                  <span className="rec-text">
+                                    {rec.lesserKnown && <span className="rec-gem">💎 Menos conocida</span>}
+                                    <span className="rec-title">{rec.title}</span>
+                                    {rec.year && <span className="hint"> ({rec.year})</span>}
+                                    {rec.score != null && (
+                                      <span className="rec-score" title="Nota media de prensa y usuarios (IGDB)">
+                                        {Math.round(rec.score)}
+                                      </span>
+                                    )}
+                                    {rec.reason && <span className="hint"> — {rec.reason}</span>}
+                                    {rec.because && (
+                                      <span className="hint">
+                                        {" "}
+                                        · como «{rec.because}», que ya {kind === "juego" ? "jugaste" : "viste"}
+                                      </span>
+                                    )}
+                                    {!rec.owned && (rec.platforms || rec.status || rec.language) && (
+                                      <span className="rec-details">
+                                        {rec.platforms && <span>📍 {rec.platforms}</span>}
+                                        {rec.status && <span>⏱ {rec.status}</span>}
+                                        {rec.language && <span>🗣 {rec.language}</span>}
+                                      </span>
+                                    )}
+                                    {rec.trailerUrl && (
+                                      <button className="link rec-trailer" onClick={() => openExternal(rec.trailerUrl!)}>
+                                        ▶ Ver tráiler
+                                      </button>
+                                    )}
+                                    {state && state !== "busy" && state !== "ok" && (
+                                      <span className="hint"> — no se ha podido apuntar: {state}</span>
+                                    )}
+                                  </span>
+                                  {rec.owned ? (
+                                    <span className="hint small">{WORDS[kind].owned}</span>
+                                  ) : state === "ok" ? (
+                                    <span className="hint small">{WORDS[kind].done}</span>
+                                  ) : (
+                                    <button onClick={() => note(i, rec)} disabled={state === "busy"}>
+                                      {state === "busy" ? "Apuntando…" : "＋ Apuntar"}
+                                    </button>
+                                  )}
+                                </li>
+                              );
+                            })}
+                          </ul>
+  );
+
   if (!open) {
     return (
       <button className="chat-open copilot-open" onClick={() => setOpen(true)} title="Abrir el Copilot (Ctrl+K)">
@@ -441,6 +503,8 @@ export default function Copilot({ kind, onChanged }: { kind: Kind; onChanged: ()
               a.action !== "answer" || a.error ? null : (
                 <div key={`r${j}`} className="bubble assistant">
                   {a.reply}
+                  {/* Lo que recomienda el chat se puede apuntar como cualquier recomendación. */}
+                  {(a.recommendations?.length ?? 0) > 0 && recList(i, t, a.recommendations!)}
                 </div>
               ),
             )}
@@ -468,46 +532,7 @@ export default function Copilot({ kind, onChanged }: { kind: Kind; onChanged: ()
                         {a.error && <span className="hint"> — no se hará: {a.error}</span>}
                         {r?.detail && <span className="hint"> — {r.detail}</span>}
                         {picked && r !== picked && picked.detail && <span className="hint"> — {picked.detail}</span>}
-                        {recommending(a) && (
-                          <ul className="assistant-recs">
-                            {a.recommendations!.map((rec) => {
-                              const state = t.noted?.[rec.title];
-                              return (
-                                <li key={rec.title}>
-                                  <span className="rec-text">
-                                    {rec.lesserKnown && <span className="rec-gem">💎 Menos conocida</span>}
-                                    <span className="rec-title">{rec.title}</span>
-                                    {rec.year && <span className="hint"> ({rec.year})</span>}
-                                    {rec.score != null && (
-                                      <span className="rec-score" title="Nota media de prensa y usuarios (IGDB)">
-                                        {Math.round(rec.score)}
-                                      </span>
-                                    )}
-                                    {rec.reason && <span className="hint"> — {rec.reason}</span>}
-                                    {rec.because && (
-                                      <span className="hint">
-                                        {" "}
-                                        · como «{rec.because}», que ya {kind === "juego" ? "jugaste" : "viste"}
-                                      </span>
-                                    )}
-                                    {state && state !== "busy" && state !== "ok" && (
-                                      <span className="hint"> — no se ha podido apuntar: {state}</span>
-                                    )}
-                                  </span>
-                                  {rec.owned ? (
-                                    <span className="hint small">{WORDS[kind].owned}</span>
-                                  ) : state === "ok" ? (
-                                    <span className="hint small">{WORDS[kind].done}</span>
-                                  ) : (
-                                    <button onClick={() => note(i, rec)} disabled={state === "busy"}>
-                                      {state === "busy" ? "Apuntando…" : "＋ Apuntar"}
-                                    </button>
-                                  )}
-                                </li>
-                              );
-                            })}
-                          </ul>
-                        )}
+                        {recommending(a) && recList(i, t, a.recommendations!)}
                         {choosingMeta(a) && (
                           <div className="meta-choices">
                             <span className="hint">

@@ -18,6 +18,9 @@ jobs:
       PUBLISH: ${{ github.ref == 'refs/heads/main' || github.ref == 'refs/heads/fase-1-steam-excel' }}
     steps:
       - uses: actions/checkout@v4
+        with:
+          # Con las etiquetas de las versiones anteriores, para repartir las novedades por versión.
+          fetch-depth: 0
       - uses: actions/setup-node@v4
         with:
           node-version: 22
@@ -29,10 +32,16 @@ jobs:
       - run: npm ci
       - name: Pruebas
         run: cargo test --manifest-path src-tauri/Cargo.toml
+      - name: Pruebas de los scripts
+        shell: bash
+        run: node --test scripts/*.test.mjs
       - name: Poner el número de versión
         shell: bash
         run: |
           node -e "const fs=require('fs');const f='src-tauri/tauri.conf.json';const c=JSON.parse(fs.readFileSync(f,'utf8'));c.version=process.env.APP_VERSION;fs.writeFileSync(f,JSON.stringify(c,null,2)+'\n')"
+      - name: Novedades por versión
+        shell: bash
+        run: node scripts/changelog-por-version.mjs "$APP_VERSION" CHANGELOG.md novedades-version.md
       - name: Compilar instalador
         run: npm run tauri build
       - uses: actions/upload-artifact@v4
@@ -47,6 +56,12 @@ jobs:
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
-          git log -1 --pretty=%B | grep -v -E '^(Co-Authored-By|Claude-Session):' > notas.txt
-          gh release create "v$APP_VERSION" src-tauri/target/release/bundle/nsis/*-setup.exe \
+          # Notas: lo que estrena esta versión según CHANGELOG.md; si no estrena nada, el commit.
+          if [ -s novedades-version.md ]; then
+            cp novedades-version.md notas.txt
+          else
+            git log -1 --pretty=%B | grep -v -E '^(Co-Authored-By|Claude-Session):' > notas.txt
+          fi
+          # El CHANGELOG.md ya repartido por versiones va adjunto: la app lo lee para enseñar qué cambia.
+          gh release create "v$APP_VERSION" src-tauri/target/release/bundle/nsis/*-setup.exe CHANGELOG.md \
             --title "Versión $APP_VERSION" --notes-file notas.txt --target "$GITHUB_SHA"

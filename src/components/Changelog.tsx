@@ -5,7 +5,7 @@ import changelog from "../../CHANGELOG.md?raw";
 const SEEN_KEY = "biblioteca.novedadesVistas";
 
 type Group = { title: string | null; items: string[] };
-type Version = { title: string; groups: Group[] };
+export type Version = { title: string; groups: Group[] };
 
 /** Lee el CHANGELOG.md: «## Versión», «### grupo» y líneas «- novedad». */
 export function parseChangelog(text: string): Version[] {
@@ -26,6 +26,40 @@ export function parseChangelog(text: string): Version[] {
     }
   }
   return versions;
+}
+
+/**
+ * Lo que trae una versión nueva: las novedades de su CHANGELOG.md que no están en el de la app
+ * instalada, con sus grupos. Una línea reescrita cuenta como nueva.
+ */
+export function pendingChanges(remote: string, local: string = changelog): Version[] {
+  const known = new Set(parseChangelog(local).flatMap((v) => v.groups.flatMap((g) => g.items)));
+  return parseChangelog(remote)
+    .map((v) => ({
+      title: v.title,
+      groups: v.groups
+        .map((g) => ({ title: g.title, items: g.items.filter((i) => !known.has(i)) }))
+        .filter((g) => g.items.length > 0),
+    }))
+    .filter((v) => v.groups.length > 0);
+}
+
+/** Grupos de novedades de una versión, con su título y su lista. */
+export function ChangeGroups({ groups }: { groups: Group[] }) {
+  return (
+    <>
+      {groups.map((g, j) => (
+        <div key={j} className="changelog-group">
+          {g.title && <h4>{g.title}</h4>}
+          <ul>
+            {g.items.map((item, k) => (
+              <li key={k}>{inline(item)}</li>
+            ))}
+          </ul>
+        </div>
+      ))}
+    </>
+  );
 }
 
 /** Solo hace falta la negrita (**así**). */
@@ -104,16 +138,7 @@ export default function Changelog() {
               // La versión más reciente se ve abierta; las anteriores, plegadas.
               <details key={v.title} className="changelog-version" open={i === 0}>
                 <summary>{v.title}</summary>
-                {v.groups.map((g, j) => (
-                  <div key={j} className="changelog-group">
-                    {g.title && <h4>{g.title}</h4>}
-                    <ul>
-                      {g.items.map((item, k) => (
-                        <li key={k}>{inline(item)}</li>
-                      ))}
-                    </ul>
-                  </div>
-                ))}
+                <ChangeGroups groups={v.groups} />
               </details>
             ))
           )}

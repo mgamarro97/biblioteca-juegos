@@ -1991,6 +1991,30 @@ mod tests {
     }
 
     #[test]
+    fn noted_recommendations_survive_a_store_sync() {
+        // Lo apuntado desde el Copilot es propio: sincronizar una tienda no lo toca.
+        let db = Db::open_in_memory().unwrap();
+        let (platform, id) = db.add_own_item(crate::kinds::GAME, "Signalis").unwrap();
+        db.set_status(&platform, &id, Some("sin_empezar")).unwrap();
+        let steam = |title: &str| SyncedGame {
+            external_id: title.into(),
+            title: title.into(),
+            playtime_minutes: 0,
+            last_played: None,
+            cover_url: None,
+        };
+        db.replace_games("steam", &[steam("Hades")]).unwrap();
+        db.replace_games("steam", &[steam("Celeste")]).unwrap();
+        let games = db.list_games().unwrap();
+        let mine = games
+            .iter()
+            .find(|g| g.platform == platform && g.external_id == id)
+            .unwrap();
+        assert_eq!(mine.status.as_deref(), Some("sin_empezar"));
+        assert!(!games.iter().any(|g| g.title == "Hades"));
+    }
+
+    #[test]
     fn manual_trailer_survives_a_new_search() {
         let db = Db::open_in_memory().unwrap();
         assert!(!db.trailer_is_manual("steam", "1").unwrap());

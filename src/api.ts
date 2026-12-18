@@ -449,6 +449,8 @@ export interface Settings {
   geminiModel: string;
   ggdealsKeySet: boolean;
   ggdealsLastSync: number | null;
+  /** Idioma en el que quiere ver o jugar lo recomendado («español», «inglés»…). */
+  recommendLanguage: string;
   appVersion: string;
   consoles: string[];
 }
@@ -587,8 +589,16 @@ export interface AssistantRecommendation {
   owned: { platform: string; externalId: string; title: string } | null;
   /** Nota media de prensa y usuarios (0-100), de IGDB: solo juegos. */
   score?: number | null;
+  /** Portada (IGDB o TMDB, o la de su ficha si ya lo tiene). */
+  coverUrl?: string | null;
+  /** Tráiler en YouTube, si lo hay. */
+  trailerUrl?: string | null;
   /** La opción menos conocida que se añade siempre al final. */
   lesserKnown?: boolean;
+  /** Solo en lo que aún no tiene: dónde verlo o jugarlo, si está en curso o terminado y el idioma. */
+  platforms?: string | null;
+  status?: string | null;
+  language?: string | null;
 }
 
 export interface AssistantAction {
@@ -624,6 +634,8 @@ export interface UpdateInfo {
   notes: string | null;
   publishedAt: string | null;
   installerUrl: string | null;
+  /** CHANGELOG.md de la versión nueva (solo si hay una), para enseñar qué cambia. */
+  changelog: string | null;
 }
 
 /** Consultas a la API de GitHub (sin clave: 60 por hora y conexión). */
@@ -641,7 +653,7 @@ export interface SyncResult {
   wishlistError: string | null;
   achievementsError?: string | null;
   linked: number;
-  /** Juegos marcados como «Completado al 100%» por tener todos los logros (solo Steam). */
+  /** Juegos marcados como «Completado al 100%» por tener todos los logros o trofeos. */
   completed100?: number;
 }
 
@@ -784,6 +796,7 @@ export const api = {
   /** Quita varios de golpe (mismas reglas que deleteItem). Devuelve cuántos se quitaron. */
   deleteItems: (items: Key[]) => invoke<number>("delete_items", { items }),
   saveTmdbSettings: (key: string) => invoke<void>("save_tmdb_settings", { key }),
+  saveRecommendSettings: (language: string) => invoke<void>("save_recommend_settings", { language }),
   saveIgdbSettings: (clientId: string, clientSecret: string) =>
     invoke<void>("save_igdb_settings", { clientId, clientSecret }),
   searchMetadata: (kind: Kind, title: string) => invoke<GameMeta[]>("search_metadata", { kind, title }),

@@ -8,7 +8,7 @@ No lanza ni instala juegos. Todo se guarda en local, en una base SQLite dentro d
 ## Funcionalidades principales
 
 **Inicio**
-- Panel que se abre al arrancar (🏠 Inicio o **Ctrl+0**) con lo que tienes a medias: juegos **en curso** (horas y última partida), series con **capítulos ya emitidos por ver** (con su **+1**) y, con el mismo aspecto y la etiqueta «Al día», las que llevas al día con su próximo capítulo; y deseados en **mínimo histórico** o cerca según gg.deals. Al pulsar uno se abre su ficha; las ofertas abren su página de gg.deals. Al pasar el ratón por una fila puedes **sumar horas** de juego (escribes las horas, por ejemplo «1,5»; solo en juegos cuyas horas no vienen de una tienda) y **quitarla del panel**: ponerla en pausa, darla por abandonada o terminada, o solo ocultarla ahí («Volver a mostrar» la recupera). Las bajadas de precio de la campana 🔔 también abren gg.deals. Las cajas van en una cuadrícula de 2×2 (cada una ocupa un cuarto de la ventana, con sus filas en dos columnas y su propio desplazamiento); la cuarta es, **Próximos lanzamientos**: deseados, títulos de tu biblioteca y temporadas nuevas anunciadas de tus series que salen en los próximos 7, 14, 30, 60, 90 o 180 días (lo eliges en la propia caja), ordenados por fecha: primero los que tienen día, luego los de solo mes y al final los de solo año. En las ofertas de juegos, aquí y en Deseados, sale tachado el precio normal de Steam para compararlo.
+- Panel que se abre al arrancar (🏠 Inicio o **Ctrl+0**) con lo que tienes a medias: juegos **en curso** (horas y última partida), series con **capítulos ya emitidos por ver** (con su **+1**) y, con el mismo aspecto y la etiqueta «Al día», las que llevas al día con su próximo capítulo; y deseados en **mínimo histórico** o cerca según gg.deals. Al pulsar uno se abre su ficha; las ofertas abren su página de gg.deals. Al pasar el ratón por una fila puedes **sumar horas** de juego (escribes las horas, por ejemplo «1,5»; solo en juegos cuyas horas no vienen de una tienda) y **quitarla del panel**: ponerla en pausa, darla por abandonada o terminada, o solo ocultarla ahí («Volver a mostrar» la recupera). Las bajadas de precio de la campana 🔔 también abren gg.deals. Las cajas van en una cuadrícula de 2×2 (cada una ocupa un cuarto de la ventana, con sus filas en dos columnas y su propio desplazamiento); la cuarta es, **Próximos lanzamientos**: deseados, títulos de tu biblioteca y temporadas nuevas anunciadas de tus series que salen en los próximos 7, 14, 30, 60, 90 o 180 días (lo eliges en la propia caja), ordenados por fecha: primero los que tienen día, luego los de solo mes y al final los de solo año. Se pueden **filtrar por tipo** (todo, juegos, series o películas, con cuántos hay de cada uno) y cada tarjeta lleva su tipo en una etiqueta y una franja del color de su categoría. En las ofertas de juegos, aquí y en Deseados, sale tachado el precio normal de Steam para compararlo.
 
 **Biblioteca**
 - Juegos, series y películas en una sola app, con un selector para cambiar de categoría.
@@ -48,7 +48,7 @@ No lanza ni instala juegos. Todo se guarda en local, en una base SQLite dentro d
 - Los chats guardan sus conversaciones en la base local: no se pierden al cerrar la app y puedes volver a las anteriores.
 
 **Copilot**
-- Un panel ✨ Copilot a la derecha de la Biblioteca (Ctrl+K) con su conversación, donde escribes en lenguaje normal para crear, actualizar, corregir, borrar o fusionar elementos ("Me pasé Celeste al 100 %", "La portada de Hades es de otro juego", "Frieren no muestra datos"). Recuerda lo hablado ("apúntalo", "el segundo"), y borrar o fusionar siempre te lo confirma antes. Las recomendaciones van de mayor a menor nota media de prensa y usuarios (en juegos, la de IGDB si está configurado) y siempre incluyen una opción menos conocida. Juegos, Series y Pelis tienen cada una su Copilot con su propia conversación, sin ver los datos de las otras, y lo que tengas abierto en una categoría sigue ahí al volver de otra.
+- Un panel ✨ Copilot a la derecha de la Biblioteca (Ctrl+K) con su conversación, donde escribes en lenguaje normal para crear, actualizar, corregir, borrar o fusionar elementos ("Me pasé Celeste al 100 %", "La portada de Hades es de otro juego", "Frieren no muestra datos"). Recuerda lo hablado ("apúntalo", "el segundo"), y borrar o fusionar siempre te lo confirma antes. Las recomendaciones van de mayor a menor nota media de prensa y usuarios (en juegos, la de IGDB si está configurado) y siempre incluyen una opción menos conocida. De lo que aún no tienes dice dónde verlo o jugarlo, si está en curso o terminado y si está en tu idioma (el idioma se elige en Ajustes → Recomendaciones). Siempre son 5: dos de más de 85, dos de más de 78 y una menos conocida de más de 68, con portada y tráiler; se apuntan con un clic, también desde las respuestas del chat. Juegos, Series y Pelis tienen cada una su Copilot con su propia conversación, sin ver los datos de las otras, y lo que tengas abierto en una categoría sigue ahí al volver de otra.
 - Contesta preguntas como "Tengo un par de horas, ¿a qué juego?": tira de tus pendientes y de juegos que aún no tienes, nunca de lo que ya está en curso, en pausa, completado o abandonado.
 - También recomienda: "Quiero ver algo como Backrooms" o "Recomiéndame un juego parecido a Hades" te da unos cuantos títulos parecidos con el porqué. Compara con lo que ya has terminado (y evita lo que se parece a lo que dejaste), te dice a cuál de los tuyos se parece cada uno, no repite lo que ya has visto y cada uno se apunta como pendiente con un clic. Con Google Gemini (o Ollama con búsqueda web) busca antes en internet, así acierta también con estrenos recientes.
 - Funciona con **Ollama** en tu PC (Qwen) o con **Google Gemini** en la nube (plan gratuito), a elegir en Ajustes. Con
@@ -64,7 +64,7 @@ No lanza ni instala juegos. Todo se guarda en local, en una base SQLite dentro d
 - Mensajes que se cierran solos a los 5 segundos o con la X, también al terminar una sincronización.
 - **Copias de seguridad** de la biblioteca antes de cada actualización y cada semana (se guardan las 5 últimas de
   cada tipo), con «Hacer una copia ahora» y «Restaurar» en Ajustes → Copias de seguridad.
-- Se actualiza sola desde las versiones de GitHub, y en Ajustes muestra cuántas consultas a GitHub quedan esta hora.
+- Se actualiza sola desde las versiones de GitHub, te enseña qué cambia en la versión nueva antes de instalarla, y en Ajustes muestra cuántas consultas a GitHub quedan esta hora.
 - Icono de **Novedades** junto a Ajustes con la lista de cambios de cada versión (un punto avisa de que hay
   cambios que no has visto). Es el mismo texto que [`CHANGELOG.md`](CHANGELOG.md).
 
@@ -133,9 +133,9 @@ de funcionar algún día. Los pasos están en **Ajustes → Integraciones** y en
 [guía de configuración](docs/CONFIGURACION.md#2c-playstation-xbox-y-nintendo-switch).
 
 - **PlayStation**: inicia sesión en playstation.com, abre la página del código NPSSO y pégalo. Trae juegos de
-  PS4/PS5, horas y trofeos.
+  PS4/PS5, horas y trofeos (con todos, el juego pasa a **Completado al 100%**).
 - **Xbox**: pulsa **Conectar con Microsoft**, escribe el código en microsoft.com/link y listo. Trae juegos,
-  horas y logros.
+  horas y logros (con todos, el juego pasa a **Completado al 100%**).
 - **Nintendo Switch**: inicia sesión en la página de Nintendo, copia el enlace de **Elegir a esta persona** y
   pégalo. Trae juegos y horas del historial de juego.
 
