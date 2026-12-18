@@ -84,3 +84,17 @@ Fuentes posibles:
 | Series y películas | OMDb (Metascore y Rotten Tomatoes; clave gratuita) | TMDB `vote_average`; IMDb vía OMDb |
 
 Por decidir: escala común (0 a 100 o 0 a 10), cada cuánto refrescar las notas y si se suman a «Actualizar todo».
+
+## 5. Quitar la plataforma «Excel»
+
+Hoy lo importado del Excel aparece como una plataforma más («Excel»). La idea es que deje de existir como
+plataforma: al cargar el Excel, cada juego se intentará **enlazar con su versión en una tienda o consola
+oficial** (Steam, PlayStation, Xbox, Nintendo, Epic…), y se mostrará en esa plataforma.
+
+Por definir / investigar:
+
+- Qué hacer con los juegos que no encuentren pareja (¿plataforma según la columna de consola del Excel, o
+  «añadido a mano»?).
+- Cómo migrar los elementos que ya son «Excel» sin perder estados, notas ni horas (migración solo aditiva).
+- Si aplica igual a series y películas (hoy `manual_serie` y `manual_pelicula`).
+- Mantener que el Excel no cuente como modificación ni sume horas con las tiendas.

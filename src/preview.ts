@@ -47,8 +47,11 @@ const SAMPLE: State = {
     { ...sample("steam", "1086940", "Baldur's Gate 3", 4150, "jugando", null, []), lastPlayed: daysAgo(12) },
     // Series en curso con su guía, para ver el panel de inicio y el +1.
     serie("the bear", "The Bear", "jugando", 3, 4, [10, 10, 10], true, null),
-    serie("severance", "Severance", "live_service", 2, 10, [9, 10], false, "2027-01-15"),
+    serie("severance", "Severance", "jugando", 2, 10, [9, 10], false, "2027-01-15"),
     serie("andor", "Andor", "en_pausa", 1, 9, [12, 12], true, null),
+    // Pendiente y abandonada, para ver todas las secciones por estado.
+    serie("shogun", "Shōgun", "sin_empezar", 1, 0, [10], true, null),
+    serie("lost", "Lost", "abandonado", 2, 5, [25, 24], true, null),
     // Temporadas nuevas anunciadas: una terminada con fecha y una pendiente sin fecha (sin año: «Próximamente»).
     {
       ...serie("ted lasso", "Ted Lasso", "completado", 3, 12, [10, 12, 12], false, null),
@@ -386,7 +389,7 @@ export async function previewInvoke<T>(cmd: string, args: Args = {}): Promise<T>
         ggdealsKeySet: previewGg != null,
         ggdealsLastSync: previewGg,
         appVersion: "vista previa",
-        consoles: ["PC", "PS2", "PS3", "GBA", "NDS", "3DS", "Switch"],
+        consoles: ["PC", "PS2", "PS3", "GBA", "NDS", "3DS", "Wii", "Switch"],
       } satisfies Settings);
     case "list_games":
       return r([...s.games].sort((a, b) => a.title.localeCompare(b.title, "es", { sensitivity: "base" })));
@@ -769,8 +772,13 @@ export async function previewInvoke<T>(cmd: string, args: Args = {}): Promise<T>
       const actions = args.actions as { summary: string }[];
       return r(actions.map((a) => ({ summary: a.summary, ok: true, detail: "(vista previa: en la app busca la ficha en TMDB o IGDB)" })));
     }
-    case "refresh_item":
-      return onlyInApp("Actualizar un título");
+    case "refresh_item": {
+      // Simula la espera para ver el indicador y el aviso del resultado.
+      await new Promise((ok) => setTimeout(ok, 1500));
+      const g = s.games.find((x) => x.platform === args.platform && x.externalId === args.externalId);
+      const updated = ["ficha", "portada", ...(g?.kind === "juego" ? ["duración (HowLongToBeat)"] : ["dónde verlo"])];
+      return r({ updated, missing: ["tráiler"], suggestedTitle: null });
+    }
     case "find_trailer":
     case "fetch_missing_trailers":
       return onlyInApp("Buscar tráileres con el modelo local");
