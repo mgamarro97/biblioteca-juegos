@@ -16,6 +16,7 @@ Lo que ha ido cambiando en Media Tracker, de lo más nuevo a lo más antiguo.
 - Los avisos llegan también como **notificación de Windows**, aunque la app esté minimizada junto al reloj.
 - Bajadas de precio solo a partir de un 75 % de descuento (lo puedes cambiar en Ajustes).
 - Aviso en las tarjetas de series cuando se anuncia una **temporada nueva**.
+- La campana avisa de **temporada nueva** (cuando se anuncia y cuando empieza) en vez de «capítulo nuevo».
 - **Novedades**: este registro de cambios, en un icono nuevo al lado de Ajustes.
 
 ### Biblioteca
@@ -23,6 +24,7 @@ Lo que ha ido cambiando en Media Tracker, de lo más nuevo a lo más antiguo.
 - Los juegos de Steam con todos los logros pasan solos a **«Completado al 100%»**.
 - Las películas pendientes salen en una sección **«Por ver»**, antes de los años.
 - Las series y películas que aún no se han estrenado tienen su propia sección **«Próximamente»**.
+- «Próximamente» va siempre **por fecha de estreno** e incluye las series con temporada anunciada y las que llevas al día o terminaste y tienen capítulo nuevo anunciado.
 - «Dónde ver» también en las tarjetas de series y películas ya vistas.
 - Filtro **«Aún no disponible»** para lo que todavía no ha salido.
 - Los filtros de casillas empiezan con todo marcado.
