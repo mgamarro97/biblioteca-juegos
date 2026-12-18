@@ -38,6 +38,7 @@ No lanza ni instala juegos. Todo se guarda en local, en una base SQLite dentro d
 - Orden por título, horas, año, **última vez jugado** (por defecto en juegos) o **última modificación**, que la app guarda sola.
 - **Actualizar todo** en cada ficha: busca de nuevo portada, tráiler, fecha y early access, y propone el nombre oficial si el tuyo no coincide.
 - Quitar elementos de las vistas sin que vuelvan al sincronizar (se recuperan en Ajustes).
+- **Quitar varios de golpe**: en la biblioteca y el backlog, «Seleccionar» (o Ctrl+clic en una tarjeta) marca tarjetas; Mayús+clic marca un tramo y «Marcar todo lo que se ve» toma lo filtrado. Una barra abajo permite **cambiarles el estado** a la vez (al darlos por completados se pone el año actual a los que no tenían) o quitarlos tras confirmar, con las mismas reglas que de uno en uno.
 
 **Backlog y deseados**
 - **Backlog** con los juegos pendientes y un chat, "¿Qué juego hoy?", que te recomienda por cuál empezar.

@@ -604,6 +604,25 @@ details.section { padding: 12px 16px; margin-bottom: 10px; }
 .dash-level.low { color: #4ade80; }
 .dash-level.near { color: #facc15; }
 
+/* Selección múltiple: marca en la esquina y barra fija abajo para quitar varios de golpe. */
+.filters button.active { background: var(--panel-2); border-color: var(--kind); color: var(--text); }
+.pick-mark {
+  position: absolute; top: 8px; left: 8px; z-index: 3; width: 22px; height: 22px; border-radius: 6px;
+  border: 2px solid rgba(255, 255, 255, 0.85); background: rgba(0, 0, 0, 0.45); color: #111;
+  display: flex; align-items: center; justify-content: center; font-weight: 800; font-size: 14px;
+}
+.pick-mark.on { background: var(--kind); border-color: var(--kind); }
+.grid.picking .card { cursor: pointer; }
+.card.picked { border-color: var(--kind); box-shadow: 0 0 0 2px var(--kind); }
+.bulk-bar {
+  position: sticky; bottom: -16px; z-index: 6; margin: 12px -20px -16px; padding: 10px 20px;
+  display: flex; flex-wrap: wrap; align-items: center; gap: 10px;
+  background: var(--panel); border-top: 1px solid var(--line); box-shadow: 0 -6px 18px rgba(0, 0, 0, 0.35);
+}
+.bulk-bar button.danger { align-self: center; }
+.bulk-bar .bulk-warn { color: var(--muted); font-size: 13px; flex: 1 1 260px; }
+.bulk-bar button.link { background: none; border: none; color: var(--accent); margin-left: auto; }
+
 /* Candidatos de ficha para series y películas sin coincidencia exacta. */
 .pending-meta-title { margin: 14px 0 4px; font-size: 13px; color: var(--muted); font-weight: 600; }
 .pending-meta { display: flex; flex-direction: column; gap: 12px; }
