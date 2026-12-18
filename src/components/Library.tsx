@@ -19,6 +19,7 @@ import {
   newEpisodeDate,
   watchedYear,
   Game,
+  inBacklog,
   showsWatchOnCard,
   Kind,
   KINDS,
@@ -36,7 +37,6 @@ import {
 } from "../api";
 import Cover from "./Cover";
 import { ReleaseLabel } from "./Trailer";
-import LibraryAssistant from "./LibraryAssistant";
 import GameDetail from "./GameDetail";
 import { InTopbar, PlusButton } from "./Topbar";
 import MultiFilter, { CheckFilter, passes } from "./MultiFilter";
@@ -50,8 +50,6 @@ const NONE = "_none";
 type Sort = "titulo" | "horas" | "anio" | "reciente" | "modificado";
 
 interface Props {
-  /** Vista de backlog: sin botón de añadir y con su propio texto vacío. */
-  backlog?: boolean;
   kind: Kind;
   games: Game[];
   tags: Tag[];
@@ -112,7 +110,6 @@ export default function Library({
   tags,
   onChanged,
   onError,
-  backlog = false,
   initialSelected = null,
 }: Props) {
   const isGame = kind === "juego";
@@ -173,7 +170,11 @@ export default function Library({
       )}
     </InTopbar>
   );
-  const mem = (name: string) => `${kind}:${backlog ? "backlog" : "lista"}:${name}`;
+  const mem = (name: string) => `${kind}:lista:${name}`;
+  // «Pendientes» (el antiguo Backlog): solo juegos sin empezar o de tienda sin estado ni horas.
+  const [pendingOnly, setPendingOnly] = useRemembered<boolean>(mem("pendientes"), false);
+  const backlog = isGame && pendingOnly;
+  const pendingCount = useMemo(() => (isGame ? games.filter(inBacklog).length : 0), [games, isGame]);
   const [query, setQuery] = useRemembered(mem("query"), "");
   // Filtros de casillas: se guarda lo desmarcado; vacío = todo marcado.
   const [platform, setPlatform] = useRemembered<string[]>(mem("platformOff"), []);
@@ -245,7 +246,8 @@ export default function Library({
         passes(status, g.status ? [g.status] : [], NONE) &&
         passes(tag, g.tags, NONE) &&
         (availOnly.length === 0 || availOnly.includes(availability(g))) &&
-        (!onlyInstalled || launchTarget(g, installed) != null),
+        (!onlyInstalled || launchTarget(g, installed) != null) &&
+        (!backlog || inBacklog(g)),
     );
     const byTitle = (a: Game, b: Game) =>
       a.title.localeCompare(b.title, "es", { sensitivity: "base" });
@@ -463,16 +465,6 @@ export default function Library({
   const willHide = pickedShown.some((g) => !isOwn(g.platform));
   const willDelete = pickedShown.some((g) => isOwn(g.platform));
 
-  if (games.length === 0 && backlog) {
-    return (
-      <div className="empty">
-        <p>
-          Tu backlog está vacío: no tienes juegos pendientes ni sin empezar.
-        </p>
-      </div>
-    );
-  }
-
   if (games.length === 0) {
     return (
       <div className="empty">
@@ -522,6 +514,16 @@ export default function Library({
                 onChange={setService}
               />
             )}
+            {isGame && (
+              <button
+                className={`pending-toggle ${pendingOnly ? "on" : ""}`}
+                aria-pressed={pendingOnly}
+                onClick={() => setPendingOnly(!pendingOnly)}
+                title="Ver solo lo que tienes pendiente (lo que antes era el Backlog)"
+              >
+                Pendientes <span className="count">{pendingCount}</span>
+              </button>
+            )}
             <CheckFilter
               label="Estados"
               options={[[NONE, "Sin estado"], ...statusesFor(kind).map((s): [string, string] => [s, statusLabel(kind, s)])]}
@@ -567,9 +569,8 @@ export default function Library({
             >
               {picked ? "Terminar selección" : "Seleccionar"}
             </button>
-            {!backlog && addForm}
+            {addForm}
           </div>
-          <LibraryAssistant kind={kind} onChanged={onChanged} raised={backlog} />
         </div>
         {backlog && (
           <p className="hint">

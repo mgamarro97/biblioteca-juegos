@@ -40,14 +40,15 @@ No lanza ni instala juegos. Todo se guarda en local, en una base SQLite dentro d
 - Quitar elementos de las vistas sin que vuelvan al sincronizar (se recuperan en Ajustes).
 - **Quitar varios de golpe**: en la biblioteca y el backlog, «Seleccionar» (o Ctrl+clic en una tarjeta) marca tarjetas; Mayús+clic marca un tramo y «Marcar todo lo que se ve» toma lo filtrado. Una barra abajo permite **cambiarles el estado** a la vez (al darlos por completados se pone el año actual a los que no tenían) o quitarlos tras confirmar, con las mismas reglas que de uno en uno.
 
-**Backlog y deseados**
-- **Backlog** con los juegos pendientes y un chat, "¿Qué juego hoy?", que te recomienda por cuál empezar.
+**Pendientes y deseados**
+- Filtro **Pendientes** en la Biblioteca de juegos (lo que antes era la pestaña Backlog): juegos sin empezar y de tienda sin estado ni horas.
 - **Deseados** de Steam y propios, con los precios más bajos de **gg.deals** en tienda oficial y en keyshop, el mínimo histórico, y un **!** en los juegos de PC que no están en Steam.
 - Un chat en Deseados, "¿Cuál me pillo?", que te ayuda a decidir qué comprar.
 - Los chats guardan sus conversaciones en la base local: no se pierden al cerrar la app y puedes volver a las anteriores.
 
-**Asistente**
-- Un botón ✨ abajo a la izquierda (Ctrl+K) que abre una barra flotante donde escribes en lenguaje normal para añadir, actualizar, corregir, quitar o fusionar elementos ("Me pasé Celeste al 100 %", "La portada de Hades es de otro juego", "Frieren no muestra datos").
+**Copilot**
+- Un panel ✨ Copilot a la derecha de la Biblioteca (Ctrl+K) con su conversación, donde escribes en lenguaje normal para crear, actualizar, corregir, borrar o fusionar elementos ("Me pasé Celeste al 100 %", "La portada de Hades es de otro juego", "Frieren no muestra datos"). Recuerda lo hablado ("apúntalo", "el segundo"), y borrar o fusionar siempre te lo confirma antes.
+- Contesta preguntas como "Tengo un par de horas, ¿a qué juego?": tira de tus pendientes y de juegos que aún no tienes, nunca de lo que ya está en curso, en pausa, completado o abandonado.
 - También recomienda: "Quiero ver algo como Backrooms" o "Recomiéndame un juego parecido a Hades" te da unos cuantos títulos parecidos con el porqué. Compara con lo que ya has terminado (y evita lo que se parece a lo que dejaste), te dice a cuál de los tuyos se parece cada uno, no repite lo que ya has visto y cada uno se apunta como pendiente con un clic. Con Google Gemini (o Ollama con búsqueda web) busca antes en internet, así acierta también con estrenos recientes.
 - Funciona con **Ollama** en tu PC (Qwen) o con **Google Gemini** en la nube (plan gratuito), a elegir en Ajustes. Con
   Gemini, Ajustes muestra cuánto cupo gratuito llevas hoy y cuándo se renueva.
@@ -199,7 +200,7 @@ src-tauri/src/
   ggdeals.rs         precios de gg.deals y comprobación de si un juego está en Steam
   ai.rs              elige el modelo: Ollama (ollama.rs) o Google Gemini (gemini.rs)
   gemini_quota.rs    cuenta el uso de Gemini y lee los límites de los avisos de cuota de Google
-  assistant.rs       la barra ✨: interpreta lo que escribes y lo aplica
+  assistant.rs       el Copilot: interpreta lo que escribes y lo aplica o contesta
   update.rs          actualizaciones desde GitHub Releases
   xlsx.rs            lector de .xlsx que también lee el color de las celdas
   import_excel.rs    traducción del Excel a estados, años y horas

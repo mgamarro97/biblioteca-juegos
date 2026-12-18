@@ -3076,6 +3076,7 @@ async fn assistant_plan(
     state: State<'_, AppState>,
     kind: String,
     message: String,
+    history: Option<Vec<ollama::ChatMessage>>,
 ) -> AppResult<Vec<assistant::Action>> {
     let kind = kinds::validate(&kind)?;
     if message.trim().is_empty() {
@@ -3088,6 +3089,7 @@ async fn assistant_plan(
         &engine,
         kind,
         message.trim(),
+        &history.unwrap_or_default(),
         &state.db.list_games()?,
         year,
     )
