@@ -4,6 +4,12 @@ Lo que ha ido cambiando en Media Tracker, de lo más nuevo a lo más antiguo.
 
 ## Versión 0.3
 
+### Copilot
+- La barra ✨ pasa a ser el **Copilot**: un panel a la derecha de la Biblioteca con su conversación (Ctrl+K), que crea, cambia, borra y fusiona lo que le pidas. Borrar y fusionar siempre te lo confirma antes.
+- Recuerda lo hablado: «recomiéndame algo como Hades» y luego «apunta el segundo».
+- Le puedes preguntar **a qué jugar**: tira de tus pendientes y de juegos que aún no tienes, nunca de lo que ya está en curso, en pausa, completado o abandonado.
+- La pestaña Backlog pasa a ser el filtro **Pendientes** de la Biblioteca.
+
 ### Panel de inicio
 - **Nueva pantalla de inicio** con lo que tienes entre manos: juegos en curso, capítulos por ver, series «Al día» y deseados en su precio más bajo.
 - Caja de **próximos lanzamientos**, ordenada por fecha, con las temporadas nuevas anunciadas de tus series.
@@ -16,6 +22,7 @@ Lo que ha ido cambiando en Media Tracker, de lo más nuevo a lo más antiguo.
 - Los avisos llegan también como **notificación de Windows**, aunque la app esté minimizada junto al reloj.
 - Bajadas de precio solo a partir de un 75 % de descuento (lo puedes cambiar en Ajustes).
 - Aviso en las tarjetas de series cuando se anuncia una **temporada nueva**.
+- El aviso de **temporada nueva** va ahora en una franja sobre la portada, con el día de estreno si ya se sabe, así la tarjeta no crece.
 - La campana avisa de **temporada nueva** (cuando se anuncia y cuando empieza) en vez de «capítulo nuevo».
 - **Novedades**: este registro de cambios, en un icono nuevo al lado de Ajustes.
 
@@ -57,6 +64,7 @@ Lo que ha ido cambiando en Media Tracker, de lo más nuevo a lo más antiguo.
 - Los chats **guardan sus conversaciones**: no se pierden al cerrar la app ni al cambiar de pestaña, y «Empezar de cero» las deja en **Anteriores** para volver a ellas.
 
 ### Ajustes y arreglos
+- Nuevas tiendas: **EA App** (juegos y horas) y **Ubisoft Connect** (juegos, y horas en los que las guardan).
 - Ajustes es una sola pantalla común para toda la app.
 - Nintendo vuelve a leer el historial desde su dirección nueva y explica mejor los fallos de conexión.
 - Actualizar la app ya no deja el instalador esperando.

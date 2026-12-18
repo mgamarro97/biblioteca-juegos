@@ -1,0 +1,443 @@
+//! Conector de EA App: juegos comprados en EA (antes Origin) con sus horas.
+//!
+//! EA no tiene API pública. Se usa el mismo servicio que la web de EA y la EA App
+//! (`service-aggregation-layer.juno.ea.com/graphql`), como hacen otros lectores de bibliotecas:
+//!
+//! - Inicio de sesión: la app abre una ventana con la página de EA. Al terminar, EA redirige a
+//!   su página `auth.html` con un token de una hora en la dirección; la app lo recoge junto con las
+//!   cookies de sesión de `accounts.ea.com`, que se guardan solo en la base local.
+//! - Renovación: con esas cookies se pide otro token sin ventana (`prompt=none`).
+//! - Biblioteca: `me.ownedGameProducts` (solo lo comprado en EA: lo de Steam o Epic ya llega por
+//!   sus conectores). Se quitan DLC, expansiones y pruebas.
+//! - Horas: `me.recentGames(gameSlugs: …)` → `totalPlayTimeSeconds` y `lastSessionEndDate`.
+
+use std::collections::{HashMap, HashSet};
+
+use serde_json::Value;
+
+use crate::db::SyncedGame;
+use crate::error::{AppError, AppResult};
+
+pub const PLATFORM: &str = "ea";
+
+/// Cliente de la web de EA (www.ea.com); su página de vuelta trae el token en el `#`.
+const CLIENT_ID: &str = "DX_DROP_JS_WEB_APP";
+pub const REDIRECT: &str = "https://www.ea.com/static-pages/auth.html";
+const X_CLIENT_ID: &str = "EAX-JUNO-CLIENT";
+/// Juegos por consulta de horas (la web de EA usa tandas parecidas).
+const PLAYTIME_BATCH: usize = 25;
+
+fn accounts_base() -> String {
+    std::env::var("EA_ACCOUNTS_BASE").unwrap_or_else(|_| "https://accounts.ea.com".into())
+}
+
+fn graphql_url() -> String {
+    std::env::var("EA_GRAPHQL_URL")
+        .unwrap_or_else(|_| "https://service-aggregation-layer.juno.ea.com/graphql".into())
+}
+
+/// Dirección de las cookies de sesión que hay que guardar.
+pub fn cookies_url() -> String {
+    format!("{}/", accounts_base())
+}
+
+fn auth_url(silent: bool) -> String {
+    let mut params = vec![
+        ("client_id", CLIENT_ID),
+        ("response_type", "token"),
+        ("redirect_uri", REDIRECT),
+    ];
+    if silent {
+        params.push(("prompt", "none"));
+    }
+    reqwest::Url::parse_with_params(&format!("{}/connect/auth", accounts_base()), &params)
+        .map(|u| u.to_string())
+        .unwrap_or_default()
+}
+
+/// Página que se abre en la ventana de inicio de sesión.
+pub fn login_url() -> String {
+    auth_url(false)
+}
+
+/// Saca el token de la dirección de vuelta (`…auth.html#access_token=…`). También vale con `?`.
+pub fn token_from_url(url: &str) -> Option<String> {
+    let rest = url.split_once(['#', '?']).map(|(_, r)| r)?;
+    rest.split(['&', '#', '?'])
+        .filter_map(|kv| kv.split_once('='))
+        .find(|(k, _)| *k == "access_token")
+        .map(|(_, v)| v.to_owned())
+        .filter(|v| !v.is_empty())
+}
+
+/// Error que EA pone en la dirección de vuelta cuando no hay sesión (`error=login_required`).
+fn error_from_url(url: &str) -> Option<String> {
+    let rest = url.split_once(['#', '?']).map(|(_, r)| r)?;
+    rest.split(['&', '#', '?'])
+        .filter_map(|kv| kv.split_once('='))
+        .find(|(k, _)| *k == "error")
+        .map(|(_, v)| v.to_owned())
+}
+
+/// Cookies guardadas como «nombre=valor; nombre=valor». Se actualizan con las que mande EA.
+pub fn merge_cookies(stored: &str, set_cookies: &[String]) -> String {
+    let mut out: Vec<(String, String)> = stored
+        .split(';')
+        .filter_map(|kv| kv.trim().split_once('='))
+        .map(|(k, v)| (k.to_owned(), v.to_owned()))
+        .collect();
+    for sc in set_cookies {
+        let Some((k, v)) = sc
+            .split(';')
+            .next()
+            .and_then(|kv| kv.trim().split_once('='))
+        else {
+            continue;
+        };
+        let (k, v) = (k.trim(), v.trim());
+        out.retain(|(name, _)| name != k);
+        // Una cookie vacía es EA borrándola.
+        if !v.is_empty() {
+            out.push((k.to_owned(), v.to_owned()));
+        }
+    }
+    out.iter()
+        .map(|(k, v)| format!("{k}={v}"))
+        .collect::<Vec<_>>()
+        .join("; ")
+}
+
+/// Pide un token nuevo con las cookies guardadas. Devuelve el token y las cookies actualizadas.
+pub async fn renew(cookies: &str) -> AppResult<(String, String)> {
+    // Sin seguir redirecciones: el token viene en la cabecera `Location`.
+    let http = reqwest::Client::builder()
+        .user_agent("media-tracker/0.1")
+        .redirect(reqwest::redirect::Policy::none())
+        .timeout(std::time::Duration::from_secs(30))
+        .use_rustls_tls()
+        .build()?;
+    let r = http
+        .get(auth_url(true))
+        .header(reqwest::header::COOKIE, cookies)
+        .send()
+        .await?;
+    let set: Vec<String> = r
+        .headers()
+        .get_all(reqwest::header::SET_COOKIE)
+        .iter()
+        .filter_map(|v| v.to_str().ok().map(str::to_owned))
+        .collect();
+    let location = r
+        .headers()
+        .get(reqwest::header::LOCATION)
+        .and_then(|v| v.to_str().ok())
+        .unwrap_or_default()
+        .to_owned();
+    let token = renew_outcome(r.status(), &location)?;
+    Ok((token, merge_cookies(cookies, &set)))
+}
+
+/// Solo es sesión caducada si EA lo dice (`error=…` en la vuelta, 401 o 403). Lo demás (500, 429,
+/// una página rara) es un fallo pasajero y no debe borrar las cookies guardadas.
+pub fn renew_outcome(status: reqwest::StatusCode, location: &str) -> AppResult<String> {
+    if let Some(token) = token_from_url(location) {
+        return Ok(token);
+    }
+    if error_from_url(location).is_some()
+        || status == reqwest::StatusCode::UNAUTHORIZED
+        || status == reqwest::StatusCode::FORBIDDEN
+    {
+        return Err(AppError::Invalid(
+            "La sesión de EA ha caducado: vuelve a conectar EA en Ajustes".into(),
+        ));
+    }
+    Err(AppError::Service(format!(
+        "EA no devolvió la sesión (respuesta {status}). Prueba más tarde"
+    )))
+}
+
+async fn query(http: &reqwest::Client, token: &str, q: &str) -> AppResult<Value> {
+    let r = http
+        .get(graphql_url())
+        .query(&[("query", q)])
+        .bearer_auth(token)
+        .header("x-client-id", X_CLIENT_ID)
+        .header(reqwest::header::ACCEPT, "application/json")
+        .send()
+        .await?;
+    let status = r.status();
+    if status == reqwest::StatusCode::UNAUTHORIZED {
+        return Err(AppError::Invalid(
+            "La sesión de EA ha caducado: vuelve a conectar EA en Ajustes".into(),
+        ));
+    }
+    let body: Value = r.json().await.map_err(|_| {
+        AppError::Service(format!(
+            "EA respondió con error {status} al leer la biblioteca"
+        ))
+    })?;
+    if body.get("data").is_none_or(Value::is_null) {
+        let msg = body
+            .pointer("/errors/0/message")
+            .and_then(Value::as_str)
+            .unwrap_or("respuesta sin datos");
+        return Err(AppError::Service(format!(
+            "EA no devolvió la biblioteca ({msg})"
+        )));
+    }
+    Ok(body)
+}
+
+/// Nombre visible de la cuenta (para Ajustes). Si falla, se usa «EA».
+pub async fn fetch_name(http: &reqwest::Client, token: &str) -> String {
+    query(http, token, "query { me { player { displayName } } }")
+        .await
+        .ok()
+        .and_then(|b| {
+            b.pointer("/data/me/player/displayName")
+                .and_then(Value::as_str)
+                .filter(|n| !n.trim().is_empty())
+                .map(str::to_owned)
+        })
+        .unwrap_or_else(|| "EA".into())
+}
+
+const OWNED_QUERY: &str = "query { me { ownedGameProducts(storefronts: [EA], locale: \"DEFAULT\", \
+paging: {limit: 9999, next: null}) { items { originOfferId status product { id name gameSlug \
+trialDetails { trialType } baseItem { title gameType } } } } } }";
+
+/// Juego de la biblioteca de EA (sin horas todavía).
+#[derive(Debug, Clone, PartialEq)]
+pub struct Owned {
+    pub slug: String,
+    pub title: String,
+}
+
+/// Juegos completos: sin DLC, expansiones, pruebas ni repetidos (el mismo juego en dos ediciones).
+pub fn parse_owned(body: &Value) -> Vec<Owned> {
+    let items = body
+        .pointer("/data/me/ownedGameProducts/items")
+        .and_then(Value::as_array)
+        .cloned()
+        .unwrap_or_default();
+    let mut seen = HashSet::new();
+    let mut out = Vec::new();
+    for item in &items {
+        let Some(product) = item.get("product").filter(|p| p.is_object()) else {
+            // Sin producto suelen ser monedas o packs de contenido.
+            continue;
+        };
+        if product
+            .pointer("/trialDetails/trialType")
+            .is_some_and(|t| !t.is_null())
+        {
+            continue;
+        }
+        let game_type = product
+            .pointer("/baseItem/gameType")
+            .and_then(Value::as_str)
+            .unwrap_or_default()
+            .to_ascii_lowercase();
+        if matches!(
+            game_type.as_str(),
+            "extra_content" | "expansion" | "dlc" | "addon"
+        ) {
+            continue;
+        }
+        let slug = product
+            .get("gameSlug")
+            .and_then(Value::as_str)
+            .filter(|s| !s.is_empty())
+            .or_else(|| item.get("originOfferId").and_then(Value::as_str))
+            .unwrap_or_default()
+            .to_owned();
+        let title = product
+            .pointer("/baseItem/title")
+            .and_then(Value::as_str)
+            .or_else(|| product.get("name").and_then(Value::as_str))
+            .map(clean_title)
+            .unwrap_or_default();
+        if slug.is_empty() || title.is_empty() || !seen.insert(slug.clone()) {
+            continue;
+        }
+        out.push(Owned { slug, title });
+    }
+    out
+}
+
+/// Quita ™ y ® del nombre que da EA.
+fn clean_title(s: &str) -> String {
+    s.replace(['™', '®'], "").trim().to_owned()
+}
+
+/// Minutos jugados y última partida por juego.
+pub fn parse_playtime(body: &Value) -> HashMap<String, (i64, Option<i64>)> {
+    body.pointer("/data/me/recentGames/items")
+        .and_then(Value::as_array)
+        .map(|items| {
+            items
+                .iter()
+                .filter_map(|it| {
+                    let slug = it.get("gameSlug")?.as_str()?.to_owned();
+                    let secs = match it.get("totalPlayTimeSeconds") {
+                        Some(Value::Number(n)) => n.as_f64().unwrap_or(0.0),
+                        Some(Value::String(s)) => s.parse().unwrap_or(0.0),
+                        _ => 0.0,
+                    };
+                    let last = it
+                        .get("lastSessionEndDate")
+                        .and_then(Value::as_str)
+                        .and_then(crate::psn::iso_to_unix)
+                        // EA pone 1970 cuando no se ha jugado nunca.
+                        .filter(|t| *t > 0);
+                    Some((slug, ((secs / 60.0).round() as i64, last)))
+                })
+                .collect()
+        })
+        .unwrap_or_default()
+}
+
+/// Biblioteca completa con horas. Si las horas fallan, se devuelven los juegos sin ellas.
+pub async fn fetch_games(http: &reqwest::Client, token: &str) -> AppResult<Vec<SyncedGame>> {
+    let owned = parse_owned(&query(http, token, OWNED_QUERY).await?);
+    let mut times: HashMap<String, (i64, Option<i64>)> = HashMap::new();
+    for chunk in owned.chunks(PLAYTIME_BATCH) {
+        let slugs = serde_json::to_string(&chunk.iter().map(|o| &o.slug).collect::<Vec<_>>())?;
+        let q = format!(
+            "query {{ me {{ recentGames(gameSlugs: {slugs}) {{ items {{ gameSlug totalPlayTimeSeconds lastSessionEndDate }} }} }} }}"
+        );
+        match query(http, token, &q).await {
+            Ok(body) => times.extend(parse_playtime(&body)),
+            Err(_) => break,
+        }
+    }
+    Ok(owned
+        .into_iter()
+        .map(|o| {
+            let (minutes, last) = times.get(&o.slug).copied().unwrap_or((0, None));
+            SyncedGame {
+                external_id: o.slug,
+                title: o.title,
+                playtime_minutes: minutes,
+                last_played: last,
+                cover_url: None,
+            }
+        })
+        .collect())
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use serde_json::json;
+
+    #[test]
+    fn reads_token_from_return_url() {
+        let url = "https://www.ea.com/static-pages/auth.html#access_token=QVQwOjIu&token_type=Bearer&expires_in=3599";
+        assert_eq!(token_from_url(url).as_deref(), Some("QVQwOjIu"));
+        assert_eq!(
+            token_from_url("https://media-tracker.invalid/ea?access_token=abc&expires_in=3599")
+                .as_deref(),
+            Some("abc")
+        );
+        assert_eq!(
+            token_from_url("https://www.ea.com/static-pages/auth.html#error=login_required"),
+            None
+        );
+        assert_eq!(
+            error_from_url("https://www.ea.com/static-pages/auth.html#error=login_required")
+                .as_deref(),
+            Some("login_required")
+        );
+    }
+
+    #[test]
+    fn only_forgets_session_when_ea_says_so() {
+        use reqwest::StatusCode;
+        let ok = renew_outcome(
+            StatusCode::FOUND,
+            "https://www.ea.com/static-pages/auth.html#access_token=T1",
+        );
+        assert_eq!(ok.unwrap(), "T1");
+        let expired = renew_outcome(
+            StatusCode::FOUND,
+            "https://www.ea.com/static-pages/auth.html#error=login_required",
+        );
+        assert!(matches!(expired, Err(AppError::Invalid(_))));
+        assert!(matches!(
+            renew_outcome(StatusCode::FORBIDDEN, ""),
+            Err(AppError::Invalid(_))
+        ));
+        for status in [
+            StatusCode::SERVICE_UNAVAILABLE,
+            StatusCode::TOO_MANY_REQUESTS,
+            StatusCode::OK,
+        ] {
+            assert!(matches!(
+                renew_outcome(status, ""),
+                Err(AppError::Service(_))
+            ));
+        }
+    }
+
+    #[test]
+    fn merges_cookies() {
+        let merged = merge_cookies(
+            "remid=AAA; sid=BBB",
+            &[
+                "sid=CCC; Path=/; Secure; HttpOnly".into(),
+                "_nx_mpcid=; Expires=Thu, 01 Jan 1970 00:00:00 GMT".into(),
+            ],
+        );
+        assert_eq!(merged, "remid=AAA; sid=CCC");
+    }
+
+    #[test]
+    fn reads_owned_games_without_dlc_or_trials() {
+        let body = json!({"data": {"me": {"ownedGameProducts": {"items": [
+            {"originOfferId": "Origin.OFR.50.0002694", "status": "ACTIVE", "product": {
+                "id": "apex", "name": "Apex Legends™", "gameSlug": "apex-legends", "trialDetails": null,
+                "baseItem": {"title": "Apex Legends™", "gameType": "BASE_GAME"}}},
+            {"originOfferId": "Origin.OFR.50.0001", "product": {
+                "id": "apex-deluxe", "name": "Apex Legends Deluxe", "gameSlug": "apex-legends",
+                "baseItem": {"title": "Apex Legends", "gameType": "BASE_GAME"}}},
+            {"originOfferId": "Origin.OFR.50.0002", "product": {
+                "id": "sims-pack", "name": "Los Sims 4 Urbanitas", "gameSlug": "the-sims-4-city-living",
+                "baseItem": {"title": "Los Sims 4 Urbanitas", "gameType": "EXPANSION"}}},
+            {"originOfferId": "Origin.OFR.50.0003", "product": {
+                "id": "trial", "name": "Battlefield 2042 Trial", "gameSlug": "battlefield-2042",
+                "trialDetails": {"trialType": "PLAY_FIRST_TRIAL"},
+                "baseItem": {"title": "Battlefield 2042", "gameType": "BASE_GAME"}}},
+            {"originOfferId": "Origin.OFR.50.0004", "product": null},
+            {"originOfferId": "Origin.OFR.50.0005", "product": {
+                "id": "dead-space", "name": "Dead Space®", "gameSlug": "dead-space",
+                "baseItem": {"title": "Dead Space®", "gameType": "BASE_GAME"}}}
+        ]}}}});
+        let owned = parse_owned(&body);
+        assert_eq!(
+            owned,
+            vec![
+                Owned {
+                    slug: "apex-legends".into(),
+                    title: "Apex Legends".into()
+                },
+                Owned {
+                    slug: "dead-space".into(),
+                    title: "Dead Space".into()
+                },
+            ]
+        );
+    }
+
+    #[test]
+    fn reads_playtime() {
+        let body = json!({"data": {"me": {"recentGames": {"items": [
+            {"gameSlug": "apex-legends", "totalPlayTimeSeconds": 51180, "lastSessionEndDate": "2025-03-02T21:15:00.000Z"},
+            {"gameSlug": "dead-space", "totalPlayTimeSeconds": "0", "lastSessionEndDate": "1970-01-01T00:00:00.000Z"}
+        ]}}}});
+        let t = parse_playtime(&body);
+        assert_eq!(t["apex-legends"].0, 853);
+        assert!(t["apex-legends"].1.is_some());
+        assert_eq!(t["dead-space"], (0, None));
+    }
+}

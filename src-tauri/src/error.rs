@@ -12,6 +12,9 @@ pub enum AppError {
     Steam(String),
     #[error("{0}")]
     Invalid(String),
+    /// Fallo pasajero de un servicio externo (caído, saturado…): no cierra la sesión guardada.
+    #[error("{0}")]
+    Service(String),
 }
 
 // Tauri envía los errores al frontend serializados: basta con el mensaje.

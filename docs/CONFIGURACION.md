@@ -9,11 +9,12 @@ de tu ordenador: se guardan en la base de datos local de la app.
 | [2. Conectar Steam](#2-conectar-steam) | Biblioteca, horas y deseados de Steam | No |
 | [2b. Conectar Epic Games](#2b-conectar-epic-games) | Biblioteca y horas de Epic | No |
 | [2c. PlayStation, Xbox y Nintendo Switch](#2c-playstation-xbox-y-nintendo-switch) | Biblioteca y horas de consola | No |
+| [2d. EA App y Ubisoft Connect](#2d-ea-app-y-ubisoft-connect) | Biblioteca y horas de EA y Ubisoft | No |
 | [3. Conectar IGDB](#3-conectar-igdb) | Portadas y fichas de juegos de consola | Muy recomendable |
 | [3b. Conectar TMDB](#3b-conectar-tmdb) | Pósters y fichas de series y películas | Muy recomendable |
 | [4. Importar tu Excel](#4-importar-tu-excel) | Historial de juegos, series y películas | No |
 | [5. Buscar fichas y portadas](#5-buscar-fichas-y-portadas) | Portadas de los juegos del Excel | No |
-| [6. Chat del backlog con Ollama](#6-chat-del-backlog-con-ollama) | Elegir a qué jugar, asistente, dónde ver, tráileres | No |
+| [6. Chat del backlog con Ollama](#6-chat-del-backlog-con-ollama) | Elegir a qué jugar, Copilot, dónde ver, tráileres | No |
 
 ## 1. Instalar la app
 
@@ -126,6 +127,33 @@ Si un juego está en varias tiendas (por ejemplo, Steam y PlayStation), la bibli
 las horas sumadas. En la ficha aparece el desglose por tienda. Los juegos del Excel no se suman: sus datos ya se
 pasan a la tienda al enlazarlos.
 
+## 2d. EA App y Ubisoft Connect
+
+Están en **Ajustes (⚙) → Integraciones**. Ninguna de las dos tiene API pública: la app usa los mismos servicios que
+sus webs, así que si un día cambian puede dejar de funcionar hasta que se actualice la app. La sesión se guarda solo
+en tu ordenador.
+
+**EA App**
+
+1. Pulsa **Conectar con EA**. Se abre una ventana con la página de EA.
+2. Inicia sesión con tu cuenta de EA (marca **Recordarme**). La ventana se cierra sola al terminar.
+3. Pulsa **Sincronizar biblioteca**.
+
+Trae los juegos que compraste en EA (antes Origin) con sus horas y la última vez que jugaste. No trae DLC,
+expansiones ni pruebas. Los juegos de EA que tienes en Steam o Epic llegan por esas tiendas.
+
+**Ubisoft Connect**
+
+1. Pulsa **Conectar con Ubisoft**. Se abre una ventana con la página de Ubisoft Connect.
+2. Inicia sesión (marca **Recordarme**). La ventana se cierra sola al terminar.
+3. Pulsa **Sincronizar biblioteca**.
+
+Trae tus juegos de PC de Ubisoft. Ubisoft no guarda las horas de forma general: la app las lee de las
+estadísticas de cada juego, y solo algunos juegos las tienen. En el resto puedes ponerlas a mano en la ficha.
+Los juegos sin estadística de tiempo se vuelven a consultar una vez por semana, por si los has jugado.
+
+Si pasa mucho tiempo sin sincronizar, la sesión caduca y la app te pide conectar de nuevo.
+
 ## 3. Conectar IGDB
 
 IGDB es la base de datos de juegos de Twitch. De ahí salen las portadas, el año, los géneros y las consolas, también de
@@ -226,15 +254,16 @@ Excel ni en ninguna tienda; lo añadido a mano se puede quitar desde su ficha.
 
 ## 6. Chat del backlog con Ollama
 
-En **Juegos → Backlog** hay un chat que te ayuda a elegir a qué jugar. Lo responde un modelo abierto (Qwen) que corre
-en tu PC con [Ollama](https://ollama.com): es gratis y no envía nada a internet. El modelo recibe la lista de tu
-backlog y los 40 juegos a los que más has jugado, con sus géneros, etiquetas y notas, para conocer tus gustos.
+El **✨ Copilot** de la Biblioteca te ayuda a elegir a qué jugar (o qué ver). Lo responde un modelo abierto (Qwen) que corre
+en tu PC con [Ollama](https://ollama.com): es gratis y no envía nada a internet. El modelo recibe tus pendientes, los 40
+juegos a los que más has jugado, con sus géneros, etiquetas y notas, para conocer tus gustos, y la lista de lo que ya
+tienes en curso, en pausa, completado o abandonado, que nunca te recomienda. También puede proponerte juegos que aún no tienes.
 
 1. Descarga Ollama para Windows desde <https://ollama.com/download> e instálalo. Se queda abierto en la bandeja del
    sistema y escucha en `http://localhost:11434`.
 2. En la app, ve a **Ajustes (⚙) → Inteligencia artificial** y pulsa **Descargar modelo**. Son varios GB, así que
    tarda unos minutos. También puedes hacerlo desde una terminal con `ollama pull qwen3.5:9b`.
-3. Abre **Backlog** y pregunta, por ejemplo, "Tengo un par de horas esta tarde, ¿a qué juego?".
+3. Abre el **Copilot** en la Biblioteca (Ctrl+K) y pregunta, por ejemplo, "Tengo un par de horas esta tarde, ¿a qué juego?".
 
 Las conversaciones se guardan en la base de datos de la app, en tu PC: siguen ahí al cerrar y volver a abrir, y la
 respuesta no se pierde aunque cambies de pestaña mientras piensa. **Empezar de cero** abre una conversación nueva y
@@ -276,20 +305,23 @@ enlace con **Editar**.
   sobre la de la búsqueda; si solo tiene el año, se usa el año.
 - Las fechas futuras se resaltan ("Sale en marzo de 2027", "Se estrena el …").
 
-### Asistente de la biblioteca
+### Copilot de la biblioteca
 
-En **Biblioteca** (Juegos, Series y Películas) hay un botón ✨ abajo a la izquierda (o **Ctrl+K**) que abre una barra
-flotante para hablar con el modelo local; **Esc** la cierra. Las respuestas salen como avisos encima de la barra, sin
-mover la lista: los que siguen en curso se quedan hasta que terminan y los terminados se van solos a los 8 segundos.
-Escribe lo que quieras y él lo convierte en acciones:
+En **Biblioteca** (Juegos, Series y Películas) hay un panel **✨ Copilot** a la derecha; **Ctrl+K** lo abre y lo cierra
+y **Esc** lo oculta. Guarda la conversación mientras la app está abierta (**Empezar de cero** la borra), así que puedes
+seguir el hilo: «recomiéndame algo como Hades» y luego «apunta el segundo». Escribe lo que quieras y él lo convierte en
+acciones o te contesta:
 
 - **Añadir:** "añade Celeste, terminado en 2024 al 100% en Switch, 30 h". Crea el título con esos datos y busca
   solo la ficha, la portada, dónde verlo, el tráiler y la fecha de salida.
 - **Cambiar:** "pon Hades II en pausa", "voy por el capítulo 5 de Severance", "añade la etiqueta roguelike a Balatro".
 - **Borrar y fusionar**, solo si lo pides expresamente: "borra Tetris", "fusiona Silksong con Hollow Knight:
-  Silksong". Antes de hacerlo enseña qué va a pasar y espera a que pulses **Aplicar**. Solo se borran títulos
+  Silksong". Antes de hacerlo enseña qué va a pasar y espera a que pulses **Sí, hazlo**. Solo se borran títulos
   añadidos a mano o del Excel; los de una tienda volverían al sincronizar. Al fusionar se queda el de la tienda y
   recibe estado, año, notas, horas y etiquetas del otro.
+
+- **Preguntar:** "tengo un par de horas, ¿a qué juego?", "¿qué tengo en pausa?". Contesta con tus pendientes y, si
+  encaja mejor, con títulos que aún no tienes; nunca con lo que ya está en curso, en pausa, completado o abandonado.
 
 Añadir y cambiar se aplican directamente y se ve el resultado de cada acción.
 
@@ -361,7 +393,7 @@ las bibliotecas de Steam (`steamapps`, en todos los discos que tengas añadidos)
 
 En **Ajustes → La app → Horas al día** hay dos casillas, encendidas por defecto:
 
-- **Cada 6 horas**: cada tienda conectada (Steam, Epic, PlayStation, Xbox y Nintendo) se sincroniza sola si han pasado
+- **Cada 6 horas**: cada tienda conectada (Steam, Epic, PlayStation, Xbox, Nintendo, EA y Ubisoft) se sincroniza sola si han pasado
   6 horas desde la última vez. Se mira al abrir la app y cada 15 minutos, también con la app minimizada o en segundo
   plano junto al reloj. Si una tienda falla (sin red, sesión caducada), se vuelve a probar a las 6 horas; el error se
   ve al pulsar Sincronizar a mano.
@@ -400,7 +432,7 @@ se apaga cada tipo, la notificación de Windows y el segundo plano (entonces la 
 
 ### Corregir datos con el asistente
 
-En la barra ✨ (también en Backlog) puedes decir qué está mal y lo corrige: «El nombre bueno es Hades II», «Silksong
+En el Copilot puedes decir qué está mal y lo corrige: «El nombre bueno es Hades II», «Silksong
 salió el 4 de septiembre de 2025», «Hollow Knight Silksong ya no está en early access», «El tráiler de Hades es
 https://youtu.be/…» o «La portada de Control es de otro juego» (borra la ficha y la busca de nuevo). Si a un título le falta la ficha,
 basta con «Frieren no muestra datos»: la busca con su nombre oficial y te dice cuál ha puesto. Si el nombre que tienes

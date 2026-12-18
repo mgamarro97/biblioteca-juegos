@@ -12,7 +12,7 @@ No lanza ni instala juegos. Todo se guarda en local, en una base SQLite dentro d
 
 **Biblioteca**
 - Juegos, series y películas en una sola app, con un selector para cambiar de categoría.
-- Juegos de **Steam**, **Epic Games**, **PlayStation**, **Xbox** y **Nintendo Switch** con sus horas (un decimal). Si un juego está en varias tiendas sale una vez, con las horas sumadas y el desglose en la ficha, más los de tu **Excel** de seguimiento y los que añadas a mano con el botón **+**.
+- Juegos de **Steam**, **Epic Games**, **PlayStation**, **Xbox**, **Nintendo Switch**, **EA App** y **Ubisoft Connect** con sus horas (un decimal). Si un juego está en varias tiendas sale una vez, con las horas sumadas y el desglose en la ficha, más los de tu **Excel** de seguimiento y los que añadas a mano con el botón **+**.
 - Estado, año de completado, notas, etiquetas, consola y horas manuales en cada ficha.
 - Series con temporada y capítulo (selectores con solo los valores válidos) y un botón **+1** en la tarjeta que salta de temporada, avisa cuando vas al día y da la serie por terminada en el último capítulo. Los capítulos de cada temporada salen de TMDB o de una búsqueda web. Si hay una **temporada nueva anunciada**, la tarjeta lo dice («✦ T4 anunciada · mar 2027»), también en series terminadas o pendientes (no en las abandonadas); con TMDB se revisa una vez por semana.
 - Nombre editable a mano desde la ficha (✎).
@@ -40,14 +40,15 @@ No lanza ni instala juegos. Todo se guarda en local, en una base SQLite dentro d
 - Quitar elementos de las vistas sin que vuelvan al sincronizar (se recuperan en Ajustes).
 - **Quitar varios de golpe**: en la biblioteca y el backlog, «Seleccionar» (o Ctrl+clic en una tarjeta) marca tarjetas; Mayús+clic marca un tramo y «Marcar todo lo que se ve» toma lo filtrado. Una barra abajo permite **cambiarles el estado** a la vez (al darlos por completados se pone el año actual a los que no tenían) o quitarlos tras confirmar, con las mismas reglas que de uno en uno.
 
-**Backlog y deseados**
-- **Backlog** con los juegos pendientes y un chat, "¿Qué juego hoy?", que te recomienda por cuál empezar.
+**Pendientes y deseados**
+- Filtro **Pendientes** en la Biblioteca de juegos (lo que antes era la pestaña Backlog): juegos sin empezar y de tienda sin estado ni horas.
 - **Deseados** de Steam y propios, con los precios más bajos de **gg.deals** en tienda oficial y en keyshop, el mínimo histórico, y un **!** en los juegos de PC que no están en Steam.
 - Un chat en Deseados, "¿Cuál me pillo?", que te ayuda a decidir qué comprar.
 - Los chats guardan sus conversaciones en la base local: no se pierden al cerrar la app y puedes volver a las anteriores.
 
-**Asistente**
-- Un botón ✨ abajo a la izquierda (Ctrl+K) que abre una barra flotante donde escribes en lenguaje normal para añadir, actualizar, corregir, quitar o fusionar elementos ("Me pasé Celeste al 100 %", "La portada de Hades es de otro juego", "Frieren no muestra datos").
+**Copilot**
+- Un panel ✨ Copilot a la derecha de la Biblioteca (Ctrl+K) con su conversación, donde escribes en lenguaje normal para crear, actualizar, corregir, borrar o fusionar elementos ("Me pasé Celeste al 100 %", "La portada de Hades es de otro juego", "Frieren no muestra datos"). Recuerda lo hablado ("apúntalo", "el segundo"), y borrar o fusionar siempre te lo confirma antes.
+- Contesta preguntas como "Tengo un par de horas, ¿a qué juego?": tira de tus pendientes y de juegos que aún no tienes, nunca de lo que ya está en curso, en pausa, completado o abandonado.
 - También recomienda: "Quiero ver algo como Backrooms" o "Recomiéndame un juego parecido a Hades" te da unos cuantos títulos parecidos con el porqué. Compara con lo que ya has terminado (y evita lo que se parece a lo que dejaste), te dice a cuál de los tuyos se parece cada uno, no repite lo que ya has visto y cada uno se apunta como pendiente con un clic. Con Google Gemini (o Ollama con búsqueda web) busca antes en internet, así acierta también con estrenos recientes.
 - Funciona con **Ollama** en tu PC (Qwen) o con **Google Gemini** en la nube (plan gratuito), a elegir en Ajustes. Con
   Gemini, Ajustes muestra cuánto cupo gratuito llevas hoy y cuándo se renueva.
@@ -72,6 +73,8 @@ No lanza ni instala juegos. Todo se guarda en local, en una base SQLite dentro d
 | PlayStation (PS4/PS5) | ✅ | ✅ (+ trofeos) | — |
 | Xbox | ✅ | ✅ (+ logros) | — |
 | Nintendo Switch | ✅ | ✅ | — |
+| EA App | ✅ | ✅ | — |
+| Ubisoft Connect | ✅ (juegos de PC) | solo en los juegos que las guardan | — |
 | Excel de seguimiento | ✅ | ✅ | — |
 | Deseados propios | — | — | ✅ (cualquier consola) |
 | Series y películas | ✅ (Excel o a mano) | — | ✅ (a mano) |
@@ -132,6 +135,17 @@ de funcionar algún día. Los pasos están en **Ajustes → Integraciones** y en
 - **Nintendo Switch**: inicia sesión en la página de Nintendo, copia el enlace de **Elegir a esta persona** y
   pégalo. Trae juegos y horas del historial de juego.
 
+## EA App y Ubisoft Connect
+
+Tampoco tienen API pública: se usan los servicios de sus webs, así que podrían dejar de funcionar algún día. En
+**Ajustes → Integraciones** pulsa **Conectar con EA** o **Conectar con Ubisoft**: se abre una ventana con su
+página, inicias sesión y se cierra sola. Pasos en la
+[guía de configuración](docs/CONFIGURACION.md#2d-ea-app-y-ubisoft-connect).
+
+- **EA App**: juegos comprados en EA (antes Origin) con sus horas. Los de Steam o Epic llegan por sus tiendas.
+- **Ubisoft Connect**: juegos de PC de la cuenta. Las horas solo llegan en los juegos que las guardan en sus
+  estadísticas; en el resto se pueden poner a mano.
+
 Cuando el mismo juego está en varias tiendas (sin contar el Excel), la biblioteca lo muestra una sola vez con la
 suma de horas, la última vez jugado más reciente y el desglose por tienda en la ficha.
 
@@ -179,12 +193,14 @@ src-tauri/src/
   epic.rs            conector de Epic Games (servicios del launcher)
   psn.rs, xbox.rs,   conectores de PlayStation, Xbox y Nintendo Switch
   nintendo.rs
+  ea.rs, ubisoft.rs  conectores de EA App y Ubisoft Connect
+  login_window.rs    ventana de inicio de sesión de EA y Ubisoft
   sources.rs         junta un juego que está en varias tiendas y suma sus horas
   igdb.rs, tmdb.rs   fichas y portadas de juegos, series y películas
   ggdeals.rs         precios de gg.deals y comprobación de si un juego está en Steam
   ai.rs              elige el modelo: Ollama (ollama.rs) o Google Gemini (gemini.rs)
   gemini_quota.rs    cuenta el uso de Gemini y lee los límites de los avisos de cuota de Google
-  assistant.rs       la barra ✨: interpreta lo que escribes y lo aplica
+  assistant.rs       el Copilot: interpreta lo que escribes y lo aplica o contesta
   update.rs          actualizaciones desde GitHub Releases
   xlsx.rs            lector de .xlsx que también lee el color de las celdas
   import_excel.rs    traducción del Excel a estados, años y horas
