@@ -762,6 +762,7 @@ async fn connect_ea(app: tauri::AppHandle, state: State<'_, AppState>) -> AppRes
                 (login_window::is_capture(u) || u.as_str().starts_with(ea::REDIRECT))
                     && ea::token_from_url(u.as_str()).is_some()
             },
+            ready: None,
         },
     )
     .await?;
@@ -831,11 +832,12 @@ async fn connect_ubisoft(app: tauri::AppHandle, state: State<'_, AppState>) -> A
             label: "login-ubisoft",
             title: "Iniciar sesión en Ubisoft Connect",
             url: ubisoft::login_url(),
-            scripts: vec![(
-                ubisoft::READY_URL.to_owned(),
-                ubisoft::capture_js(login_window::CAPTURE),
-            )],
+            scripts: Vec::new(),
             done: login_window::is_capture,
+            ready: Some((
+                ubisoft::is_ready,
+                ubisoft::capture_js(login_window::CAPTURE),
+            )),
         },
     )
     .await?;
