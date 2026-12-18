@@ -28,14 +28,13 @@ const KIND_STATUS: Record<Kind, Partial<Record<Status, string>>> = {
     jugando: "Viendo",
     completado: "Terminada",
     abandonado: "Abandonada",
-    live_service: "En emisión",
   },
   pelicula: { completado: "Vista", abandonado: "Abandonada" },
 };
 
 const KIND_STATUSES: Record<Kind, Status[]> = {
   juego: ["sin_empezar", "jugando", "en_pausa", "completado", "completado_100", "abandonado", "live_service"],
-  serie: ["sin_empezar", "jugando", "en_pausa", "live_service", "completado", "abandonado"],
+  serie: ["sin_empezar", "jugando", "en_pausa", "completado", "abandonado"],
   pelicula: ["sin_empezar", "completado", "abandonado"],
 };
 
@@ -662,7 +661,7 @@ export function launchTarget(g: Game, installed: Set<string>): Key | null {
 /** Copia de Steam que se puede instalar desde la app. */
 export const installTarget = (g: Game): Key | null => storeKeys(g).find((k) => k.platform === "steam") ?? null;
 
-export const DEFAULT_CONSOLES = ["PC", "PS2", "PS3", "GBA", "NDS", "3DS", "Switch"];
+export const DEFAULT_CONSOLES = ["PC", "PS2", "PS3", "GBA", "NDS", "3DS", "Wii", "Switch"];
 
 /** Backlog: pendientes (del Excel o marcados así) y juegos de tienda sin estado ni horas. */
 export const inBacklog = (g: Game) =>
