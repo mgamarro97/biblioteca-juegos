@@ -51,8 +51,11 @@ Lo que ha ido cambiando en Media Tracker, de lo más nuevo a lo más antiguo.
 - **Duración de HowLongToBeat** en la ficha de cada juego.
 - **Tráileres y vídeos de IGDB** en un carrusel dentro de la ficha.
 - Si una serie o película no aparece con su nombre exacto, se busca también en inglés y te propone las fichas más parecidas para elegir.
+- **Actualizar todo** ya no te propone cambiar el nombre si el tuyo es otro de los nombres de la ficha, como el inglés.
 - Portadas de Steam más fiables, con IGDB como respaldo.
 - Al pulsar **Actualizar todo** en una ficha ves una barra de progreso mientras trabaja y, al terminar, lo que se ha actualizado (o el error); si ya la habías cerrado, te llega en un aviso.
+- **Tráileres más fiables**: primero el oficial de IGDB (juegos) o TMDB (series y películas); si se busca en la web, se descartan secuelas, reacciones y vídeos de otros títulos.
+- El tráiler que pegas tú (en la ficha o con el asistente) ya no lo cambia **Actualizar todo**.
 
 ### Deseados
 - La tarjeta abre la tienda con un clic.

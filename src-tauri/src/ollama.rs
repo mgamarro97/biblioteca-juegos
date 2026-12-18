@@ -492,7 +492,9 @@ pub(crate) fn kind_words(kind: &str) -> (&'static str, &'static str, &'static st
 }
 
 /// Busca en la web el tráiler de YouTube y la fecha de salida de un juego, serie o película.
-/// El modelo solo elige entre los vídeos que devuelve la búsqueda, así que no se inventa enlaces.
+/// El modelo solo elige entre los vídeos que devuelve la búsqueda, así que no se inventa enlaces,
+/// y solo entre los que por su título son de ese elemento (`names`: el nombre con el que se busca,
+/// el oficial de la ficha si lo hay, y los demás que valen).
 #[allow(clippy::too_many_arguments)]
 pub async fn find_trailer(
     http: &reqwest::Client,
@@ -500,9 +502,10 @@ pub async fn find_trailer(
     model: &str,
     api_key: &str,
     kind: &str,
-    title: &str,
+    names: &[String],
     year: Option<i64>,
 ) -> AppResult<Trailer> {
+    let title = names.first().map(String::as_str).unwrap_or_default();
     let (what, of_what, launch) = kind_words(kind);
     let year_txt = year.map(|y| format!(" {y}")).unwrap_or_default();
     let videos_q = format!("{title}{year_txt} {what} official trailer youtube");
@@ -523,10 +526,23 @@ pub async fn find_trailer(
         );
     }
 
-    // Candidatos: vídeos de YouTube distintos que aparecen en los resultados.
+    // Candidatos: vídeos de YouTube distintos que aparecen en los resultados y cuyo título es de
+    // este elemento (fuera secuelas, reacciones u otros títulos parecidos).
     let mut candidates: Vec<(String, &SearchResult)> = Vec::new();
     for r in videos.iter().chain(dates.iter()) {
-        if let Some(id) = youtube_id(&r.url).filter(|id| !candidates.iter().any(|(c, _)| c == id)) {
+        let Some(id) = youtube_id(&r.url).filter(|id| !candidates.iter().any(|(c, _)| c == id))
+        else {
+            continue;
+        };
+        // Si la búsqueda no da el título del vídeo, se pregunta a YouTube.
+        let video_title = if r.title.trim().is_empty() {
+            crate::trailers::youtube_title(http, &crate::trailers::oembed_url(), &id)
+                .await
+                .unwrap_or_default()
+        } else {
+            r.title.clone()
+        };
+        if crate::trailers::matches_any(kind, names, year, &video_title) {
             candidates.push((id, r));
         }
     }
@@ -1012,9 +1028,17 @@ mod live {
         .unwrap();
         println!("{info:?}");
         assert_eq!(info.source.as_deref(), Some(SEARCH_SOURCE));
-        let t = find_trailer(&http, &url, &model, "clave", kinds::GAME, "Hades II", None)
-            .await
-            .unwrap();
+        let t = find_trailer(
+            &http,
+            &url,
+            &model,
+            "clave",
+            kinds::GAME,
+            &["Hades II".into()],
+            None,
+        )
+        .await
+        .unwrap();
         println!("{t:?}");
     }
 }

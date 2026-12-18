@@ -24,6 +24,7 @@ mod psn;
 mod sources;
 mod steam;
 mod tmdb;
+mod trailers;
 mod ubisoft;
 mod update;
 mod xbox;
@@ -2719,26 +2720,78 @@ fn lookup_item(db: &Db, platform: &str, external_id: &str) -> AppResult<Item> {
     Err(AppError::Invalid("No encuentro ese elemento".into()))
 }
 
-/// Busca con el modelo local el tráiler de YouTube y la fecha de salida, y los guarda.
-/// La fecha exacta de la ficha (IGDB o TMDB) manda sobre la de la búsqueda. Si no encuentra
-/// algo, se mantiene lo que hubiera (por ejemplo un enlace puesto a mano).
+/// Tráiler oficial de la ficha: el de lanzamiento de IGDB en juegos, el de TMDB en series y
+/// películas. `None` si no hay ficha, clave o tráiler; los fallos de TMDB se ignoran.
+async fn official_trailer(state: &AppState, kind: &str, meta: Option<&GameMeta>) -> Option<String> {
+    let meta = meta?;
+    if kind == kinds::GAME {
+        return meta.videos.as_deref().and_then(trailers::best_igdb_trailer);
+    }
+    let key = state.db.get_setting(KEY_TMDB).ok().flatten()?;
+    if meta.igdb_id <= 0 {
+        return None;
+    }
+    state
+        .tmdb
+        .trailer(&state.http, &key, kind, meta.igdb_id)
+        .await
+        .ok()
+        .flatten()
+}
+
+/// Busca el tráiler de YouTube y la fecha de salida, y los guarda. El tráiler, por orden: el que
+/// puso el usuario (nunca se pisa), el oficial de la ficha y el que encuentre la búsqueda web,
+/// comprobando que el vídeo es de ese título. La fecha exacta de la ficha (IGDB o TMDB) manda
+/// sobre la de la búsqueda. Si no encuentra algo, se mantiene lo que hubiera.
 async fn search_trailer(
     state: &AppState,
     platform: &str,
     external_id: &str,
 ) -> AppResult<TrailerView> {
-    let engine = engine(&state.db)?;
-    if !engine.can_search() {
-        return Err(AppError::Invalid(
-            "Para buscar tráileres conecta la búsqueda de Ollama o usa Google Gemini en Ajustes → Modelo de IA".into(),
-        ));
-    }
     let item = lookup_item(&state.db, platform, external_id)?;
     let kind = kinds::kind_of(platform);
+    let manual = item.trailer_url.is_some() && state.db.trailer_is_manual(platform, external_id)?;
+    let official = if manual {
+        None
+    } else {
+        official_trailer(state, kind, item.meta.as_ref()).await
+    };
+    // Sin IA configurada (o sin clave) cuenta como «sin búsqueda web»: el oficial se guarda igual.
+    let engine = engine(&state.db).ok().filter(|e| e.can_search());
+    let Some(engine) = engine else {
+        let Some(url) = official else {
+            return Err(AppError::Invalid(
+                "Para buscar tráileres conecta la búsqueda de Ollama o usa Google Gemini en Ajustes → Modelo de IA".into(),
+            ));
+        };
+        // Sin búsqueda web no hay fecha nueva, pero el tráiler oficial sí se guarda.
+        let release_date = item
+            .meta
+            .as_ref()
+            .and_then(|m| m.release_date.clone())
+            .or(item.release_date);
+        state
+            .db
+            .set_trailer(platform, external_id, Some(&url), release_date.as_deref())?;
+        return Ok(TrailerView {
+            url: Some(url),
+            release_date,
+            early_access: item.early_access,
+        });
+    };
     let year = item.meta.as_ref().and_then(|m| m.release_year);
-    let found = engine
-        .find_trailer(&state.http, kind, &item.title, year)
-        .await?;
+    // Se busca con el nombre oficial de la ficha; el vídeo vale si coincide con ese o con el guardado.
+    let mut names: Vec<String> = item
+        .meta
+        .as_ref()
+        .map(|m| m.name.trim().to_owned())
+        .filter(|n| !n.is_empty())
+        .into_iter()
+        .collect();
+    if !names.contains(&item.title) {
+        names.push(item.title.clone());
+    }
+    let found = engine.find_trailer(&state.http, kind, &names, year).await?;
     let early_access =
         update_early_access(state, platform, external_id, found.early_access).await?;
     let exact = item.meta.as_ref().and_then(|m| m.release_date.clone());
@@ -2748,8 +2801,13 @@ async fn search_trailer(
     } else {
         exact.or(found.release_date).or(item.release_date)
     };
+    let url = if manual {
+        item.trailer_url
+    } else {
+        official.or(found.url).or(item.trailer_url)
+    };
     let view = TrailerView {
-        url: found.url.or(item.trailer_url),
+        url,
         release_date,
         early_access,
     };
@@ -2940,19 +2998,21 @@ async fn refresh(state: &AppState, platform: &str, external_id: &str) -> AppResu
             Err(e) => report.missing.push(format!("tráiler ({e})")),
         }
     } else {
-        report
-            .missing
-            .push("tráiler (conecta la búsqueda web (Ollama o Google Gemini) en Ajustes)".into());
+        // Sin búsqueda web, al menos el tráiler oficial de la ficha (IGDB o TMDB).
+        match search_trailer(state, &platform, &external_id).await {
+            Ok(t) if t.url.is_some() => report.updated.push("tráiler".into()),
+            _ => report.missing.push(
+                "tráiler (conecta la búsqueda web (Ollama o Google Gemini) en Ajustes)".into(),
+            ),
+        }
         if let Err(e) = update_early_access(state, &platform, &external_id, None).await {
             report.missing.push(format!("early access ({e})"));
         }
         if item.is_wish && exact.is_some() {
-            state.db.set_trailer(
-                &platform,
-                &external_id,
-                item.trailer_url.as_deref(),
-                exact.as_deref(),
-            )?;
+            let url = lookup_item(&state.db, &platform, &external_id)?.trailer_url;
+            state
+                .db
+                .set_trailer(&platform, &external_id, url.as_deref(), exact.as_deref())?;
         }
     }
     if kind == kinds::GAME {
@@ -2963,11 +3023,22 @@ async fn refresh(state: &AppState, platform: &str, external_id: &str) -> AppResu
         }
     }
     // Nombre oficial distinto del guardado (mayúsculas, signos, subtítulo…): se propone cambiarlo.
-    if !item.is_wish {
-        report.suggested_title = meta
-            .as_ref()
-            .map(|m| m.name.trim().to_owned())
-            .filter(|name| !name.is_empty() && name != item.title.trim());
+    // Cualquier nombre de la ficha vale, también el inglés: entonces no se propone nada.
+    if !item.is_wish
+        && let Some(m) = meta.as_mut()
+    {
+        let key = import_excel::normalize_title(&item.title);
+        // La ficha guardada no conserva sus otros nombres: se buscan con el título del usuario.
+        if m.aliases.is_empty()
+            && import_excel::normalize_title(&m.name) != key
+            && let Ok(found) = search_any(state, kind, &item.title, false).await
+            && let Some(same) = found
+                .into_iter()
+                .find(|c| c.igdb_id == m.igdb_id && igdb::is_alias(c, &item.title))
+        {
+            m.aliases = same.aliases;
+        }
+        report.suggested_title = igdb::suggested_title(m, &item.title);
     }
     let date = lookup_item(&state.db, &platform, &external_id)?.release_date;
     if date.is_some() {
@@ -3007,7 +3078,11 @@ fn set_trailer(
         &external_id,
         url.as_deref(),
         release_date.as_deref(),
-    )
+    )?;
+    // Puesto a mano: «Actualizar todo» ya no lo cambia. Si se borra, se vuelve a buscar.
+    state
+        .db
+        .set_trailer_manual(&platform, &external_id, url.is_some())
 }
 
 #[derive(Serialize)]
@@ -3165,6 +3240,10 @@ fn apply_fields(
         let url = f.trailer_url.clone().or(item.trailer_url);
         let date = f.release_date.clone().or(item.release_date);
         db.set_trailer(platform, external_id, url.as_deref(), date.as_deref())?;
+        if f.trailer_url.is_some() {
+            // Enlace dado por el usuario en el asistente: cuenta como puesto a mano.
+            db.set_trailer_manual(platform, external_id, true)?;
+        }
     }
     if f.early_access.is_some() {
         db.set_early_access(platform, external_id, f.early_access)?;

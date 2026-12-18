@@ -291,9 +291,15 @@ al resultado para comprobarlo.
 ### Tráileres y fechas de salida
 
 Con la misma clave de búsqueda web, el modelo local busca el tráiler en YouTube y la fecha de salida (o de estreno)
-de juegos, series y películas. El modelo solo elige entre los vídeos de YouTube que devuelve la búsqueda, así que no
-se inventa enlaces, pero puede escoger uno que no sea el oficial: en la ficha puedes buscar otra vez o pegar tú el
-enlace con **Editar**.
+de juegos, series y películas. El tráiler se elige en este orden:
+
+1. El que hayas pegado tú con **Editar** o con el asistente: **Actualizar todo** ya no lo cambia. Si lo borras, se
+   vuelve a buscar.
+2. El oficial de la ficha: el tráiler de lanzamiento de IGDB en juegos (nunca uno de un DLC o una actualización) y el
+   de TMDB en series y películas (en español si lo hay, si no en inglés). Este paso no necesita el modelo de IA.
+3. El que encuentre la búsqueda web, con el nombre oficial de la ficha. Solo vale un vídeo cuyo título en YouTube sea
+   de ese juego, serie o película: se descartan secuelas («Hades II» para «Hades»), versiones de otra época («Dune»
+   de 1984 para la de 2021), reacciones, reseñas y vídeos de otros títulos. Si ninguno vale, se queda el que hubiera.
 
 - En la ficha de cualquier juego, serie o película, **Actualizar todo** busca de una vez la ficha y la portada
   (si no las tiene), dónde verlo (series y películas), el tráiler y la fecha de salida. Cada parte va por su lado:
