@@ -1,7 +1,7 @@
 import { FormEvent, useMemo, useState } from "react";
 import { api, availability, isPcWish, modifiedText, money, priceText, regularAbove, AVAILABILITY_FILTERS, DEFAULT_CONSOLES, errorText, Game, isExcel, isOwn, Kind, platformsOf, openExternal, PLATFORM_LABELS, Wish, watchSummary } from "../api";
 import Cover from "./Cover";
-import { ReleaseLabel, TrailerPlayer } from "./Trailer";
+import { EarlyAccessBadge, ReleaseLabel, TrailerPlayer } from "./Trailer";
 import { InTopbar, PlusButton } from "./Topbar";
 import MultiFilter, { CheckFilter, passes } from "./MultiFilter";
 import { SearchBox } from "./SearchBox";
@@ -296,7 +296,10 @@ export default function Wishlist({ kind, wishes, games, onChanged, onError }: Pr
             onClick={() => w.storeUrl && openExternal(w.storeUrl)}
             onKeyDown={(e) => e.key === "Enter" && w.storeUrl && openExternal(w.storeUrl)}
           >
-            <Cover url={w.coverUrl} title={w.title} />
+            <div className="cover-box">
+              <Cover url={w.coverUrl} title={w.title} />
+              <EarlyAccessBadge kind={kind} earlyAccess={w.earlyAccess} />
+            </div>
             {w.storeUrl && (
               <span className="open-hint" aria-hidden>
                 ↗

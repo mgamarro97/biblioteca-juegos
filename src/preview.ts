@@ -41,6 +41,8 @@ const SAMPLE: State = {
     },
     sample("steam", "1030300", "Hollow Knight: Silksong", 8300, "completado_100", 2025, ["metroidvania"]),
     sample("steam", "2246340", "Monster Hunter Wilds", 2350, "completado", 2025, []),
+    // En early access: en la app lo dice la tienda de Steam al sincronizar.
+    { ...sample("steam", "2868840", "Slay the Spire 2", 1260, "jugando", null, []), earlyAccess: true, lastPlayed: daysAgo(1) },
     sample("manual", "nier automata", "NieR: Automata", 2085, "jugando", null, []),
     sample("manual", "alan wake 2", "Alan Wake 2", 0, "sin_empezar", null, []),
     // El original de 2005: el remake de 2023 en Deseados no sale como «Ya en tu biblioteca».
