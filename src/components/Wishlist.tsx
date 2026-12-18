@@ -28,6 +28,23 @@ const norm = (t: string) =>
     .replace(/[^\p{L}\p{N}]+/gu, " ")
     .trim();
 
+/** Año de una fecha de lanzamiento («2023», «2023-05» o «2023-05-12»), si la hay. */
+const yearOf = (d?: string | null) => {
+  const y = d ? parseInt(d.slice(0, 4), 10) : NaN;
+  return isNaN(y) ? null : y;
+};
+
+/**
+ * Un deseado ya está en la biblioteca si coincide el nombre y también la fecha de lanzamiento: así un remake
+ * («Resident Evil 4» de 2023) no se confunde con el original de 2005. Se compara el año con un año de margen,
+ * porque tiendas y regiones a veces dan fechas distintas; sin fecha en alguno de los dos, basta el nombre.
+ */
+function inLibrary(owned: Map<string, (number | null)[]>, w: Wish) {
+  const years = owned.get(norm(w.title));
+  if (!years) return false;
+  const y = yearOf(w.releaseDate);
+  return y === null || years.some((g) => g === null || Math.abs(g - y) <= 1);
+}
 
 /** Lo más barato en tienda oficial y en keyshop; el mínimo histórico, al pasar el ratón. */
 /** Cómo está un precio respecto a su mínimo histórico, al estilo de las etiquetas de gg.deals. */
@@ -100,10 +117,15 @@ export default function Wishlist({ kind, wishes, games, onChanged, onError }: Pr
 
   const platforms = useMemo(() => [...new Set(wishes.map((w) => source(w.platform)))].sort(), [wishes]);
   // Lo que solo está en el Excel es un registro de lo jugado, no prueba de que lo tengas.
-  const owned = useMemo(
-    () => new Set(games.filter((g) => platformsOf(g).some((p) => !isExcel(p))).map((g) => norm(g.title))),
-    [games],
-  );
+  const owned = useMemo(() => {
+    const m = new Map<string, (number | null)[]>();
+    for (const g of games) {
+      if (!platformsOf(g).some((p) => !isExcel(p))) continue;
+      const k = norm(g.title);
+      m.set(k, [...(m.get(k) ?? []), yearOf(g.releaseDate)]);
+    }
+    return m;
+  }, [games]);
   const q = query.trim().toLowerCase();
   const shown = useMemo(
     () =>
@@ -306,7 +328,7 @@ export default function Wishlist({ kind, wishes, games, onChanged, onError }: Pr
               </span>
               {!isGame && watchSummary(w.watch) && <span className="watch">{watchSummary(w.watch)}</span>}
               <ReleaseLabel date={w.releaseDate} kind={kind} earlyAccess={w.earlyAccess} compact />
-              {owned.has(norm(w.title)) && <span className="status s-completado">Ya en tu biblioteca</span>}
+              {inLibrary(owned, w) && <span className="status s-completado">Ya en tu biblioteca</span>}
               {w.notes && <span className="note">{w.notes}</span>}
               {w.trailerUrl && (
                 <span className="card-actions">

@@ -25,8 +25,10 @@ use crate::error::{AppError, AppResult};
 pub const PLATFORM: &str = "ubisoft";
 
 /// Aplicación de la web de Ubisoft Connect (pública, no identifica a nadie).
-const APP_ID: &str = "b8fde481-327d-4031-85ce-7c10a202a700";
-const GENOME_ID: &str = "fbd6791c-a6c6-4206-a75e-77234080b87b";
+/// Es la de la versión más reciente de la integración de GOG Galaxy: la anterior
+/// (`b8fde481-…`) inicia sesión pero ya no devuelve la biblioteca.
+const APP_ID: &str = "f35adcb5-1911-440c-b1c9-48fdc1701c68";
+const GENOME_ID: &str = "5b36b900-65d8-47f3-93c8-86bdaa48ab50";
 /// Página a la que salta el inicio de sesión al terminar. No existe (da 404): la app corta ese
 /// salto y lee la sesión desde la página de login.
 pub const READY_URL: &str = "https://connect.ubisoft.com/ready";
@@ -141,6 +143,9 @@ fn authed(rb: reqwest::RequestBuilder, s: &Session) -> reqwest::RequestBuilder {
             format!("Ubi_v1 t={}", s.ticket),
         )
         .header("Ubi-SessionId", &s.session_id)
+        // Los servicios de la web comprueban que la petición viene de Ubisoft Connect.
+        .header(reqwest::header::ORIGIN, "https://connect.ubisoft.com")
+        .header(reqwest::header::REFERER, "https://connect.ubisoft.com/")
 }
 
 const OWNED_QUERY: &str = "query AllGames { viewer { id ownedGames: games(filterBy: {isOwned: true}) \
@@ -150,6 +155,34 @@ const OWNED_QUERY: &str = "query AllGames { viewer { id ownedGames: games(filter
 pub struct Owned {
     pub space_id: String,
     pub title: String,
+}
+
+/// Explica por qué no llegó la biblioteca, con lo que diga Ubisoft (sus errores no siguen un
+/// formato único: GraphQL usa `errors`, el resto `message` y `errorCode`).
+pub fn library_error(status: reqwest::StatusCode, body: &Value, text: &str) -> AppError {
+    let detail = body
+        .pointer("/errors/0/message")
+        .or_else(|| body.get("message"))
+        .and_then(Value::as_str)
+        .map(str::to_owned)
+        .or_else(|| body.get("errorCode").map(|c| format!("código {c}")))
+        .unwrap_or_else(|| {
+            let t: String = text.split_whitespace().collect::<Vec<_>>().join(" ");
+            if t.is_empty() {
+                "respuesta vacía".into()
+            } else {
+                t.chars().take(160).collect()
+            }
+        });
+    let msg = format!(
+        "Ubisoft no devolvió la biblioteca (respuesta {}: {detail})",
+        status.as_u16()
+    );
+    if status == reqwest::StatusCode::UNAUTHORIZED {
+        AppError::Invalid(format!("{msg}. Vuelve a conectar Ubisoft en Ajustes"))
+    } else {
+        AppError::Service(msg)
+    }
 }
 
 /// Juegos con versión de PC. `ownedPlatformGroups` es una lista de grupos (listas) de plataformas.
@@ -340,23 +373,14 @@ pub async fn fetch_games(
         http.post(format!("{}/v1/profiles/me/uplay/graphql", api_base())),
         s,
     )
-    .json(&json!({"operationName": "AllGames", "variables": {}, "query": OWNED_QUERY}))
+    .json(&json!({"operationName": "AllGames", "variables": {"owned": true}, "query": OWNED_QUERY}))
     .send()
     .await?;
     let status = r.status();
-    let body: Value = r.json().await.map_err(|_| {
-        AppError::Service(format!(
-            "Ubisoft respondió con error {status} al leer la biblioteca"
-        ))
-    })?;
+    let text = r.text().await?;
+    let body: Value = serde_json::from_str(&text).unwrap_or(Value::Null);
     if body.pointer("/data/viewer").is_none_or(Value::is_null) {
-        let msg = body
-            .pointer("/errors/0/message")
-            .and_then(Value::as_str)
-            .unwrap_or("respuesta sin datos");
-        return Err(AppError::Service(format!(
-            "Ubisoft no devolvió la biblioteca ({msg})"
-        )));
+        return Err(library_error(status, &body, &text));
     }
     let owned = parse_owned(&body);
 
@@ -476,6 +500,32 @@ mod tests {
             "https://connect.ubisoft.com/login?nextUrl=https://connect.ubisoft.com/ready"
         )));
         assert!(capture_js("https://media-tracker.invalid/captura").contains("rememberMeTicket"));
+    }
+
+    #[test]
+    fn explains_missing_library() {
+        use reqwest::StatusCode;
+        let e = library_error(
+            StatusCode::FORBIDDEN,
+            &json!({"errorCode": 1100, "message": "Application not allowed", "httpCode": 403}),
+            "",
+        );
+        assert_eq!(
+            e.to_string(),
+            "Ubisoft no devolvió la biblioteca (respuesta 403: Application not allowed)"
+        );
+        let e = library_error(
+            StatusCode::OK,
+            &json!({"data": null, "errors": [{"message": "Cannot query field games"}]}),
+            "",
+        );
+        assert!(e.to_string().contains("Cannot query field games"));
+        let e = library_error(
+            StatusCode::BAD_GATEWAY,
+            &Value::Null,
+            "<html>\n Bad gateway </html>",
+        );
+        assert!(e.to_string().contains("502: <html> Bad gateway </html>"));
     }
 
     #[test]

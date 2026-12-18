@@ -19,6 +19,8 @@ Lo que ha ido cambiando en Media Tracker, de lo más nuevo a lo más antiguo.
 - **Lo que pides manda**: si corriges («no, quiero rol en primera persona»), todas cumplen lo nuevo, y como mucho una es de tus pendientes.
 - Fechas **equilibradas**: mezcla clásicos, de hace unos años y recientes (como mucho dos de la misma época).
 - Nueva sección **Ajustes → Recomendaciones** para elegir el idioma.
+- Cada recomendación trae su **portada** y, si lo tiene, **▶ Ver tráiler** (de IGDB en juegos y de TMDB en series y pelis).
+- Lo que te recomienda el chat al preguntarle («¿a qué juego esta tarde?») también se puede **apuntar con un clic**. Lo apuntado es tuyo: sincronizar las tiendas no lo borra.
 - **Un Copilot para cada categoría**, con su propia conversación y abierto o cerrado por separado. Si le preguntas algo y te vas a otra, la respuesta te espera al volver.
 
 ### Panel de inicio
@@ -27,6 +29,7 @@ Lo que ha ido cambiando en Media Tracker, de lo más nuevo a lo más antiguo.
 - Puedes **sumar tiempo** o **quitar elementos** desde el propio panel, y las ofertas abren gg.deals directamente.
 - Las ofertas muestran también el precio original para ver cuánto te ahorras.
 - Nuevo diseño en cuadrícula de 2×2 con cajas del mismo alto y barras de desplazamiento finas.
+- En **Próximos lanzamientos** puedes filtrar por **juegos, series o películas**, y cada tarjeta lleva su tipo bien visible con el color de su categoría.
 
 ### Avisos
 - **Campana de avisos** 🔔 junto a Ajustes: estrenos de tus deseados, capítulos nuevos y bajadas de precio.
@@ -74,6 +77,7 @@ Lo que ha ido cambiando en Media Tracker, de lo más nuevo a lo más antiguo.
 - Etiquetas y colores de precio comparados con el mínimo histórico, al estilo de gg.deals.
 - Fecha de salida y de la versión 1.0 de cada deseado.
 - Lo que solo está en tu Excel ya no cuenta como «Ya en tu biblioteca».
+- «Ya en tu biblioteca» mira también la **fecha de salida**: un remake ya no se confunde con el original del mismo nombre.
 
 ### Asistente y chat
 - La barra ✨ es ahora un botón flotante abajo a la izquierda (también con Ctrl+K).
@@ -85,6 +89,7 @@ Lo que ha ido cambiando en Media Tracker, de lo más nuevo a lo más antiguo.
 ### Ajustes y arreglos
 - Nuevas tiendas: **EA App** (juegos y horas) y **Ubisoft Connect** (juegos, y horas en los que las guardan).
 - Conectar **Ubisoft** ya no se queda en una página de error al terminar de iniciar sesión, y si EA no devuelve tus juegos la app te dice por qué.
+- Ubisoft vuelve a traer tu biblioteca y, si falla, el aviso dice qué ha respondido Ubisoft. Puede que tengas que conectarla otra vez.
 - Ajustes es una sola pantalla común para toda la app.
 - Nintendo vuelve a leer el historial desde su dirección nueva y explica mejor los fallos de conexión.
 - Actualizar la app ya no deja el instalador esperando.
@@ -94,6 +99,8 @@ Lo que ha ido cambiando en Media Tracker, de lo más nuevo a lo más antiguo.
 - En Ajustes → Actualizaciones ves cuántas **consultas a GitHub** te quedan esta hora y cuándo se renuevan.
 - Las series ya no pierden su **última temporada**: se cuentan bien las que salen por partes (como Lupin) y se vuelve a mirar la guía cuando sale una temporada nueva.
 - Los **juegos de Xbox vuelven a mostrar su portada**: salían en blanco porque Xbox las da con una dirección que la app bloqueaba.
+- Cuando hay una versión nueva, Ajustes → Actualizaciones te enseña **qué cambia** antes de instalarla, y el aviso de arriba trae un botón **Ver qué cambia**.
+- **Novedades** separa los cambios por cada versión publicada (0.3.190, 0.3.196…), no solo por 0.3.
 
 ## Versión 0.2
 
