@@ -20,6 +20,7 @@ import {
   sourceLabel,
   Status,
   Wish,
+  Key,
 } from "../api";
 import Cover from "./Cover";
 import { notify } from "./Notice";
@@ -35,7 +36,8 @@ interface Props {
   games: Game[];
   wishes: Wish[];
   onOpen: (t: OpenTarget) => void;
-  onChanged: () => Promise<void> | void;
+  /** Tras editar un elemento desde el panel: vuelve a leer solo ese. */
+  onItemChanged: (k: Key) => Promise<void> | void;
   onError: (e: string) => void;
 }
 
@@ -156,7 +158,7 @@ function daysUntil(date: string): number {
   return Math.ceil((new Date(`${date}T12:00:00`).getTime() - Date.now()) / 86400000);
 }
 
-export default function Dashboard({ games, wishes, onOpen, onChanged, onError }: Props) {
+export default function Dashboard({ games, wishes, onOpen, onItemChanged, onError }: Props) {
   // Lo quitado del panel se guarda en la base local; hasta que llega, no se oculta nada.
   const [hidden, setHidden] = useState<Set<string>>(new Set());
   useEffect(() => {
@@ -183,9 +185,10 @@ export default function Dashboard({ games, wishes, onOpen, onChanged, onError }:
 
   const setStatus = async (g: Game, status: Status, text: string) => {
     try {
-      await api.setStatus({ platform: g.platform, externalId: g.externalId }, status);
+      const k = { platform: g.platform, externalId: g.externalId };
+      await api.setStatus(k, status);
       notify("ok", `«${g.title}» ${text}.`);
-      await onChanged();
+      await onItemChanged(k);
     } catch (e) {
       onError(errorText(e));
     }
@@ -299,7 +302,7 @@ export default function Dashboard({ games, wishes, onOpen, onChanged, onError }:
                 onOpen={() => onOpen({ kind: "juego", tab: "biblioteca", id: keyOf(g) })}
                 onHide={() => hide(keyOf(g))}
                 onStatus={(s, text) => setStatus(g, s, text)}
-                onChanged={onChanged}
+                onChanged={() => onItemChanged({ platform: g.platform, externalId: g.externalId })}
                 onError={onError}
               />
             ))}
@@ -330,7 +333,7 @@ export default function Dashboard({ games, wishes, onOpen, onChanged, onError }:
                 onOpen={() => onOpen({ kind: "serie", tab: "biblioteca", id: keyOf(g) })}
                 onHide={() => hide(keyOf(g))}
                 onStatus={(s, text) => setStatus(g, s, text)}
-                onChanged={onChanged}
+                onChanged={() => onItemChanged({ platform: g.platform, externalId: g.externalId })}
                 onError={onError}
               />
             ))}

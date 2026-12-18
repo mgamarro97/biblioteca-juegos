@@ -23,6 +23,7 @@ import {
   launchTarget,
   refreshText,
   Tag,
+  Key,
 } from "../api";
 import Cover from "./Cover";
 import { ReleaseLabel, TrailerBox } from "./Trailer";
@@ -35,11 +36,14 @@ interface Props {
   game: Game;
   allTags: Tag[];
   onClose: () => void;
+  /** Recarga toda la biblioteca: para cambios que mueven otros elementos (nombre, quitar). */
   onChanged: () => Promise<void>;
+  /** Recarga solo este elemento: para todo lo demás. */
+  onItemChanged: (k: Key) => Promise<void>;
   onError: (e: string) => void;
 }
 
-export default function GameDetail({ kind, game, allTags, onClose, onChanged, onError }: Props) {
+export default function GameDetail({ kind, game, allTags, onClose, onChanged, onItemChanged, onError }: Props) {
   const isGame = kind === "juego";
   const installed = useInstalled();
   const canPlay = isGame && launchTarget(game, installed) != null;
@@ -82,7 +86,8 @@ export default function GameDetail({ kind, game, allTags, onClose, onChanged, on
   const saveName = () => {
     const t = editingName?.trim();
     setEditingName(null);
-    if (t && t !== game.title) run(() => api.renameItem(k, t));
+    // Con otro nombre puede juntarse con (o separarse de) el mismo juego de otra tienda.
+    if (t && t !== game.title) run(() => api.renameItem(k, t), true);
   };
   const [newTag, setNewTag] = useState("");
   const [searchText, setSearchText] = useState<string | null>(null);
@@ -115,7 +120,7 @@ export default function GameDetail({ kind, game, allTags, onClose, onChanged, on
       } else {
         notify(kind, `«${game.title}»: ${text}`);
       }
-      await onChanged();
+      await onItemChanged(k);
     } catch (e) {
       const text = errorText(e);
       if (open.current) setRefreshMsg({ kind: "error", text: `No se pudo actualizar: ${text}` });
@@ -144,10 +149,10 @@ export default function GameDetail({ kind, game, allTags, onClose, onChanged, on
       setSearchText(null);
     });
 
-  const run = async (f: () => Promise<void>) => {
+  const run = async (f: () => Promise<void>, all = false) => {
     try {
       await f();
-      await onChanged();
+      await (all ? onChanged() : onItemChanged(k));
     } catch (e) {
       onError(errorText(e));
     }
@@ -281,7 +286,7 @@ export default function GameDetail({ kind, game, allTags, onClose, onChanged, on
                 run(async () => {
                   await api.renameItem(k, suggested);
                   setSuggested(null);
-                })
+                }, true)
               }
             >
               Usar el nombre oficial
@@ -438,7 +443,7 @@ export default function GameDetail({ kind, game, allTags, onClose, onChanged, on
 
       {isGame && (
         <DetailSection title="Duración">
-          <HltbBox game={game} k={k} onChanged={onChanged} onError={onError} />
+          <HltbBox game={game} k={k} onChanged={() => onItemChanged(k)} onError={onError} />
         </DetailSection>
       )}
 
@@ -488,7 +493,7 @@ export default function GameDetail({ kind, game, allTags, onClose, onChanged, on
         trailerUrl={game.trailerUrl}
         videos={game.meta?.videos ?? []}
         releaseDate={game.releaseDate}
-        onChanged={onChanged}
+        onChanged={() => onItemChanged(k)}
         onError={onError}
       />
 
@@ -608,7 +613,7 @@ export default function GameDetail({ kind, game, allTags, onClose, onChanged, on
               run(async () => {
                 await api.deleteItem(k);
                 onClose();
-              })
+              }, true)
             }
           >
             Quitar

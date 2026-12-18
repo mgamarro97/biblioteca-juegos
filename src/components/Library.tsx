@@ -34,6 +34,7 @@ import {
   Tag,
   watchServices,
   watchSummary,
+  Key,
 } from "../api";
 import Cover from "./Cover";
 import { ReleaseLabel } from "./Trailer";
@@ -56,6 +57,8 @@ interface Props {
   games: Game[];
   tags: Tag[];
   onChanged: () => Promise<void>;
+  /** Tras editar un solo elemento: vuelve a leer solo ese. */
+  onItemChanged: (k: Key) => Promise<void>;
   onError: (e: string) => void;
   /** Ficha abierta al entrar (desde el panel de inicio). */
   /** Ficha que abrir al llegar desde el panel de inicio (un objeto nuevo por cada vez). */
@@ -112,6 +115,7 @@ export default function Library({
   games,
   tags,
   onChanged,
+  onItemChanged,
   onError,
   openRequest = null,
 }: Props) {
@@ -371,12 +375,12 @@ export default function Library({
           await api.setCompletedYear(k, new Date().getFullYear());
           notify("ok", `«${g.title}» terminada. ¡A por la siguiente!`);
         }
-        await onChanged();
+        await onItemChanged(k);
       } catch (e) {
         onError(errorText(e));
       }
     },
-    [onChanged, onError],
+    [onItemChanged, onError],
   );
   const current =
     games.find((g) => `${g.platform}:${g.externalId}` === selected) ?? null;
@@ -689,6 +693,7 @@ export default function Library({
           allTags={tags}
           onClose={() => setSelected(null)}
           onChanged={onChanged}
+          onItemChanged={onItemChanged}
           onError={onError}
         />
       )}

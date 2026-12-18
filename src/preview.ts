@@ -492,6 +492,12 @@ export async function previewInvoke<T>(cmd: string, args: Args = {}): Promise<T>
     case "list_games":
       // Copias: si se devolvieran los mismos objetos (cambiados en el sitio), las tarjetas memorizadas no se repintarían.
       return r(structuredClone(s.games).sort((a, b) => a.title.localeCompare(b.title, "es", { sensitivity: "base" })));
+    case "list_games_around": {
+      // La vista previa no junta tiendas: basta con el propio elemento (copiado, como arriba).
+      const keys = [{ platform: String(args.platform), externalId: String(args.externalId) }];
+      const games = s.games.filter((g) => g.platform === args.platform && g.externalId === args.externalId);
+      return r({ keys, games: structuredClone(games) });
+    }
     case "list_wishlist":
       return r(s.wishes);
     case "list_tags": {

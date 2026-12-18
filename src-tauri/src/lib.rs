@@ -138,7 +138,7 @@ struct Settings {
     consoles: Vec<&'static str>,
 }
 
-#[tauri::command]
+#[tauri::command(async)]
 fn get_settings(app: tauri::AppHandle, state: State<'_, AppState>) -> AppResult<Settings> {
     Ok(Settings {
         steam_api_key_set: state.db.get_setting(KEY_STEAM_API)?.is_some(),
@@ -369,7 +369,7 @@ async fn sync_achievements(
 }
 
 /// Página de Epic donde se inicia sesión y se copia el código.
-#[tauri::command]
+#[tauri::command(async)]
 fn epic_login_url() -> String {
     epic::login_url()
 }
@@ -398,7 +398,7 @@ async fn connect_epic(state: State<'_, AppState>, code: String) -> AppResult<Str
 }
 
 /// Olvida la sesión de Epic. Los juegos ya sincronizados se quedan.
-#[tauri::command]
+#[tauri::command(async)]
 fn disconnect_epic(state: State<'_, AppState>) -> AppResult<()> {
     for key in [KEY_EPIC_REFRESH, KEY_EPIC_ACCOUNT, KEY_EPIC_NAME] {
         state.db.delete_setting(key)?;
@@ -464,10 +464,69 @@ async fn sync_epic_now(state: &AppState) -> AppResult<SyncResult> {
     })
 }
 
-#[tauri::command]
+#[tauri::command(async)]
 fn list_games(state: State<'_, AppState>) -> AppResult<Vec<GameView>> {
     // El mismo juego en varias tiendas sale una vez, con las horas sumadas.
     Ok(sources::group(state.db.list_games()?))
+}
+
+#[derive(Serialize, Debug, PartialEq)]
+#[serde(rename_all = "camelCase")]
+struct Key {
+    platform: String,
+    external_id: String,
+}
+
+/// Lo que cambia en la biblioteca al editar un elemento: quita los de `keys` y pon `games`.
+#[derive(Serialize, Debug)]
+#[serde(rename_all = "camelCase")]
+struct GamesPatch {
+    keys: Vec<Key>,
+    games: Vec<GameView>,
+}
+
+/// Elementos que hay que volver a leer tras editar uno: él y, si es un juego de tienda, las
+/// demás tiendas con el mismo título (salen juntas y cuál manda depende del estado).
+fn group_keys(
+    titles: &[(String, String, String)],
+    platform: &str,
+    external_id: &str,
+) -> Vec<(String, String)> {
+    let target = (platform.to_owned(), external_id.to_owned());
+    let joins = |p: &str| kinds::kind_of(p) == kinds::GAME && !kinds::is_local_platform(p);
+    let title = titles
+        .iter()
+        .find(|(p, id, _)| p == platform && id == external_id)
+        .map(|(_, _, t)| import_excel::normalize_title(t));
+    match title {
+        Some(t) if joins(platform) => titles
+            .iter()
+            .filter(|(p, _, title)| joins(p) && import_excel::normalize_title(title) == t)
+            .map(|(p, id, _)| (p.clone(), id.clone()))
+            .collect(),
+        _ => vec![target],
+    }
+}
+
+/// Solo el elemento editado (y las tiendas con las que se junta), ya agrupado como en `list_games`.
+#[tauri::command(async)]
+fn list_games_around(
+    state: State<'_, AppState>,
+    platform: String,
+    external_id: String,
+) -> AppResult<GamesPatch> {
+    let keys = group_keys(&state.db.list_titles()?, &platform, &external_id);
+    let games = sources::group(state.db.list_games_by_keys(&keys)?);
+    Ok(GamesPatch {
+        keys: keys
+            .into_iter()
+            .map(|(platform, external_id)| Key {
+                platform,
+                external_id,
+            })
+            .collect(),
+        games,
+    })
 }
 
 /// Una tienda ha cerrado la sesión: se olvida para que Ajustes pida conectar de nuevo.
@@ -489,7 +548,7 @@ async fn connect_psn(state: State<'_, AppState>, npsso: String) -> AppResult<()>
         .set_setting(KEY_PSN_REFRESH, &session.refresh_token)
 }
 
-#[tauri::command]
+#[tauri::command(async)]
 fn disconnect_psn(state: State<'_, AppState>) -> AppResult<()> {
     state.db.delete_setting(KEY_PSN_REFRESH)
 }
@@ -551,7 +610,7 @@ async fn sync_psn_now(state: &AppState) -> AppResult<SyncResult> {
 // ---------- Nintendo ----------
 
 /// Página de inicio de sesión de Nintendo. Guarda el estado hasta que vuelva el enlace.
-#[tauri::command]
+#[tauri::command(async)]
 fn nintendo_login_url(state: State<'_, AppState>) -> AppResult<String> {
     let (url, st, verifier) = nintendo::login_url()?;
     state.db.set_setting(
@@ -585,7 +644,7 @@ async fn connect_nintendo(state: State<'_, AppState>, link: String) -> AppResult
     state.db.delete_setting(KEY_NINTENDO_PENDING)
 }
 
-#[tauri::command]
+#[tauri::command(async)]
 fn disconnect_nintendo(state: State<'_, AppState>) -> AppResult<()> {
     state.db.delete_setting(KEY_NINTENDO_SESSION)
 }
@@ -642,7 +701,7 @@ async fn connect_xbox(state: State<'_, AppState>, code: xbox::DeviceCode) -> App
     Ok(name)
 }
 
-#[tauri::command]
+#[tauri::command(async)]
 fn disconnect_xbox(state: State<'_, AppState>) -> AppResult<()> {
     for key in [KEY_XBOX_REFRESH, KEY_XBOX_NAME, KEY_XBOX_PLAYED] {
         state.db.delete_setting(key)?;
@@ -783,7 +842,7 @@ async fn connect_ea(app: tauri::AppHandle, state: State<'_, AppState>) -> AppRes
 }
 
 /// Olvida la sesión de EA. Los juegos ya sincronizados se quedan.
-#[tauri::command]
+#[tauri::command(async)]
 fn disconnect_ea(state: State<'_, AppState>) -> AppResult<()> {
     for key in [KEY_EA_COOKIES, KEY_EA_NAME] {
         state.db.delete_setting(key)?;
@@ -868,7 +927,7 @@ fn save_ubisoft_session(db: &Db, s: &ubisoft::Session, remember: &str) -> AppRes
 }
 
 /// Olvida la sesión de Ubisoft. Los juegos ya sincronizados se quedan.
-#[tauri::command]
+#[tauri::command(async)]
 fn disconnect_ubisoft(state: State<'_, AppState>) -> AppResult<()> {
     for key in [KEY_UBISOFT_REMEMBER, KEY_UBISOFT_NAME] {
         state.db.delete_setting(key)?;
@@ -926,17 +985,17 @@ async fn sync_ubisoft_now(state: &AppState) -> AppResult<SyncResult> {
     })
 }
 
-#[tauri::command]
+#[tauri::command(async)]
 fn list_wishlist(state: State<'_, AppState>) -> AppResult<Vec<WishView>> {
     state.db.list_wishlist()
 }
 
-#[tauri::command]
+#[tauri::command(async)]
 fn list_tags(state: State<'_, AppState>) -> AppResult<Vec<TagView>> {
     state.db.list_tags()
 }
 
-#[tauri::command]
+#[tauri::command(async)]
 fn set_status(
     state: State<'_, AppState>,
     platform: String,
@@ -948,7 +1007,7 @@ fn set_status(
         .set_status(&platform, &external_id, status.as_deref())
 }
 
-#[tauri::command]
+#[tauri::command(async)]
 fn set_completed_year(
     state: State<'_, AppState>,
     platform: String,
@@ -958,7 +1017,7 @@ fn set_completed_year(
     state.db.set_completed_year(&platform, &external_id, year)
 }
 
-#[tauri::command]
+#[tauri::command(async)]
 fn set_manual_hours(
     state: State<'_, AppState>,
     platform: String,
@@ -978,13 +1037,13 @@ fn parse_home_hidden(raw: Option<String>) -> Vec<String> {
         .unwrap_or_default()
 }
 
-#[tauri::command]
+#[tauri::command(async)]
 fn get_home_hidden(state: State<'_, AppState>) -> AppResult<Vec<String>> {
     Ok(parse_home_hidden(state.db.get_setting(KEY_HOME_HIDDEN)?))
 }
 
 /// Guarda la lista entera: el panel la manda ya con el elemento añadido o quitado.
-#[tauri::command]
+#[tauri::command(async)]
 fn set_home_hidden(state: State<'_, AppState>, keys: Vec<String>) -> AppResult<()> {
     let mut keys = keys;
     keys.sort();
@@ -993,7 +1052,7 @@ fn set_home_hidden(state: State<'_, AppState>, keys: Vec<String>) -> AppResult<(
     state.db.set_setting(KEY_HOME_HIDDEN, &json)
 }
 
-#[tauri::command]
+#[tauri::command(async)]
 fn set_notes(
     state: State<'_, AppState>,
     platform: String,
@@ -1005,7 +1064,7 @@ fn set_notes(
         .set_notes(&platform, &external_id, notes.as_deref())
 }
 
-#[tauri::command]
+#[tauri::command(async)]
 fn add_tag(
     state: State<'_, AppState>,
     platform: String,
@@ -1015,7 +1074,7 @@ fn add_tag(
     state.db.add_tag(&platform, &external_id, &tag)
 }
 
-#[tauri::command]
+#[tauri::command(async)]
 fn remove_tag(
     state: State<'_, AppState>,
     platform: String,
@@ -1037,7 +1096,7 @@ fn read_excel(path: &str) -> AppResult<Vec<xlsx::Sheet>> {
     Ok(sheets)
 }
 
-#[tauri::command]
+#[tauri::command(async)]
 fn preview_excel_import(state: State<'_, AppState>, path: String) -> AppResult<ImportPreview> {
     let sheets = read_excel(&path)?;
     Ok(import_excel::build_preview(
@@ -1046,7 +1105,7 @@ fn preview_excel_import(state: State<'_, AppState>, path: String) -> AppResult<I
     ))
 }
 
-#[tauri::command]
+#[tauri::command(async)]
 fn apply_excel_import(
     state: State<'_, AppState>,
     path: String,
@@ -1587,7 +1646,7 @@ fn save_meta(
     Ok(())
 }
 
-#[tauri::command]
+#[tauri::command(async)]
 fn clear_metadata(
     state: State<'_, AppState>,
     platform: String,
@@ -1596,7 +1655,7 @@ fn clear_metadata(
     state.db.clear_meta(&platform, &external_id)
 }
 
-#[tauri::command]
+#[tauri::command(async)]
 fn set_progress(
     state: State<'_, AppState>,
     platform: String,
@@ -1609,7 +1668,7 @@ fn set_progress(
         .set_progress(&platform, &external_id, season, episode)
 }
 
-#[tauri::command]
+#[tauri::command(async)]
 fn set_console(
     state: State<'_, AppState>,
     platform: String,
@@ -1640,7 +1699,7 @@ struct MetaCandidates {
 }
 
 /// Series y películas sin ficha con candidatos pendientes de elegir.
-#[tauri::command]
+#[tauri::command(async)]
 fn list_meta_candidates(state: State<'_, AppState>) -> AppResult<Vec<MetaCandidates>> {
     let pending = state.db.pending_candidates()?;
     if pending.is_empty() {
@@ -1669,7 +1728,7 @@ fn list_meta_candidates(state: State<'_, AppState>) -> AppResult<Vec<MetaCandida
 }
 
 /// El usuario dice que no es ninguna de las fichas propuestas: no se vuelven a proponer.
-#[tauri::command]
+#[tauri::command(async)]
 fn dismiss_meta_candidates(
     state: State<'_, AppState>,
     platform: String,
@@ -1752,7 +1811,7 @@ async fn fetch_missing_metadata(
 
 /// Quita un deseado. Los añadidos a mano se borran; los de una tienda se ocultan para que
 /// no vuelvan al sincronizar.
-#[tauri::command]
+#[tauri::command(async)]
 fn remove_wish(state: State<'_, AppState>, platform: String, external_id: String) -> AppResult<()> {
     if kinds::is_local_platform(&platform) {
         return state.db.remove_manual_wish(&platform, &external_id);
@@ -1768,7 +1827,7 @@ fn remove_wish(state: State<'_, AppState>, platform: String, external_id: String
 }
 
 /// Cambia el nombre de un título de la biblioteca (por ejemplo, al nombre oficial de su ficha).
-#[tauri::command]
+#[tauri::command(async)]
 fn rename_item(
     state: State<'_, AppState>,
     platform: String,
@@ -1779,13 +1838,13 @@ fn rename_item(
 }
 
 /// Lo que se ha quitado de las vistas, para poder recuperarlo.
-#[tauri::command]
+#[tauri::command(async)]
 fn list_hidden(state: State<'_, AppState>) -> AppResult<Vec<db::HiddenItem>> {
     state.db.list_hidden()
 }
 
 /// Vuelve a mostrar un elemento quitado.
-#[tauri::command]
+#[tauri::command(async)]
 fn restore_item(
     state: State<'_, AppState>,
     platform: String,
@@ -1817,7 +1876,7 @@ async fn add_item(state: State<'_, AppState>, kind: String, title: String) -> Ap
 
 /// Quita un elemento de la biblioteca. Los añadidos a mano se borran; los de una tienda o del
 /// Excel se ocultan, para que no vuelvan al sincronizar ni al reimportar.
-#[tauri::command]
+#[tauri::command(async)]
 fn delete_item(state: State<'_, AppState>, platform: String, external_id: String) -> AppResult<()> {
     if platform.starts_with("propio_") {
         return state.db.delete_game(&platform, &external_id);
@@ -1834,7 +1893,7 @@ struct ItemKey {
 }
 
 /// Quita varios elementos de golpe, con las mismas reglas que `delete_item`. Devuelve cuántos se quitaron.
-#[tauri::command]
+#[tauri::command(async)]
 fn delete_items(state: State<'_, AppState>, items: Vec<ItemKey>) -> AppResult<usize> {
     remove_items(&state.db, &items)
 }
@@ -1926,7 +1985,7 @@ async fn save_tmdb_settings(state: State<'_, AppState>, key: String) -> AppResul
 }
 
 /// Enlaza a mano los juegos del Excel con los de las tiendas ya sincronizadas.
-#[tauri::command]
+#[tauri::command(async)]
 fn link_excel_games(state: State<'_, AppState>) -> AppResult<usize> {
     import_excel::reconcile(&state.db)
 }
@@ -2043,7 +2102,7 @@ fn search_available(db: &Db) -> AppResult<bool> {
 }
 
 /// Elige el proveedor del modelo: "ollama" o "google".
-#[tauri::command]
+#[tauri::command(async)]
 fn set_ai_provider(state: State<'_, AppState>, provider: String) -> AppResult<()> {
     match provider.as_str() {
         ai::OLLAMA | ai::GOOGLE => state.db.set_setting(KEY_AI_PROVIDER, &provider),
@@ -2082,7 +2141,7 @@ async fn save_gemini_settings(
 }
 
 /// Uso de Gemini hoy, contado por la app, y los límites que Google ha indicado.
-#[tauri::command]
+#[tauri::command(async)]
 fn gemini_usage(state: State<'_, AppState>) -> AppResult<db::GeminiUsage> {
     let model = state
         .db
@@ -2226,29 +2285,29 @@ fn alerts_config(db: &Db) -> AppResult<alerts::Config> {
         .unwrap_or_default())
 }
 
-#[tauri::command]
+#[tauri::command(async)]
 fn get_alerts_config(state: State<'_, AppState>) -> AppResult<alerts::Config> {
     alerts_config(&state.db)
 }
 
-#[tauri::command]
+#[tauri::command(async)]
 fn save_alerts_config(state: State<'_, AppState>, config: alerts::Config) -> AppResult<()> {
     state
         .db
         .set_setting(KEY_ALERTS, &serde_json::to_string(&config)?)
 }
 
-#[tauri::command]
+#[tauri::command(async)]
 fn list_alerts(state: State<'_, AppState>) -> AppResult<Vec<db::AlertView>> {
     state.db.list_alerts()
 }
 
-#[tauri::command]
+#[tauri::command(async)]
 fn mark_alerts_read(state: State<'_, AppState>) -> AppResult<()> {
     state.db.mark_alerts_read()
 }
 
-#[tauri::command]
+#[tauri::command(async)]
 fn clear_alerts(state: State<'_, AppState>) -> AppResult<()> {
     state.db.hide_alerts()
 }
@@ -3061,7 +3120,7 @@ async fn find_trailer(
 }
 
 /// Pone a mano el tráiler (cualquier enlace de YouTube) y la fecha de salida.
-#[tauri::command]
+#[tauri::command(async)]
 fn set_trailer(
     state: State<'_, AppState>,
     platform: String,
@@ -3589,7 +3648,7 @@ async fn backlog_chat(
 }
 
 /// Conversación de un chat: la indicada (y pasa a ser la de en curso) o, sin indicar, la de en curso.
-#[tauri::command]
+#[tauri::command(async)]
 fn chat_load(
     state: State<'_, AppState>,
     mode: Option<String>,
@@ -3607,18 +3666,18 @@ fn chat_load(
     Ok(db::ChatThread { id, messages })
 }
 
-#[tauri::command]
+#[tauri::command(async)]
 fn chat_list(state: State<'_, AppState>, mode: Option<String>) -> AppResult<Vec<db::ChatSummary>> {
     state.db.list_chats(&chat_mode(mode))
 }
 
 /// «Empezar de cero»: la conversación actual se queda entre las anteriores.
-#[tauri::command]
+#[tauri::command(async)]
 fn chat_new(state: State<'_, AppState>, mode: Option<String>) -> AppResult<()> {
     state.db.set_current_chat(&chat_mode(mode), None)
 }
 
-#[tauri::command]
+#[tauri::command(async)]
 fn chat_delete(state: State<'_, AppState>, mode: Option<String>, chat_id: i64) -> AppResult<()> {
     let mode = chat_mode(mode);
     if state.db.current_chat(&mode)? == Some(chat_id) {
@@ -3628,7 +3687,7 @@ fn chat_delete(state: State<'_, AppState>, mode: Option<String>, chat_id: i64) -
 }
 
 /// Pasa a la base la conversación que guardaban versiones anteriores solo en la ventana.
-#[tauri::command]
+#[tauri::command(async)]
 fn chat_import(
     state: State<'_, AppState>,
     mode: Option<String>,
@@ -3758,6 +3817,7 @@ pub fn run() {
             check_alerts,
             sync_prices,
             list_games,
+            list_games_around,
             list_wishlist,
             list_tags,
             set_status,
@@ -3816,6 +3876,57 @@ pub fn run() {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn edited_item_brings_its_other_stores() {
+        let t = |p: &str, id: &str, title: &str| (p.to_owned(), id.to_owned(), title.to_owned());
+        let titles = vec![
+            t("steam", "1", "Hades"),
+            t("epic", "a", "HADES"),
+            t("manual", "hades", "Hades"),
+            t("steam", "2", "Celeste"),
+            t("propio_serie", "hades", "Hades"),
+        ];
+        let keys = group_keys(&titles, "epic", "a");
+        assert_eq!(
+            keys,
+            vec![("steam".into(), "1".into()), ("epic".into(), "a".into())]
+        );
+        // Lo local y las series van solos, y lo que ya no está también (para quitarlo).
+        assert_eq!(
+            group_keys(&titles, "propio_serie", "hades"),
+            vec![("propio_serie".into(), "hades".into())]
+        );
+        assert_eq!(
+            group_keys(&titles, "steam", "borrado"),
+            vec![("steam".into(), "borrado".into())]
+        );
+    }
+
+    #[test]
+    fn patch_after_editing_one_store_of_a_joined_game() {
+        let db = Db::open_in_memory().unwrap();
+        let g = |id: &str, title: &str, mins: i64| db::SyncedGame {
+            external_id: id.into(),
+            title: title.into(),
+            playtime_minutes: mins,
+            last_played: None,
+            cover_url: None,
+        };
+        db.replace_games("steam", &[g("1", "Hades", 60), g("2", "Celeste", 30)])
+            .unwrap();
+        db.replace_games("epic", &[g("a", "Hades", 120)]).unwrap();
+
+        let keys = group_keys(&db.list_titles().unwrap(), "epic", "a");
+        assert_eq!(keys.len(), 2);
+        let games = sources::group(db.list_games_by_keys(&keys).unwrap());
+        // Sale una sola vez, con las horas de las dos tiendas, como en la lista completa.
+        assert_eq!(games.len(), 1);
+        assert_eq!(games[0].playtime_minutes, 180);
+        assert_eq!(games[0].sources.len(), 2);
+        assert!(games.iter().all(|g| g.title != "Celeste"));
+        assert_eq!(db.list_games().unwrap().len(), 3);
+    }
 
     #[test]
     fn chat_context_keeps_last_messages_starting_with_user() {
