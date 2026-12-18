@@ -173,11 +173,11 @@ export function newEpisodeDate(g: Pick<Game, "status" | "episodes">, date: strin
   return date;
 }
 
-/** "T5 anunciada · mar 2027" (mes y año para que quepa en la tarjeta); con fecha pasada o sin ella, solo
- * "T5 anunciada". */
+/** "T5 · 5 mar 2027" con fecha exacta, "T5 · mar 2027" si solo se sabe el mes; con fecha pasada o sin
+ * ella, solo "T5". */
 export function announcedLabel(up: { number: number; airDate: string | null }): string {
-  const date = up.airDate && up.airDate >= todayIso().slice(0, up.airDate.length) ? shortDate(up.airDate.slice(0, 7)) : null;
-  return `T${up.number} anunciada${date ? ` · ${date}` : ""}`;
+  const date = up.airDate && up.airDate >= todayIso().slice(0, up.airDate.length) ? shortDate(up.airDate) : null;
+  return `T${up.number}${date ? ` · ${date}` : ""}`;
 }
 
 const todayIso = () => new Date().toLocaleDateString("sv-SE");
