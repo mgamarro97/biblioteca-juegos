@@ -155,11 +155,12 @@ impl Engine {
         }
     }
 
+    /// `names`: el nombre con el que se busca y los demás con los que vale un vídeo.
     pub async fn find_trailer(
         &self,
         http: &reqwest::Client,
         kind: &str,
-        title: &str,
+        names: &[String],
         year: Option<i64>,
     ) -> AppResult<Trailer> {
         match self {
@@ -167,10 +168,10 @@ impl Engine {
                 url,
                 model,
                 search_key: Some(k),
-            } => ollama::find_trailer(http, url, model, k, kind, title, year).await,
+            } => ollama::find_trailer(http, url, model, k, kind, names, year).await,
             Engine::Ollama { .. } => Err(Self::no_search()),
             Engine::Gemini { key, model } => {
-                gemini::find_trailer(http, key, model, kind, title, year).await
+                gemini::find_trailer(http, key, model, kind, names, year).await
             }
         }
     }
