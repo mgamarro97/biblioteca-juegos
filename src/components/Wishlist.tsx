@@ -3,7 +3,7 @@ import { api, availability, compareRelease, isPcWish, modifiedText, priceNumber,
 import Cover from "./Cover";
 import DealPrices from "./DealPrices";
 import WishDetail from "./WishDetail";
-import { EarlyAccessBadge, ReleaseLabel, TrailerPlayer } from "./Trailer";
+import { EarlyAccessBadge, hasReleaseBand, ReleaseBand, ReleaseLabel, TrailerPlayer } from "./Trailer";
 import { InTopbar, PlusButton } from "./Topbar";
 import MultiFilter, { CheckFilter, passes, SortMenu, type SortOption } from "./MultiFilter";
 import { SearchBox } from "./SearchBox";
@@ -324,6 +324,7 @@ export default function Wishlist({ kind, wishes, games, onChanged, onError }: Pr
             <div className="cover-box">
               <Cover url={w.coverUrl} title={w.title} />
               <EarlyAccessBadge kind={kind} earlyAccess={w.earlyAccess} />
+              {hasReleaseBand(w.releaseDate, kind, w.earlyAccess) && <ReleaseBand date={w.releaseDate!} kind={kind} />}
             </div>
             {w.storeUrl && (
               <button
@@ -363,7 +364,9 @@ export default function Wishlist({ kind, wishes, games, onChanged, onError }: Pr
                   <span aria-hidden="true">★</span> {formatRating(w.meta?.rating)}
                 </span>
               )}
-              <ReleaseLabel date={w.releaseDate} kind={kind} earlyAccess={w.earlyAccess} compact />
+              {!hasReleaseBand(w.releaseDate, kind, w.earlyAccess) && (
+                <ReleaseLabel date={w.releaseDate} kind={kind} earlyAccess={w.earlyAccess} compact />
+              )}
               {inLibrary(owned, w) && <span className="status s-completado">Ya en tu biblioteca</span>}
               {w.notes && <span className="note">{w.notes}</span>}
               {w.trailerUrl && (
