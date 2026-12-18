@@ -46,6 +46,7 @@ Lo que ha ido cambiando en Media Tracker, de lo más nuevo a lo más antiguo.
 - **Novedades**: este registro de cambios, en un icono nuevo al lado de Ajustes.
 
 ### Biblioteca
+- La **nota** va ahora sobre la portada, arriba a la derecha, en todas las tarjetas: Biblioteca, Deseados y el inicio. Ya no hace falta ordenar por nota para verla.
 - Filtro por **nota** de IGDB o TMDB («8 o más»…): mientras filtras u ordenas por nota, cada tarjeta la enseña.
 - Los órdenes van **en los dos sentidos**: vuelve a pulsar el elegido, o la flecha de al lado, para darle la vuelta.
 - La **X de la búsqueda** se ve siempre que hay algo escrito, sin tener que pasar el ratón por encima (también en Deseados).

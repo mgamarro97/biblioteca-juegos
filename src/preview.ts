@@ -156,6 +156,7 @@ const SAMPLE: State = {
       storeLabel: null,
       console: null,
       notes: null,
+      meta: ratedMeta("Elden Ring", 94.1),
       deal: { url: "https://gg.deals/game/elden-ring/", retail: "23.99", keyshop: "19.50", histRetail: "23.99", histKeyshop: "17.10", currency: "EUR" },
     },
     {
@@ -173,6 +174,7 @@ const SAMPLE: State = {
       storeLabel: null,
       console: null,
       notes: null,
+      meta: ratedMeta("Red Dead Redemption 2", 92.6),
       deal: { url: "https://gg.deals/game/red-dead-redemption-2/", retail: "19.79", keyshop: "14.20", histRetail: "17.99", histKeyshop: "12.90", currency: "EUR" },
     },
     // Deseados que salen pronto, para ver «Próximos lanzamientos» del panel de inicio.
