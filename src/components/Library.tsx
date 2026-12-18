@@ -11,6 +11,7 @@ import {
   effectiveMinutes,
   errorText,
   formatHours,
+  formatRating,
   allAchievements,
   nextStep,
   shortDate,
@@ -41,7 +42,7 @@ import { EarlyAccessBadge, ReleaseLabel } from "./Trailer";
 import GameDetail from "./GameDetail";
 import { InTopbar, PlusButton } from "./Topbar";
 import { useViewActiveRef } from "./KeepAlive";
-import MultiFilter, { CheckFilter, passes } from "./MultiFilter";
+import MultiFilter, { CheckFilter, ChoiceFilter, passes, SortMenu, type SortOption } from "./MultiFilter";
 import { useIncremental } from "../hooks/useIncremental";
 import { playGame, useInstalled } from "../hooks/useInstalled";
 import { notify } from "./Notice";
@@ -50,7 +51,30 @@ import { SearchBox } from "./SearchBox";
 /** Opción «Sin…» de los filtros de casillas (no choca con ningún valor real). */
 const NONE = "_none";
 
-type Sort = "titulo" | "horas" | "anio" | "reciente" | "modificado";
+type Sort = "titulo" | "horas" | "anio" | "reciente" | "modificado" | "nota";
+
+/** Criterios de orden con cómo se lee cada sentido (normal e invertido). */
+const SORTS: (SortOption<Sort> & { games?: true })[] = [
+  { id: "titulo", label: "Título", ways: ["A → Z", "Z → A"] },
+  { id: "horas", label: "Horas", ways: ["Más horas primero", "Menos horas primero"], games: true },
+  { id: "nota", label: "Nota", ways: ["Mejor nota primero", "Peor nota primero"] },
+  { id: "anio", label: "Año de completado", ways: ["Más reciente primero", "Más antiguo primero"] },
+  { id: "reciente", label: "Última vez jugado", ways: ["Lo último primero", "Lo más antiguo primero"], games: true },
+  { id: "modificado", label: "Última modificación", ways: ["Lo último primero", "Lo más antiguo primero"] },
+];
+
+/** Notas mínimas del filtro, sobre 10. */
+const MIN_RATINGS: [number, string][] = [9, 8, 7, 6, 5].map((n) => [n, `${n} o más`]);
+
+/** Compara por un número de mayor a menor (o al revés); sin dato va siempre al final, en los dos sentidos. */
+function byNumber(get: (g: Game) => number | null | undefined, reversed: boolean) {
+  return (a: Game, b: Game) => {
+    const x = get(a) || null;
+    const y = get(b) || null;
+    if (x == null || y == null) return x == null ? (y == null ? 0 : 1) : -1;
+    return reversed ? x - y : y - x;
+  };
+}
 
 interface Props {
   kind: Kind;
@@ -210,6 +234,12 @@ export default function Library({
     }
   };
   const [sort, setSort] = useRemembered<Sort>(mem("sort"), kind === "juego" ? "reciente" : "titulo");
+  // Al revés de su sentido normal (A → Z, más horas, lo más reciente, mejor nota…).
+  const [reversed, setReversed] = useRemembered<boolean>(mem("sortReversed"), false);
+  // Nota mínima sobre 10 (0 = sin filtro). Lo que no tiene nota no pasa el filtro.
+  const [minRating, setMinRating] = useRemembered<number>(mem("minRating"), 0);
+  // Mientras se filtra u ordena por nota, cada tarjeta la enseña.
+  const showRating = minRating > 0 || sort === "nota";
   const viewActive = useViewActiveRef();
   const [selected, setSelected] = useState<string | null>(openRequest?.id ?? null);
   // La biblioteca ya no se desmonta al cambiar de categoría: abrir desde el inicio llega como petición.
@@ -247,6 +277,7 @@ export default function Library({
         passes(status, g.status ? [g.status] : [], NONE) &&
         (availOnly.length === 0 || availOnly.includes(availability(g))) &&
         (!onlyInstalled || launchTarget(g, installed) != null) &&
+        (!minRating || (g.meta?.rating ?? -1) >= minRating * 10) &&
         (!backlog || inBacklog(g)),
     );
     const byTitle = (a: Game, b: Game) =>
@@ -260,27 +291,25 @@ export default function Library({
       (a, b) =>
         sectionRank(b) - sectionRank(a) || (sectionOf(a) === PROXIMAMENTE ? byPremiere(a, b) : 0),
     );
-  }, [games, query, platform, consoleF, service, status, sort, avail, installed, isGame, backlog]);
+  }, [games, query, platform, consoleF, service, status, sort, reversed, minRating, avail, installed, isGame, backlog]);
 
+  // A igualdad, siempre por título de la A a la Z.
   function sortList(list: Game[], byTitle: (a: Game, b: Game) => number): Game[] {
+    const by = (cmp: (a: Game, b: Game) => number) => list.sort((a, b) => cmp(a, b) || byTitle(a, b));
     switch (sort) {
       case "modificado":
-        return list.sort((a, b) => (b.modifiedAt ?? 0) - (a.modifiedAt ?? 0) || byTitle(a, b));
+        return by(byNumber((g) => g.modifiedAt, reversed));
       case "horas":
-        return list.sort(
-          (a, b) => effectiveMinutes(b) - effectiveMinutes(a) || byTitle(a, b),
-        );
+        // Cero horas es un dato (no jugado), no una falta de dato.
+        return by((a, b) => (effectiveMinutes(b) - effectiveMinutes(a)) * (reversed ? -1 : 1));
       case "anio":
-        return list.sort(
-          (a, b) =>
-            (b.completedYear ?? 0) - (a.completedYear ?? 0) || byTitle(a, b),
-        );
+        return by(byNumber((g) => g.completedYear, reversed));
       case "reciente":
-        return list.sort(
-          (a, b) => lastPlayedKey(b) - lastPlayedKey(a) || byTitle(a, b),
-        );
+        return by(byNumber(lastPlayedKey, reversed));
+      case "nota":
+        return by(byNumber((g) => g.meta?.rating, reversed));
       default:
-        return list.sort(byTitle);
+        return list.sort((a, b) => byTitle(a, b) * (reversed ? -1 : 1));
     }
   }
 
@@ -554,21 +583,25 @@ export default function Library({
               hidden={status}
               onChange={setStatus}
             />
+            <ChoiceFilter
+              label="Nota"
+              none={[0, "Cualquiera"]}
+              options={MIN_RATINGS}
+              value={minRating}
+              onChange={setMinRating}
+            />
             {isGame && (
               <MultiFilter label="Más filtros" options={moreFilters} selected={avail} onChange={setAvail} />
             )}
-            <select
+            <SortMenu
+              options={SORTS.filter((o) => isGame || !o.games)}
               value={sort}
-              onChange={(e) => setSort(e.target.value as Sort)}
-            >
-              <option value="titulo">Orden: título</option>
-              {isGame && <option value="horas">Orden: horas</option>}
-              <option value="anio">Orden: año de completado</option>
-              {isGame && (
-                <option value="reciente">Orden: última vez jugado</option>
-              )}
-              <option value="modificado">Orden: última modificación</option>
-            </select>
+              reversed={reversed}
+              onChange={(s, r) => {
+                setSort(s);
+                setReversed(r);
+              }}
+            />
             {!isGame && (
               <button
                 onClick={syncWatch}
@@ -629,6 +662,7 @@ export default function Library({
                 onSelect={onCardClick}
                 onPlay={!picked && isGame && launchTarget(g, installed) ? play : undefined}
                 onNextEpisode={!picked && kind === "serie" ? nextEpisode : undefined}
+                showRating={showRating}
               />,
             ];
           })}
@@ -721,6 +755,8 @@ interface CardProps {
   onPlay?: (g: Game) => void;
   /** Solo series: suma un capítulo. */
   onNextEpisode?: (g: Game) => Promise<void>;
+  /** Se filtra u ordena por nota: la tarjeta la enseña. */
+  showRating?: boolean;
 }
 
 /** Tarjeta de la cuadrícula. Memorizada: elegir otra tarjeta solo repinta las dos que cambian. */
@@ -733,6 +769,7 @@ const GameCard = memo(function GameCard({
   onSelect,
   onPlay,
   onNextEpisode,
+  showRating,
 }: CardProps) {
   const isGame = kind === "juego";
   const [adding, setAdding] = useState(false);
@@ -816,6 +853,14 @@ const GameCard = memo(function GameCard({
               </span>
             )}
             {isGame && <span>{formatHours(effectiveMinutes(g))}</span>}
+            {showRating && (
+              <span
+                className={`card-rating ${g.meta?.rating == null ? "none" : ""}`}
+                title={g.meta?.rating == null ? "Sin nota" : `Nota de ${isGame ? "IGDB" : "TMDB"}`}
+              >
+                <span aria-hidden="true">★</span> {formatRating(g.meta?.rating) ?? "—"}
+              </span>
+            )}
           </span>
           {g.status && (
             <span className={`status s-${g.status}`}>

@@ -684,3 +684,16 @@ details.section { padding: 12px 16px; margin-bottom: 10px; }
 .card-wrap.by-kind .dash-card .cover { margin-left: 4px; }
 .card-wrap.by-kind .dash-card:hover:not(:disabled) { border-color: var(--kc); }
 .dash-kind { align-self: flex-start; padding: 0 6px; border-radius: 4px; font-size: 11px; font-weight: 700; line-height: 16px; color: var(--kc); border: 1px solid color-mix(in srgb, var(--kc) 55%, transparent); background: color-mix(in srgb, var(--kc) 14%, transparent); }
+
+/* Orden con flecha de sentido y nota en la tarjeta cuando se filtra u ordena por ella */
+.sort-trigger { display: inline-flex; }
+.sort-trigger .multi-trigger { border-top-right-radius: 0; border-bottom-right-radius: 0; }
+.sort-trigger .multi-label { max-width: 190px; }
+.sort-dir { border-top-left-radius: 0; border-bottom-left-radius: 0; border-left: none; padding-left: 9px; padding-right: 9px; font-weight: 700; }
+.sort-option { display: flex; flex-direction: column; align-items: flex-start; gap: 1px; text-align: left; background: none; border: 1px solid transparent; padding: 5px 8px; }
+.sort-option small { color: var(--muted); font-size: 11px; }
+.sort-option.on { border-color: var(--accent); }
+.sort-option.on small { color: var(--accent); }
+.card-rating { font-weight: 700; color: var(--text); }
+.card-rating > span { color: var(--kind); }
+.card-rating.none { color: var(--muted); font-weight: 400; }
