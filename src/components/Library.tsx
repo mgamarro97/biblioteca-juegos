@@ -251,6 +251,11 @@ export default function Library({
   const [picked, setPicked] = useState<Set<string> | null>(null);
   const [confirmBulk, setConfirmBulk] = useState(false);
   const [removing, setRemoving] = useState(false);
+  // «Actualizar» con varias seleccionadas: cuántas van y si se ha pedido parar.
+  const [updating, setUpdating] = useState<{ done: number; total: number } | null>(null);
+  const stopUpdating = useRef(false);
+  const updatingRef = useRef(false);
+  updatingRef.current = updating != null;
   const lastPicked = useRef<string | null>(null);
 
   const platforms = useMemo(
@@ -513,10 +518,51 @@ export default function Library({
       setRemoving(false);
     }
   };
+  // Como «Actualizar todo» de la ficha, pero con todas las seleccionadas. Van de 3 en 3: el ritmo de
+  // IGDB y TMDB lo marca la app (sin pasar de sus límites), así que más a la vez no iría más rápido.
+  const updatePicked = async () => {
+    const list = pickedShown;
+    if (list.length === 0) return;
+    stopUpdating.current = false;
+    setUpdating({ done: 0, total: list.length });
+    let next = 0;
+    let done = 0;
+    const failed: string[] = [];
+    const noMeta: string[] = [];
+    const worker = async () => {
+      while (!stopUpdating.current && next < list.length) {
+        const g = list[next++];
+        try {
+          const r = await api.refreshItem({ platform: g.platform, externalId: g.externalId }, true);
+          if (r.missing.some((m) => m.startsWith("ficha"))) noMeta.push(g.title);
+        } catch {
+          failed.push(g.title);
+        }
+        done += 1;
+        setUpdating({ done, total: list.length });
+      }
+    };
+    await Promise.all([worker(), worker(), worker()]);
+    const stopped = done < list.length;
+    setUpdating(null);
+    await onChanged();
+    const some = (titles: string[]) =>
+      titles.slice(0, 3).map((t) => `«${t}»`).join(", ") + (titles.length > 3 ? ` y ${titles.length - 3} más` : "");
+    const parts = [
+      stopped
+        ? `Parado: ${done === 1 ? "1 actualizado" : `${done} actualizados`} de ${list.length}.`
+        : done === 1
+          ? "1 elemento actualizado."
+          : `${done} elementos actualizados.`,
+    ];
+    if (noMeta.length) parts.push(`Sin ficha clara (búscala desde su ficha): ${some(noMeta)}.`);
+    if (failed.length) parts.push(`No se pudieron actualizar: ${some(failed)}.`);
+    notify(failed.length || noMeta.length ? "warn" : "ok", parts.join(" "));
+  };
   useEffect(() => {
     if (picked == null) return;
     const onKey = (e: KeyboardEvent) => {
-      if (e.key === "Escape" && viewActive.current) stopPicking();
+      if (e.key === "Escape" && viewActive.current && !updatingRef.current) stopPicking();
     };
     window.addEventListener("keydown", onKey);
     return () => window.removeEventListener("keydown", onKey);
@@ -679,15 +725,32 @@ export default function Library({
                 setConfirmBulk(false);
                 setPicked(allPicked ? new Set() : new Set(onScreen.map(keyOf)));
               }}
-              disabled={onScreen.length === 0}
+              disabled={onScreen.length === 0 || updating != null}
             >
               {allPicked ? "Desmarcar todo" : `Marcar todo lo que se ve (${onScreen.length})`}
             </button>
+            {updating ? (
+              <span className="bulk-progress" role="status">
+                <progress value={updating.done} max={updating.total} />
+                Actualizando {updating.done} de {updating.total}…
+                <button onClick={() => (stopUpdating.current = true)}>Parar</button>
+              </span>
+            ) : (
+              !confirmBulk && (
+                <button
+                  onClick={updatePicked}
+                  disabled={pickedShown.length === 0 || removing}
+                  title="Ficha, portada, nota, duración, dónde verlo y fecha de cada una, como «Actualizar todo» en su ficha"
+                >
+                  Actualizar
+                </button>
+              )
+            )}
             {!confirmBulk && (
               <select
                 aria-label="Cambiar el estado de lo seleccionado"
                 value=""
-                disabled={pickedShown.length === 0 || removing}
+                disabled={pickedShown.length === 0 || removing || updating != null}
                 onChange={(e) => statusPicked(e.target.value === "_none" ? "" : e.target.value)}
               >
                 <option value="" disabled hidden>
@@ -718,12 +781,12 @@ export default function Library({
               <button
                 className="danger"
                 onClick={() => setConfirmBulk(true)}
-                disabled={pickedShown.length === 0}
+                disabled={pickedShown.length === 0 || updating != null}
               >
                 Quitar de la biblioteca
               </button>
             )}
-            <button className="link" onClick={stopPicking} disabled={removing}>
+            <button className="link" onClick={stopPicking} disabled={removing || updating != null}>
               Cancelar
             </button>
           </div>
