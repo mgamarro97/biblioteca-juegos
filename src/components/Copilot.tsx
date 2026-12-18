@@ -107,7 +107,7 @@ const TEXT: Record<Kind, { placeholder: string; intro: string; suggestions: stri
 
 const OPEN_KEY = "biblioteca.copilotOpen";
 // Por ahora la conversación dura lo que la app abierta. Pendiente: guardarla en SQLite con las tablas
-// chats/chat_messages de la PR #29 cuando se fusione, para volver a conversaciones anteriores.
+// chats/chat_messages (modo «copilot», cada turno como JSON) para que sobreviva al cierre y tenga «Anteriores».
 const historyKey = (kind: Kind) => `biblioteca.copilot.${kind}`;
 
 function savedTurns(kind: Kind): Turn[] {
