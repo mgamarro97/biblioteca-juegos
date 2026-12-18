@@ -788,6 +788,18 @@ export async function previewInvoke<T>(cmd: string, args: Args = {}): Promise<T>
       return r(undefined);
     case "list_hidden":
       return r([]);
+    case "list_backups": {
+      const now = Math.floor(Date.now() / 1000);
+      return r([
+        { file: "biblioteca_2026-12-17_1830_version-0.3.120.sqlite3", kind: "version", version: "0.3.120", at: now - 86400 * 0.6, bytes: 4_812_800 },
+        { file: "biblioteca_2026-12-12_0900_semanal.sqlite3", kind: "semanal", version: null, at: now - 86400 * 6, bytes: 4_771_840 },
+        { file: "biblioteca_2026-12-05_0900_semanal.sqlite3", kind: "semanal", version: null, at: now - 86400 * 13, bytes: 4_689_920 },
+      ]);
+    }
+    case "create_backup":
+    case "restore_backup":
+    case "open_backups_folder":
+      return onlyInApp("Copias de seguridad");
     case "restore_item":
       return r(undefined);
     case "delete_item":

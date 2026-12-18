@@ -63,6 +63,8 @@ No lanza ni instala juegos. Todo se guarda en local, en una base SQLite dentro d
   Todo se puede apagar en Ajustes → Avisos.
 - Solo puede haber una app abierta: si la vuelves a abrir, se muestra la que ya estaba (también desde el icono junto al reloj), y mientras se instala una actualización no se abre la versión vieja.
 - Mensajes que se cierran solos a los 5 segundos o con la X, también al terminar una sincronización.
+- **Copias de seguridad** de la biblioteca antes de cada actualización y cada semana (se guardan las 5 últimas de
+  cada tipo), con «Hacer una copia ahora» y «Restaurar» en Ajustes → Copias de seguridad.
 - Se actualiza sola desde las versiones de GitHub, te enseña qué cambia en la versión nueva antes de instalarla, y en Ajustes muestra cuántas consultas a GitHub quedan esta hora.
 - Icono de **Novedades** junto a Ajustes con la lista de cambios de cada versión (un punto avisa de que hay
   cambios que no has visto). Es el mismo texto que [`CHANGELOG.md`](CHANGELOG.md).

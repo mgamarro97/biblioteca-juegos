@@ -531,6 +531,28 @@ impl Db {
         })
     }
 
+    /// Copia completa y compacta de la base en `path` (que no debe existir).
+    pub fn backup_to(&self, path: &Path) -> AppResult<()> {
+        let target = path.to_string_lossy().into_owned();
+        self.conn().execute("VACUUM INTO ?1", [target])?;
+        Ok(())
+    }
+
+    /// Sustituye toda la base por la copia de `path` sin cerrar la conexión, y la pone al día con
+    /// las migraciones por si la copia es de una versión anterior.
+    pub fn restore_from(&self, path: &Path) -> AppResult<()> {
+        let mut conn = self.conn();
+        conn.restore(
+            rusqlite::MAIN_DB,
+            path,
+            None::<fn(rusqlite::backup::Progress)>,
+        )?;
+        conn.execute_batch("PRAGMA foreign_keys = ON;")?;
+        conn.execute_batch(SCHEMA)?;
+        migrate(&conn)?;
+        Ok(())
+    }
+
     fn conn(&self) -> std::sync::MutexGuard<'_, Connection> {
         // Si un hilo anterior entró en pánico, la conexión sigue siendo válida.
         self.conn.lock().unwrap_or_else(|e| e.into_inner())
