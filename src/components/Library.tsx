@@ -31,7 +31,6 @@ import {
   statusesFor,
   statusLabel,
   type Status,
-  Tag,
   watchServices,
   watchSummary,
   Key,
@@ -55,7 +54,6 @@ type Sort = "titulo" | "horas" | "anio" | "reciente" | "modificado";
 interface Props {
   kind: Kind;
   games: Game[];
-  tags: Tag[];
   onChanged: () => Promise<void>;
   /** Tras editar un solo elemento: vuelve a leer solo ese. */
   onItemChanged: (k: Key) => Promise<void>;
@@ -113,7 +111,6 @@ function byPremiere(a: Game, b: Game): number {
 export default function Library({
   kind,
   games,
-  tags,
   onChanged,
   onItemChanged,
   onError,
@@ -144,11 +141,6 @@ export default function Library({
   const one = KINDS.find((k) => k.id === kind)!.one;
   const [adding, setAdding] = useState<string | null>(null);
   const [saving, setSaving] = useState(false);
-  const kindTags = useMemo(() => {
-    const names = new Set(games.flatMap((g) => g.tags));
-    return tags.filter((t) => names.has(t.name));
-  }, [games, tags]);
-
   const addItem = async (e: FormEvent) => {
     e.preventDefault();
     if (!adding?.trim()) return;
@@ -186,7 +178,6 @@ export default function Library({
   // Filtros de casillas: se guarda lo desmarcado; vacío = todo marcado.
   const [platform, setPlatform] = useRemembered<string[]>(mem("platformOff"), []);
   const [status, setStatus] = useRemembered<string[]>(mem("statusOff"), []);
-  const [tag, setTag] = useRemembered<string[]>(mem("tagOff"), []);
   const [avail, setAvail] = useRemembered<string[]>(mem("avail"), []);
   const [consoleF, setConsoleF] = useRemembered<string[]>(mem("consoleOff"), []);
   const [service, setService] = useRemembered<string[]>(mem("serviceOff"), []);
@@ -256,7 +247,6 @@ export default function Library({
         passes(consoleF, g.console ? [g.console] : [], NONE) &&
         passes(service, watchServices(g.watch), NONE) &&
         passes(status, g.status ? [g.status] : [], NONE) &&
-        passes(tag, g.tags, NONE) &&
         (availOnly.length === 0 || availOnly.includes(availability(g))) &&
         (!onlyInstalled || launchTarget(g, installed) != null) &&
         (!backlog || inBacklog(g)),
@@ -272,7 +262,7 @@ export default function Library({
       (a, b) =>
         sectionRank(b) - sectionRank(a) || (sectionOf(a) === PROXIMAMENTE ? byPremiere(a, b) : 0),
     );
-  }, [games, query, platform, consoleF, service, status, tag, sort, avail, installed, isGame, backlog]);
+  }, [games, query, platform, consoleF, service, status, sort, avail, installed, isGame, backlog]);
 
   function sortList(list: Game[], byTitle: (a: Game, b: Game) => number): Game[] {
     switch (sort) {
@@ -566,14 +556,6 @@ export default function Library({
               hidden={status}
               onChange={setStatus}
             />
-            {kindTags.length > 0 && (
-              <CheckFilter
-                label="Etiquetas"
-                options={[...kindTags.map((t): [string, string] => [t.name, `${t.name} (${t.count})`]), [NONE, "Sin etiquetas"]]}
-                hidden={tag}
-                onChange={setTag}
-              />
-            )}
             {isGame && (
               <MultiFilter label="Más filtros" options={moreFilters} selected={avail} onChange={setAvail} />
             )}
@@ -719,7 +701,6 @@ export default function Library({
           key={selected}
           kind={kind}
           game={current}
-          allTags={tags}
           onClose={closeDetail}
           onChanged={onChanged}
           onItemChanged={onItemChanged}

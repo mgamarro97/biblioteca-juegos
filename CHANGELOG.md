@@ -61,6 +61,11 @@ Lo que ha ido cambiando en Media Tracker, de lo más nuevo a lo más antiguo.
 - La etiqueta **Early access** va sobre la portada de la tarjeta, y también sale en los juegos de tu biblioteca de Steam.
 
 ### Fichas
+- **Ficha más compacta**: portada pequeña junto al título y la descripción justo debajo.
+- **Nota de IGDB o TMDB** en cada ficha («★ 8,8 / 10»). En las fichas que ya tenías aparece al pulsar Actualizar todo o «Buscar fichas» en Ajustes.
+- El tráiler es ahora un **botón ▶ Tráiler** junto a Jugar y Actualizar todo; se abre en grande y pasa de un vídeo a otro con las flechas.
+- Fuera de la ficha: las etiquetas, el botón «+1 cap.» de las series y los botones «Cambiar ficha» y «Quitar ficha».
+- En series y películas, «Año en que la terminaste» pasa a ser **«Vista en»**.
 - **Doble clic en el nombre** de la ficha para cambiarlo.
 - Ficha ordenada por secciones: progreso, duración, dónde ver, tráiler, sobre el juego y notas.
 - **Duración de HowLongToBeat** en la ficha de cada juego.

@@ -1788,6 +1788,8 @@ fn set_console(
 struct MetaSummary {
     found: usize,
     not_found: usize,
+    /// Fichas de antes que ahora tienen nota.
+    ratings: usize,
 }
 
 /// Serie o película sin ficha con las fichas parecidas que encontró TMDB.
@@ -1859,6 +1861,7 @@ async fn fetch_missing_metadata(
     let mut summary = MetaSummary {
         found: 0,
         not_found: 0,
+        ratings: 0,
     };
     for g in missing {
         let found = search_any(&state, kind, &g.title, true).await?;
@@ -1909,7 +1912,50 @@ async fn fetch_missing_metadata(
         }))
         .await;
     }
+    summary.ratings = fill_missing_ratings(&state, kind).await?;
     Ok(summary)
+}
+
+/// Pide la nota de las fichas guardadas antes de que la app la leyera. Devuelve cuántas tienen.
+async fn fill_missing_ratings(state: &AppState, kind: &str) -> AppResult<usize> {
+    let pending: Vec<(String, String, i64)> = state
+        .db
+        .list_games()?
+        .into_iter()
+        .filter(|g| g.kind == kind)
+        .filter_map(|g| {
+            let m = g.meta.filter(|m| !m.rating_read)?;
+            Some((g.platform, g.external_id, m.igdb_id))
+        })
+        .collect();
+    let mut with_rating = 0;
+    if kind == kinds::GAME {
+        let Some((id, secret)) = igdb_credentials(&state.db)? else {
+            return Ok(0);
+        };
+        // IGDB devuelve hasta 500 fichas por petición.
+        for chunk in pending.chunks(500) {
+            let ids: Vec<i64> = chunk.iter().map(|(_, _, i)| *i).collect();
+            let found = state.igdb.ratings(&state.http, &id, &secret, &ids).await?;
+            for (platform, external_id, igdb_id) in chunk {
+                let rating = found.get(igdb_id).copied().flatten();
+                with_rating += usize::from(rating.is_some());
+                state.db.set_rating(platform, external_id, rating)?;
+            }
+            tokio::time::sleep(Duration::from_millis(300)).await;
+        }
+    } else {
+        let Some(key) = state.db.get_setting(KEY_TMDB)? else {
+            return Ok(0);
+        };
+        for (platform, external_id, tmdb_id) in pending {
+            let rating = state.tmdb.rating(&state.http, &key, kind, tmdb_id).await?;
+            with_rating += usize::from(rating.is_some());
+            state.db.set_rating(&platform, &external_id, rating)?;
+            tokio::time::sleep(Duration::from_millis(60)).await;
+        }
+    }
+    Ok(with_rating)
 }
 
 /// Quita un deseado. Los añadidos a mano se borran; los de una tienda se ocultan para que
@@ -3049,20 +3095,42 @@ async fn refresh(state: &AppState, platform: &str, external_id: &str) -> AppResu
         && let Some(m) = meta.as_mut()
         && let Some((id, secret)) = igdb_credentials(&state.db)?
     {
-        // Ficha elegida antes: se vuelven a leer sus vídeos (puede haber tráileres nuevos).
+        // Ficha elegida antes: se vuelven a leer sus vídeos (puede haber tráileres nuevos) y su nota.
         match state
             .igdb
-            .videos(&state.http, &id, &secret, m.igdb_id)
+            .videos_and_rating(&state.http, &id, &secret, m.igdb_id)
             .await
         {
-            Ok(videos) => {
+            Ok((videos, rating)) => {
                 if !videos.is_empty() {
                     report.updated.push("vídeos de IGDB".into());
                 }
+                if rating.is_some() {
+                    report.updated.push("nota de IGDB".into());
+                }
                 m.videos = Some(videos);
+                m.rating = rating;
+                m.rating_read = true;
                 state.db.set_meta(&platform, &external_id, m)?;
             }
-            Err(e) => report.missing.push(format!("vídeos de IGDB ({e})")),
+            Err(e) => report.missing.push(format!("vídeos y nota de IGDB ({e})")),
+        }
+    } else if kind != kinds::GAME
+        && !item.is_wish
+        && let Some(m) = meta.as_mut()
+        && let Some(key) = state.db.get_setting(KEY_TMDB)?
+    {
+        // Ficha elegida antes: la nota cambia con los votos.
+        match state.tmdb.rating(&state.http, &key, kind, m.igdb_id).await {
+            Ok(rating) => {
+                if rating.is_some() {
+                    report.updated.push("nota de TMDB".into());
+                }
+                m.rating = rating;
+                m.rating_read = true;
+                state.db.set_rating(&platform, &external_id, rating)?;
+            }
+            Err(e) => report.missing.push(format!("nota de TMDB ({e})")),
         }
     }
 

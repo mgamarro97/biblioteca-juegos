@@ -436,9 +436,10 @@ export default function SettingsView({ onChanged, onError, knownUpdate = null, f
     task(`meta-${kind}`, async () => {
       const r = await api.fetchMissingMetadata(kind);
       const label = KINDS.find((k) => k.id === kind)!.label.toLowerCase();
+      const ratings = r.ratings ? ` Notas añadidas a fichas que ya tenías: ${r.ratings}.` : "";
       return kind === "juego"
-        ? `Fichas de ${label} encontradas: ${r.found}. Sin coincidencia exacta: ${r.notFound} (puedes buscarlas a mano desde la ficha de cada uno).`
-        : `Fichas de ${label} encontradas: ${r.found}. Sin coincidencia exacta: ${r.notFound}; elige las buenas en «Pendientes de elegir ficha».`;
+        ? `Fichas de ${label} encontradas: ${r.found}. Sin coincidencia exacta: ${r.notFound} (puedes buscarlas a mano desde la ficha de cada uno).${ratings}`
+        : `Fichas de ${label} encontradas: ${r.found}. Sin coincidencia exacta: ${r.notFound}; elige las buenas en «Pendientes de elegir ficha».${ratings}`;
     });
 
   const fetchCovers = () =>
