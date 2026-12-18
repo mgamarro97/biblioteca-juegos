@@ -202,9 +202,28 @@ pub async fn fetch_name(http: &reqwest::Client, token: &str) -> String {
         .unwrap_or_else(|| "EA".into())
 }
 
-const OWNED_QUERY: &str = "query { me { ownedGameProducts(storefronts: [EA], locale: \"DEFAULT\", \
-paging: {limit: 9999, next: null}) { items { originOfferId status product { id name gameSlug \
-trialDetails { trialType } baseItem { title gameType } } } } } }";
+// Misma forma que usa la web de EA: `baseItem` necesita `availabilities` y la lista, `orderBy`.
+const OWNED_QUERY: &str = "query getOwnedGames { me { ownedGameProducts(storefronts: [EA], \
+locale: \"DEFAULT\", paging: {limit: 9999, next: null}, orderBy: {field: NAME, direction: ASC}) \
+{ items { originOfferId status product { id name downloadable gameSlug trialDetails { trialType } \
+baseItem(availabilities: [VISIBLE]) { title id baseGameSlug gameType } } } } } }";
+
+/// Comprueba que la respuesta trae la lista; si no, cuenta el error de EA en vez de dar 0 juegos.
+pub fn check_owned(body: &Value) -> AppResult<()> {
+    if body
+        .pointer("/data/me/ownedGameProducts/items")
+        .is_some_and(Value::is_array)
+    {
+        return Ok(());
+    }
+    let msg = body
+        .pointer("/errors/0/message")
+        .and_then(Value::as_str)
+        .unwrap_or("respuesta sin lista de juegos");
+    Err(AppError::Service(format!(
+        "EA no devolvió tus juegos ({msg})"
+    )))
+}
 
 /// Juego de la biblioteca de EA (sin horas todavía).
 #[derive(Debug, Clone, PartialEq)]
@@ -299,7 +318,9 @@ pub fn parse_playtime(body: &Value) -> HashMap<String, (i64, Option<i64>)> {
 
 /// Biblioteca completa con horas. Si las horas fallan, se devuelven los juegos sin ellas.
 pub async fn fetch_games(http: &reqwest::Client, token: &str) -> AppResult<Vec<SyncedGame>> {
-    let owned = parse_owned(&query(http, token, OWNED_QUERY).await?);
+    let body = query(http, token, OWNED_QUERY).await?;
+    check_owned(&body)?;
+    let owned = parse_owned(&body);
     let mut times: HashMap<String, (i64, Option<i64>)> = HashMap::new();
     for chunk in owned.chunks(PLAYTIME_BATCH) {
         let slugs = serde_json::to_string(&chunk.iter().map(|o| &o.slug).collect::<Vec<_>>())?;
@@ -426,6 +447,17 @@ mod tests {
                     title: "Dead Space".into()
                 },
             ]
+        );
+    }
+
+    #[test]
+    fn reports_error_instead_of_empty_library() {
+        let partial = json!({"data": {"me": {"ownedGameProducts": null}},
+            "errors": [{"message": "Unknown argument"}]});
+        let err = check_owned(&partial).unwrap_err().to_string();
+        assert!(err.contains("Unknown argument"), "{err}");
+        assert!(
+            check_owned(&json!({"data": {"me": {"ownedGameProducts": {"items": []}}}})).is_ok()
         );
     }
 

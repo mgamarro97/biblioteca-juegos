@@ -18,6 +18,9 @@ pub const CAPTURE: &str = "https://media-tracker.invalid/captura";
 /// Cuánto se espera a que el usuario termine de iniciar sesión.
 const WAIT: Duration = Duration::from_secs(15 * 60);
 
+/// Decide si una dirección es la que se espera.
+pub type UrlCheck = fn(&Url) -> bool;
+
 pub struct Login<'a> {
     pub label: &'a str,
     pub title: &'a str,
@@ -26,6 +29,15 @@ pub struct Login<'a> {
     pub scripts: Vec<(String, String)>,
     /// Decide si una dirección ya trae lo que se busca.
     pub done: fn(&Url) -> bool,
+    /// Dirección que indica que ya se ha iniciado sesión: se corta esa navegación y se ejecuta
+    /// `ready_js` en la página que sigue abierta (para sitios cuya página final no existe).
+    pub ready: Option<(UrlCheck, String)>,
+}
+
+enum Msg {
+    Done(String),
+    Ready,
+    Closed,
 }
 
 pub fn is_capture(u: &Url) -> bool {
@@ -39,12 +51,16 @@ pub async fn open(app: &AppHandle, login: Login<'_>) -> AppResult<(WebviewWindow
     if let Some(old) = app.get_webview_window(login.label) {
         let _ = old.destroy();
     }
-    let (tx, mut rx) = tokio::sync::mpsc::unbounded_channel::<Option<String>>();
+    let (tx, mut rx) = tokio::sync::mpsc::unbounded_channel::<Msg>();
     let url: Url = login
         .url
         .parse()
         .map_err(|_| AppError::Invalid("Dirección de inicio de sesión no válida".into()))?;
     let done = login.done;
+    let (ready, ready_js) = match login.ready {
+        Some((f, js)) => (Some(f), js),
+        None => (None, String::new()),
+    };
     let nav_tx = tx.clone();
     let scripts = login.scripts;
     let window = WebviewWindowBuilder::new(app, login.label, WebviewUrl::External(url))
@@ -53,7 +69,11 @@ pub async fn open(app: &AppHandle, login: Login<'_>) -> AppResult<(WebviewWindow
         .center()
         .on_navigation(move |u| {
             if done(u) {
-                let _ = nav_tx.send(Some(u.to_string()));
+                let _ = nav_tx.send(Msg::Done(u.to_string()));
+                return false;
+            }
+            if ready.is_some_and(|f| f(u)) {
+                let _ = nav_tx.send(Msg::Ready);
                 return false;
             }
             true
@@ -74,19 +94,28 @@ pub async fn open(app: &AppHandle, login: Login<'_>) -> AppResult<(WebviewWindow
     let close_tx = tx.clone();
     window.on_window_event(move |e| {
         if matches!(e, WindowEvent::Destroyed) {
-            let _ = close_tx.send(None);
+            let _ = close_tx.send(Msg::Closed);
         }
     });
-    match tokio::time::timeout(WAIT, rx.recv()).await {
-        Ok(Some(Some(u))) => Ok((window, u)),
-        Ok(_) => Err(AppError::Invalid(
-            "Has cerrado la ventana antes de terminar de iniciar sesión".into(),
-        )),
-        Err(_) => {
-            let _ = window.destroy();
-            Err(AppError::Invalid(
-                "Se acabó el tiempo para iniciar sesión: vuelve a intentarlo".into(),
-            ))
+    let deadline = tokio::time::Instant::now() + WAIT;
+    loop {
+        match tokio::time::timeout_at(deadline, rx.recv()).await {
+            Ok(Some(Msg::Done(u))) => return Ok((window, u)),
+            Ok(Some(Msg::Ready)) => {
+                // Fuera del aviso de navegación: ahí no se puede tocar la ventana.
+                let _ = window.eval(ready_js.as_str());
+            }
+            Ok(_) => {
+                return Err(AppError::Invalid(
+                    "Has cerrado la ventana antes de terminar de iniciar sesión".into(),
+                ));
+            }
+            Err(_) => {
+                let _ = window.destroy();
+                return Err(AppError::Invalid(
+                    "Se acabó el tiempo para iniciar sesión: vuelve a intentarlo".into(),
+                ));
+            }
         }
     }
 }

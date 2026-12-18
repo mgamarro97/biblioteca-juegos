@@ -778,6 +778,7 @@ async fn connect_ea(app: tauri::AppHandle, state: State<'_, AppState>) -> AppRes
                 (login_window::is_capture(u) || u.as_str().starts_with(ea::REDIRECT))
                     && ea::token_from_url(u.as_str()).is_some()
             },
+            ready: None,
         },
     )
     .await?;
@@ -847,11 +848,12 @@ async fn connect_ubisoft(app: tauri::AppHandle, state: State<'_, AppState>) -> A
             label: "login-ubisoft",
             title: "Iniciar sesión en Ubisoft Connect",
             url: ubisoft::login_url(),
-            scripts: vec![(
-                ubisoft::READY_URL.to_owned(),
-                ubisoft::capture_js(login_window::CAPTURE),
-            )],
+            scripts: Vec::new(),
             done: login_window::is_capture,
+            ready: Some((
+                ubisoft::is_ready,
+                ubisoft::capture_js(login_window::CAPTURE),
+            )),
         },
     )
     .await?;
@@ -3661,6 +3663,14 @@ fn chat_import(
 
 #[cfg_attr(mobile, tauri::mobile_entry_point)]
 pub fn run() {
+    let context = tauri::generate_context!();
+    // Mientras se instala una versión nueva, la vieja no se abre: el instalador abrirá la nueva al acabar.
+    if let Some(version) =
+        update::newer_installer_running(&context.package_info().version.to_string())
+    {
+        update::tell_installing(&version);
+        return;
+    }
     tauri::Builder::default()
         // Primero: si ya está abierta (aunque sea en segundo plano), se muestra esa en vez de abrir otra.
         .plugin(tauri_plugin_single_instance::init(|app, _, _| {
@@ -3815,7 +3825,7 @@ pub fn run() {
             launch_game,
             install_game,
         ])
-        .run(tauri::generate_context!())
+        .run(context)
         .expect("error al arrancar la aplicación");
 }
 

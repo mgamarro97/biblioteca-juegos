@@ -75,9 +75,11 @@ Lo que ha ido cambiando en Media Tracker, de lo más nuevo a lo más antiguo.
 
 ### Ajustes y arreglos
 - Nuevas tiendas: **EA App** (juegos y horas) y **Ubisoft Connect** (juegos, y horas en los que las guardan).
+- Conectar **Ubisoft** ya no se queda en una página de error al terminar de iniciar sesión, y si EA no devuelve tus juegos la app te dice por qué.
 - Ajustes es una sola pantalla común para toda la app.
 - Nintendo vuelve a leer el historial desde su dirección nueva y explica mejor los fallos de conexión.
 - Actualizar la app ya no deja el instalador esperando.
+- **Solo una app abierta**: si la abres mientras se instala una actualización, espera a que el instalador abra la versión nueva en vez de abrir la vieja.
 - Los tráileres encontrados no se pierden al pulsar «Actualizar todo».
 - Gemini ya no confunde un rechazo sin detalles con el cupo agotado.
 - En Ajustes → Actualizaciones ves cuántas **consultas a GitHub** te quedan esta hora y cuándo se renuevan.

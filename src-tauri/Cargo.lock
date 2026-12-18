@@ -241,6 +241,7 @@ dependencies = [
  "quick-xml 0.38.4",
  "regex-lite",
  "reqwest 0.12.28",
+ "rfd",
  "rusqlite",
  "serde",
  "serde_json",
