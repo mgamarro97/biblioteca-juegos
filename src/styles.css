@@ -487,7 +487,6 @@ details.section { padding: 12px 16px; margin-bottom: 10px; }
 .card .open-hint { position: absolute; top: 8px; left: 8px; z-index: 2; width: 26px; height: 26px; padding: 0; border: none; border-radius: 8px; background: rgba(15, 17, 21, .85); color: var(--text); font-size: 15px; display: flex; align-items: center; justify-content: center; opacity: 0; transition: opacity .15s; cursor: pointer; }
 .card:hover .open-hint, .card:focus-within .open-hint { opacity: 1; }
 .card .open-hint:hover { background: var(--kind, #2dd4bf); color: #0b1418; }
-.card .rating.small { font-size: 12px; }
 .wish-detail .deal { align-self: flex-start; }
 
 /* Panel de inicio: lo que tienes a medias, de las tres categorías. */
@@ -701,6 +700,17 @@ details.section { padding: 12px 16px; margin-bottom: 10px; }
 .sort-option small { color: var(--muted); font-size: 11px; }
 .sort-option.on { border-color: var(--accent); }
 .sort-option.on small { color: var(--accent); }
-.card-rating { font-weight: 700; color: var(--text); }
-.card-rating > span { color: var(--kind); }
-.card-rating.none { color: var(--muted); font-weight: 400; }
+/* Nota sobre la portada, arriba a la derecha (arriba a la izquierda van la selección y la flecha de la tienda). */
+.cover-rating {
+  position: absolute; top: 6px; right: 6px; z-index: 1; pointer-events: none; padding: 2px 7px; border-radius: 999px;
+  background: rgba(10, 11, 14, .82); color: #fff; font-size: 12px; font-weight: 700; line-height: 16px; white-space: nowrap;
+  box-shadow: 0 2px 6px rgba(0, 0, 0, .5);
+}
+.cover-rating > span { color: var(--kc, var(--kind, #2dd4bf)); }
+.cover-rating.none { color: var(--muted); font-weight: 500; }
+/* En Deseados, la «!» de «No está en Steam» ocupa la esquina: la nota se aparta a su lado. */
+.card:has(.corner-flag) .cover-rating { right: 36px; }
+/* En el inicio la portada es pequeña: la nota, más compacta. */
+.dash-card .cover-box { flex: none; align-self: center; display: block; }
+.dash-card .cover-rating { top: 3px; right: 3px; padding: 0 5px; font-size: 10px; line-height: 15px; }
+.dash-row.tall .cover-rating { top: 2px; right: 2px; padding: 0 3px; font-size: 9px; line-height: 13px; }

@@ -39,7 +39,8 @@ No lanza ni instala juegos. Todo se guarda en local, en una base SQLite dentro d
   desmarca lo que no quieres ver, **Marcar todo** lo recupera y **solo** (al pasar el ratón) deja una única opción.
   Además, "Más filtros" (ya a la venta, early access, aún no disponible, **instalados**).
 - Filtro por **nota** (9, 8, 7, 6 o 5 o más; la de IGDB en juegos y la de TMDB en series y películas): lo que no
-  tiene nota no pasa el filtro. Mientras filtras u ordenas por nota, cada tarjeta la enseña.
+  tiene nota no pasa el filtro. La nota se ve siempre sobre la portada de cada tarjeta (también en Deseados y en
+  el inicio); mientras filtras u ordenas por nota, las que no tienen enseñan «—».
 - **▶ Jugar** en los juegos de Steam y Epic instalados en el equipo (al pasar el ratón por la tarjeta y en la ficha):
   los abre su launcher. Los de Steam sin instalar tienen **Instalar con Steam** en la ficha.
 - **Horas al día solas**: las tiendas conectadas se sincronizan al abrir la app y cada 6 horas (también en segundo
