@@ -1,12 +1,15 @@
 import { createContext, ReactNode, useContext } from "react";
 import { createPortal } from "react-dom";
+import { useViewActive } from "./KeepAlive";
 
 /** Hueco de la barra superior (junto a ⚙) donde cada vista pone sus botones. */
 export const TopbarSlot = createContext<HTMLElement | null>(null);
 
 export function InTopbar({ children }: { children: ReactNode }) {
   const el = useContext(TopbarSlot);
-  return el ? createPortal(children, el) : null;
+  // Las vistas ocultas siguen montadas: solo la de delante pone sus botones.
+  const active = useViewActive();
+  return el && active ? createPortal(children, el) : null;
 }
 
 /** Botón con un "+" y lo que hace, como en cualquier app. */

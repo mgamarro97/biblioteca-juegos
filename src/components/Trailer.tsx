@@ -1,4 +1,5 @@
 import { useEffect, useState } from "react";
+import { useViewActive } from "./KeepAlive";
 import { api, errorText, formatRelease, isUpcoming, Kind, openExternal, Video, youtubeId } from "../api";
 
 /** Visor del tráiler a pantalla casi completa. Se cierra con Esc o pulsando fuera. */
@@ -185,6 +186,11 @@ interface BoxProps {
 /** Bloque de la ficha: tráiler, fecha de salida, búsqueda con el modelo local y edición a mano. */
 export function TrailerBox({ platform, externalId, title, trailerUrl, videos = [], releaseDate, onChanged, onError }: BoxProps) {
   const [playing, setPlaying] = useState(false);
+  // La ficha sigue montada al cambiar de categoría: el tráiler se para para que no siga sonando.
+  const active = useViewActive();
+  useEffect(() => {
+    if (!active) setPlaying(false);
+  }, [active]);
   const slides = trailerSlides(trailerUrl, videos);
   const [index, setIndex] = useState(0);
   // Si cambia la lista (otro tráiler, ficha nueva), que no apunte fuera.

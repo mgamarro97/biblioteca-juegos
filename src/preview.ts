@@ -894,8 +894,25 @@ export async function previewInvoke<T>(cmd: string, args: Args = {}): Promise<T>
         const done = s.games.find((g) => g.kind === args.kind && g.status === "completado");
         const recs = (samples[String(args.kind)] ?? [])
           .filter(([t]) => t.toLowerCase() !== ref)
-          .map(([title, year, reason], i) => ({ title, year, reason, because: i === 0 && done ? done.title : null, owned: null as unknown }));
-        if (pending) recs.splice(1, 0, { title: pending.title, year: null as unknown as number, reason: "lo tienes pendiente y encaja", because: null, owned: { platform: pending.platform, externalId: pending.externalId, title: pending.title } });
+          .map(([title, year, reason], i) => ({
+            title,
+            year,
+            reason,
+            because: i === 0 && done ? done.title : null,
+            owned: null as unknown,
+            // Solo los juegos traen nota (de IGDB), ya ordenada de mayor a menor.
+            score: args.kind === "juego" ? [87, 85, 78][i] : null,
+            lesserKnown: false,
+          }));
+        if (pending) recs.push({ title: pending.title, year: null as unknown as number, reason: "lo tienes pendiente y encaja", because: null, owned: { platform: pending.platform, externalId: pending.externalId, title: pending.title }, score: null, lesserKnown: false });
+        // Siempre, al final, una opción menos conocida.
+        const gems: Record<string, [string, number, string, number | null]> = {
+          pelicula: ["Coherence", 2013, "una cena, un cometa y realidades que se cruzan", null],
+          serie: ["Devs", 2020, "misterio tecnológico, pausado e inquietante", null],
+          juego: ["Signalis", 2022, "terror retro con una historia que se queda", 84],
+        };
+        const gem = gems[String(args.kind)];
+        if (gem) recs.push({ title: gem[0], year: gem[1], reason: gem[2], because: null, owned: null, score: gem[3], lesserKnown: true });
         return r([
           {
             action: "recommend",

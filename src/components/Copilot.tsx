@@ -12,6 +12,7 @@ import {
   PLATFORM_LABELS,
   refreshText,
 } from "../api";
+import { useViewActiveRef } from "./KeepAlive";
 
 interface Turn {
   message: string;
@@ -121,7 +122,9 @@ const TEXT: Record<Kind, { placeholder: string; intro: string; suggestions: stri
   },
 };
 
-const OPEN_KEY = "biblioteca.copilotOpen";
+// Cada categoría tiene su propio Copilot: abierto o cerrado, y con su propia conversación.
+const OLD_OPEN_KEY = "biblioteca.copilotOpen";
+const openKey = (kind: Kind) => `biblioteca.copilotOpen.${kind}`;
 // Por ahora la conversación dura lo que la app abierta. Pendiente: guardarla en SQLite con las tablas
 // chats/chat_messages (modo «copilot», cada turno como JSON) para que sobreviva al cierre y tenga «Anteriores».
 const historyKey = (kind: Kind) => `biblioteca.copilot.${kind}`;
@@ -141,9 +144,9 @@ function savedTurns(kind: Kind): Turn[] {
   }
 }
 
-function savedOpen(): boolean {
+function savedOpen(kind: Kind): boolean {
   try {
-    return localStorage.getItem(OPEN_KEY) !== "0";
+    return (localStorage.getItem(openKey(kind)) ?? localStorage.getItem(OLD_OPEN_KEY)) !== "0";
   } catch {
     return true;
   }
@@ -181,7 +184,8 @@ export default function Copilot({ kind, onChanged }: { kind: Kind; onChanged: ()
   const [input, setInput] = useState("");
   const [busy, setBusy] = useState(false);
   const [turns, setTurns] = useState<Turn[]>(() => savedTurns(kind));
-  const [open, setOpenState] = useState(savedOpen);
+  const [open, setOpenState] = useState(() => savedOpen(kind));
+  const active = useViewActiveRef();
   const [status, setStatus] = useState<OllamaStatus | null>(null);
   const [gemini, setGemini] = useState<string | null>(null);
   const [pulling, setPulling] = useState(false);
@@ -192,7 +196,7 @@ export default function Copilot({ kind, onChanged }: { kind: Kind; onChanged: ()
     setOpenState((o) => {
       const next = typeof v === "function" ? v(o) : v;
       try {
-        localStorage.setItem(OPEN_KEY, next ? "1" : "0");
+        localStorage.setItem(openKey(kind), next ? "1" : "0");
       } catch {
         /* sin almacenamiento */
       }
@@ -212,6 +216,8 @@ export default function Copilot({ kind, onChanged }: { kind: Kind; onChanged: ()
 
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => {
+      // Los Copilot de las otras categorías siguen montados: Ctrl+K solo abre el que se ve.
+      if (!active.current) return;
       if ((e.ctrlKey || e.metaKey) && !e.altKey && !e.shiftKey && e.key.toLowerCase() === "k") {
         e.preventDefault();
         setOpen((o) => !o);
@@ -469,8 +475,14 @@ export default function Copilot({ kind, onChanged }: { kind: Kind; onChanged: ()
                               return (
                                 <li key={rec.title}>
                                   <span className="rec-text">
+                                    {rec.lesserKnown && <span className="rec-gem">💎 Menos conocida</span>}
                                     <span className="rec-title">{rec.title}</span>
                                     {rec.year && <span className="hint"> ({rec.year})</span>}
+                                    {rec.score != null && (
+                                      <span className="rec-score" title="Nota media de prensa y usuarios (IGDB)">
+                                        {Math.round(rec.score)}
+                                      </span>
+                                    )}
                                     {rec.reason && <span className="hint"> — {rec.reason}</span>}
                                     {rec.because && (
                                       <span className="hint">

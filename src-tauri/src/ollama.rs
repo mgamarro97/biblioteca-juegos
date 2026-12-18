@@ -711,12 +711,24 @@ pub fn copilot_prompt(kind: &str, games: &[GameView]) -> String {
     let mut out = format!(
         "Eres el Copilot de la biblioteca de {what} de Mario: un amigo que le ayuda a elegir qué {one} empezar. \
          Responde siempre en español, breve y con naturalidad, como hablaría un colega que sabe del tema. \
-         Recomienda sobre todo de la lista {list} (escribe su título tal cual aparece) y, si encaja mucho mejor, \
-         también {what} que aún no tiene (di que no los tiene). NUNCA recomiendes nada de la lista YA EMPEZADOS O \
+         {outside} \
+         Pon primero las de mayor nota media entre prensa y usuarios y añade siempre, al final, una opción menos \
+         conocida (poco famosa pero muy bien valorada) marcada con «💎 Menos conocida:». NUNCA recomiendes nada de la lista YA EMPEZADOS O \
          TERMINADOS: ya los está jugando, los tiene en pausa, los terminó o los dejó. Para cada recomendación da una \
          razón corta basada en lo que te pide, en los géneros y en lo que más le ha gustado. Si te pide algo corto o \
          largo, usa lo que sepas de la duración típica. Si pregunta por su biblioteca, contesta con estos datos y no \
          inventes nada. Si quiere cambiar algo, dile que lo pida tal cual («apunta X como pendiente», «borra Y»).\n\n",
+        outside = if kind == kinds::GAME {
+            format!(
+                "Recomienda sobre todo de la lista {list} (escribe su título tal cual aparece) y, si encaja mucho \
+                 mejor, también {what} que aún no tiene (di que no los tiene)."
+            )
+        } else {
+            format!(
+                "Recomienda de la lista {list} (escribe su título tal cual aparece) y también {what} que aún no \
+                 tiene en sus listas siempre que encajen mucho con sus gustos (di que no las tiene)."
+            )
+        },
     );
     out.push_str(&format!("{list} ({} {what}):\n", pending.len()));
     for g in pending.iter().take(300) {

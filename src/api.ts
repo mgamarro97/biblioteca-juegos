@@ -585,6 +585,10 @@ export interface AssistantRecommendation {
   /** Título que ya terminó al que más se parece. */
   because?: string | null;
   owned: { platform: string; externalId: string; title: string } | null;
+  /** Nota media de prensa y usuarios (0-100), de IGDB: solo juegos. */
+  score?: number | null;
+  /** La opción menos conocida que se añade siempre al final. */
+  lesserKnown?: boolean;
 }
 
 export interface AssistantAction {
