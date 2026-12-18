@@ -39,7 +39,7 @@ import {
   Key,
 } from "../api";
 import Cover from "./Cover";
-import { EarlyAccessBadge, ReleaseLabel } from "./Trailer";
+import { EarlyAccessBadge, hasReleaseBand, ReleaseBand, ReleaseLabel } from "./Trailer";
 import GameDetail from "./GameDetail";
 import { InTopbar, PlusButton } from "./Topbar";
 import { useViewActiveRef } from "./KeepAlive";
@@ -780,6 +780,8 @@ const GameCard = memo(function GameCard({
   // Capítulo anunciado de lo que llevas al día (o terminaste): misma franja que la temporada nueva.
   const episodeDate =
     kind === "serie" ? newEpisodeDate(g, step?.kind === "uptodate" ? step.date : step ? null : announcedEpisode(g)) : null;
+  // Lo que aún no se ha estrenado, con la misma franja; si ya hay capítulo o temporada anunciados, mandan esos.
+  const releaseBand = !episodeDate && !announced && hasReleaseBand(g.releaseDate, kind, g.earlyAccess);
   return (
     <div className="card-wrap">
       {onNextEpisode && step && step.kind !== "uptodate" && (
@@ -848,6 +850,7 @@ const GameCard = memo(function GameCard({
               </span>
             )
           )}
+          {releaseBand && <ReleaseBand date={g.releaseDate!} kind={kind} />}
         </div>
         <div className="card-body">
           <span className="title" title={g.title}>
@@ -882,12 +885,14 @@ const GameCard = memo(function GameCard({
               {g.completedYear ? ` · ${g.completedYear}` : ""}
             </span>
           )}
-          <ReleaseLabel
-            date={g.releaseDate}
-            kind={kind}
-            earlyAccess={g.earlyAccess}
-            compact
-          />
+          {!releaseBand && (
+            <ReleaseLabel
+              date={g.releaseDate}
+              kind={kind}
+              earlyAccess={g.earlyAccess}
+              compact
+            />
+          )}
           {step?.kind === "uptodate" && (
             <span className="up-to-date" title="Has visto todo lo emitido">
               Al día

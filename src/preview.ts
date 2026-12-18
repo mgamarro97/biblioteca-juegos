@@ -102,6 +102,8 @@ const SAMPLE: State = {
       ...serie("the studio", "The Studio", "sin_empezar", 1, 0, [10], false, null),
       episodes: { seasons: [{ number: 1, episodes: 10, aired: 10 }], ended: false, nextAirDate: null, updatedAt: 0, upcoming: { number: 2, airDate: null } },
     },
+    // Aún sin estrenar: la fecha va en la franja de la portada, como las temporadas nuevas.
+    { ...sample("manual_serie", "the wanted man", "The Wanted Man", 0, "sin_empezar", null, []), releaseDate: inDays(19) },
     // Terminadas: con datos de dónde verla se ve en la tarjeta; sin datos, no sale el aviso.
     {
       ...sample("manual_serie", "death note", "Death Note", 0, "completado", 2026, []),
