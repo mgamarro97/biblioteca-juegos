@@ -2051,7 +2051,7 @@ fn setup_tray(app: &tauri::App) -> tauri::Result<()> {
         .show_menu_on_left_click(false)
         .on_menu_event(|app, e| match e.id.as_ref() {
             "abrir" => show_main(app),
-            "salir" => app.exit(0),
+            "salir" => quit_now(app),
             _ => {}
         })
         .on_tray_icon_event(|tray, e| {
@@ -2069,6 +2069,15 @@ fn setup_tray(app: &tauri::App) -> tauri::Result<()> {
     }
     tray.build(app)?;
     Ok(())
+}
+
+/// Cierra la app al momento, como hace el actualizador oficial de Tauri. El cierre normal
+/// (`app.exit`) desmonta la ventana, WebView2 y la bandeja poco a poco y a veces se quedaba
+/// colgado en Windows. SQLite ya tiene todo guardado; solo se quita antes el icono de la
+/// bandeja para que no quede uno fantasma junto al reloj.
+fn quit_now(app: &tauri::AppHandle) -> ! {
+    let _ = app.remove_tray_by_id("principal");
+    std::process::exit(0)
 }
 
 /// La primera vez que la X deja la app en segundo plano se explica, para que no parezca que no se cierra.
@@ -2187,6 +2196,33 @@ async fn run_alert_check(state: &AppState) -> AppResult<Vec<alerts::NewAlert>> {
             .buffer_unordered(3)
             .for_each(|_| async {})
             .await;
+    }
+    // Guías sacadas de una búsqueda web cuyo capítulo o temporada anunciada ya debería haber salido:
+    // se vuelven a buscar (TMDB primero, si ya hay ficha), de una en una para no gastar cuota.
+    if search_available(&state.db)? {
+        let stale: Vec<GameView> = state
+            .db
+            .list_games()?
+            .into_iter()
+            .filter(|g| g.kind == kinds::SERIES && wants_episodes(g.status.as_deref()))
+            .filter(|g| {
+                g.episodes
+                    .as_ref()
+                    .is_some_and(|e| episodes::search_guide_is_stale(e, &today, now))
+            })
+            .collect();
+        for g in stale {
+            let tmdb_id = g.meta.as_ref().map(|m| m.igdb_id);
+            let year = g.meta.as_ref().and_then(|m| m.release_year);
+            let ok = update_episodes(state, &g.platform, &g.external_id, tmdb_id, &g.title, year)
+                .await
+                .unwrap_or(false);
+            // Si falla, se apunta igualmente para no repetir la búsqueda en cada comprobación.
+            if let (false, Some(mut old)) = (ok, g.episodes) {
+                old.updated_at = now;
+                let _ = state.db.set_episodes(&g.platform, &g.external_id, &old);
+            }
+        }
     }
     if config.prices && state.db.get_setting(KEY_GGDEALS)?.is_some() {
         let last = state
@@ -3124,12 +3160,8 @@ async fn install_update(app: tauri::AppHandle, state: State<'_, AppState>) -> Ap
     };
     let path = update::download(&state.http, &url, &info.latest).await?;
     update::launch_installer(&path)?;
-    // Se sale en seco, como el actualizador oficial de Tauri. Con `app.exit` la app se cerraba
-    // poco a poco (ventana, WebView2, icono de la bandeja) y a veces seguía viva cuando el
-    // instalador iba a sustituirla: el instalador se quedaba esperando y no volvía a abrirla.
-    // SQLite ya tiene todo guardado; solo se quita antes el icono para que no quede uno fantasma.
-    let _ = app.remove_tray_by_id("principal");
-    std::process::exit(0)
+    // Si la app siguiera viva, el instalador se quedaría esperando a que se cerrara.
+    quit_now(&app)
 }
 
 /// Una vuelta del chat del backlog: recibe la conversación y devuelve la respuesta.
@@ -3198,10 +3230,15 @@ pub fn run() {
                 let background = alerts_config(&state.db)
                     .map(|c| c.background)
                     .unwrap_or(true);
-                if window.label() == "main" && background {
-                    api.prevent_close();
-                    let _ = window.hide();
-                    tray_hint(window.app_handle(), &state.db);
+                if window.label() == "main" {
+                    if background {
+                        api.prevent_close();
+                        let _ = window.hide();
+                        tray_hint(window.app_handle(), &state.db);
+                    } else {
+                        // Sin segundo plano la X cierra la app del todo, también al momento.
+                        quit_now(window.app_handle());
+                    }
                 }
             }
         })

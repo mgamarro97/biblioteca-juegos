@@ -29,7 +29,7 @@ import {
   storeKeys,
   statusesFor,
   statusLabel,
-  Status,
+  type Status,
   Tag,
   watchServices,
   watchSummary,
@@ -65,6 +65,18 @@ interface Props {
 const POR_VER = "por-ver";
 /** Clave de la sección de lo que aún no se ha estrenado. */
 const PROXIMAMENTE = "proximamente";
+/** Series sin estado: van al final. Las demás secciones de series usan la clave del estado. */
+const SIN_ESTADO = "sin-estado";
+/** Orden de las secciones de series: lo que estás viendo, lo pendiente, lo terminado y el resto. */
+const SERIE_ORDER: (Status | typeof SIN_ESTADO)[] = [
+  "jugando",
+  "sin_empezar",
+  "completado",
+  "en_pausa",
+  "abandonado",
+  "live_service",
+  SIN_ESTADO,
+];
 
 /** Serie con temporada nueva anunciada (salvo abandonadas): va a «Próximamente» aunque tenga año. */
 const announcedSerie = (g: Game) => g.kind === "serie" && announcedSeason(g) != null;
@@ -94,19 +106,26 @@ export default function Library({
   initialSelected = null,
 }: Props) {
   const isGame = kind === "juego";
-  // Orden de las secciones: «Próximamente» y «Por ver» arriba, luego los años del más reciente al más
-  // antiguo y «Sin año».
-  const sectionRank = (g: Game) => {
-    const s = sectionOf(g);
-    return s === PROXIMAMENTE ? 2e9 : s === POR_VER ? 1e9 : (watchedYear(g) ?? -1);
-  };
   // Sección de cada tarjeta: series con temporada anunciada y títulos sin año aún por estrenar,
-  // «Próximamente»; películas pendientes, «Por ver»; si no, su año.
+  // «Próximamente»; las demás series, por estado; películas pendientes, «Por ver»; si no, su año.
   const sectionOf = (g: Game) => {
     const year = watchedYear(g);
     if (announcedSerie(g) || (year == null && isUpcoming(g.releaseDate))) return PROXIMAMENTE;
+    if (kind === "serie") return g.status ?? SIN_ESTADO;
     if (kind === "pelicula" && g.status === "sin_empezar") return POR_VER;
     return String(year ?? "sin");
+  };
+  // Orden de las secciones: «Próximamente» y «Por ver» arriba; luego, en series, los estados
+  // (Viendo, Pendiente, Terminada y el resto) y, en películas, los años del más reciente al más antiguo.
+  const sectionRank = (g: Game) => {
+    const s = sectionOf(g);
+    if (s === PROXIMAMENTE) return 2e9;
+    if (s === POR_VER) return 1e9;
+    if (kind === "serie") {
+      const i = SERIE_ORDER.indexOf(s as Status | typeof SIN_ESTADO);
+      return -(i < 0 ? SERIE_ORDER.length : i);
+    }
+    return watchedYear(g) ?? -1;
   };
   const one = KINDS.find((k) => k.id === kind)!.one;
   const [adding, setAdding] = useState<string | null>(null);
@@ -221,7 +240,7 @@ export default function Library({
     const byTitle = (a: Game, b: Game) =>
       a.title.localeCompare(b.title, "es", { sensitivity: "base" });
     const sorted = sortList(list, byTitle);
-    // Series y películas van en secciones por año (el más reciente arriba); dentro, el orden elegido.
+    // Series (por estado) y películas (por año) van en secciones; dentro, el orden elegido.
     // Antes van las que aún no se han estrenado («Próximamente») y las películas pendientes («Por ver»).
     if (isGame || backlog) return sorted;
     // «Próximamente» va siempre por fecha de estreno, sea cual sea el orden elegido.
@@ -255,7 +274,17 @@ export default function Library({
 
   const sections = !isGame && !backlog;
   const sectionLabel = (key: string) =>
-    key === PROXIMAMENTE ? "Próximamente" : key === POR_VER ? "Por ver" : key === "sin" ? "Sin año" : key;
+    key === PROXIMAMENTE
+      ? "Próximamente"
+      : key === POR_VER
+        ? "Por ver"
+        : key === "sin"
+          ? "Sin año"
+          : key === SIN_ESTADO
+            ? "Sin estado"
+            : kind === "serie"
+              ? statusLabel(kind, key as Status)
+              : key;
   // Años plegados (se recuerdan por categoría). Del año plegado se queda solo el primero, para pintar su cabecera.
   const [collapsed, setCollapsed] = useState<Set<string>>(() => {
     try {
@@ -339,8 +368,14 @@ export default function Library({
     lastPicked.current = null;
   }, []);
   // Las claves de lo visible, para que Mayús+clic marque un tramo en el orden de la pantalla.
+  // Las secciones plegadas no cuentan: ni Mayús+clic ni «Marcar todo» deben tocar tarjetas que no se ven.
+  const onScreen = useMemo(
+    () => (sections && collapsed.size > 0 ? shown.filter((g) => !collapsed.has(sectionOf(g))) : shown),
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+    [shown, sections, collapsed],
+  );
   const shownKeys = useRef<string[]>([]);
-  shownKeys.current = shown.map(keyOf);
+  shownKeys.current = onScreen.map(keyOf);
   const pickingRef = useRef(false);
   pickingRef.current = picked != null;
   // Clic en una tarjeta: abre la ficha; en modo selección (o con Ctrl/Mayús) la marca o desmarca.
@@ -369,7 +404,7 @@ export default function Library({
     () => (picked ? shown.filter((g) => picked.has(keyOf(g))) : []),
     [picked, shown],
   );
-  const allPicked = picked != null && shown.length > 0 && pickedShown.length === shown.length;
+  const allPicked = picked != null && onScreen.length > 0 && onScreen.every((g) => picked.has(keyOf(g)));
   const removePicked = async () => {
     setRemoving(true);
     try {
@@ -580,11 +615,11 @@ export default function Library({
             <button
               onClick={() => {
                 setConfirmBulk(false);
-                setPicked(allPicked ? new Set() : new Set(shown.map(keyOf)));
+                setPicked(allPicked ? new Set() : new Set(onScreen.map(keyOf)));
               }}
-              disabled={shown.length === 0}
+              disabled={onScreen.length === 0}
             >
-              {allPicked ? "Desmarcar todo" : `Marcar todo lo que se ve (${shown.length})`}
+              {allPicked ? "Desmarcar todo" : `Marcar todo lo que se ve (${onScreen.length})`}
             </button>
             {!confirmBulk && (
               <select

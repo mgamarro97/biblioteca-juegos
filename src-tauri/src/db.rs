@@ -25,6 +25,19 @@ pub const STATUSES: &[&str] = &[
     "live_service",
 ];
 
+/// Las series ya no tienen «En emisión»: lo que estaba así (o llega así del Excel) cuenta como
+/// «Viendo». Se corrige al leer y al guardar, sin tocar lo ya guardado.
+fn status_for(platform: &str, status: Option<String>) -> Option<String> {
+    match status {
+        Some(s)
+            if s == "live_service" && crate::kinds::kind_of(platform) == crate::kinds::SERIES =>
+        {
+            Some("jugando".to_owned())
+        }
+        other => other,
+    }
+}
+
 const SCHEMA: &str = r#"
 CREATE TABLE IF NOT EXISTS games (
     platform         TEXT    NOT NULL,
@@ -617,6 +630,7 @@ impl Db {
                 .unwrap_or_default();
             tags.sort_by_key(|t| t.to_lowercase());
             let platform: String = r.get(0)?;
+            let status = status_for(&platform, r.get(6)?);
             Ok(GameView {
                 kind: crate::kinds::kind_of(&platform).to_owned(),
                 platform,
@@ -625,7 +639,7 @@ impl Db {
                 playtime_minutes: r.get(3)?,
                 last_played: r.get(4)?,
                 cover_url: r.get(5)?,
-                status: r.get(6)?,
+                status,
                 completed_year: r.get(7)?,
                 playtime_override_minutes: r.get(8)?,
                 notes: r.get(9)?,
@@ -1414,6 +1428,7 @@ impl Db {
         {
             return Err(AppError::Invalid(format!("Estado desconocido: {s}")));
         }
+        let status = status_for(platform, status.map(str::to_owned));
         self.conn().execute(
             "INSERT INTO user_data (platform, external_id, status) VALUES (?1, ?2, ?3)
              ON CONFLICT(platform, external_id) DO UPDATE SET status = excluded.status",
@@ -1932,6 +1947,15 @@ mod tests {
     fn status_is_validated() {
         let db = Db::open_in_memory().unwrap();
         assert!(db.set_status("steam", "1", Some("inventado")).is_err());
+        // En emisión ya no existe para series: pasa a «Viendo». En juegos sigue siendo «como servicio».
+        assert_eq!(
+            status_for("manual_serie", Some("live_service".into())).as_deref(),
+            Some("jugando")
+        );
+        assert_eq!(
+            status_for("steam", Some("live_service".into())).as_deref(),
+            Some("live_service")
+        );
         db.set_status("steam", "1", Some("jugando")).unwrap();
         db.set_status("steam", "1", None).unwrap();
     }
