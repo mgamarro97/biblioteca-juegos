@@ -2,7 +2,7 @@
 //!
 //! Cada vez que se suben cambios, GitHub Actions compila el instalador y publica una versión
 //! "v0.1.N". La app compara su versión con la última, descarga el instalador y lo lanza en modo
-//! actualización (/P /UPDATE /R): se instala encima, conserva los datos y vuelve a abrir la app.
+//! actualización (/P /UPDATE /ABRIR): se instala encima, conserva los datos y vuelve a abrir la app.
 //! Antes de lanzarlo la app termina en seco; si se quedara cerrándose, el instalador la
 //! encontraría abierta y se quedaría esperando.
 //! El repositorio es público: no hace falta ninguna clave.
@@ -267,13 +267,16 @@ fn installer_name(version: &str, stamp: u64) -> String {
 }
 
 /// Lanza el instalador en modo actualización: sin preguntas (/P), encima de la versión actual
-/// (/UPDATE) y abriendo la app al acabar (/R).
+/// (/UPDATE) y abriendo la app al acabar (/ABRIR, nuestro gancho de `windows/hooks.nsh`; el /R de
+/// Tauri dejaba el instalador colgado al final).
 ///
 /// Se lanza desligado de la app (otro grupo de procesos, sin consola y fuera de su «job»), como
 /// hace el actualizador oficial de Tauri: así el instalador no depende de la app que se va a cerrar.
+const INSTALLER_ARGS: [&str; 3] = ["/P", "/UPDATE", "/ABRIR"];
+
 pub fn launch_installer(path: &std::path::Path) -> AppResult<()> {
     let mut cmd = std::process::Command::new(path);
-    cmd.args(["/P", "/UPDATE", "/R"])
+    cmd.args(INSTALLER_ARGS)
         .stdin(std::process::Stdio::null())
         .stdout(std::process::Stdio::null())
         .stderr(std::process::Stdio::null());
@@ -406,6 +409,21 @@ mod tests {
             "https://github.com/x/releases/download/v0.3.200/CHANGELOG.md"
         );
         assert_eq!(i.installer_url.as_deref(), Some("https://api/1"));
+    }
+
+    #[test]
+    fn installer_opens_the_app_with_our_hook() {
+        // /R hace que el instalador se quede colgado al final: la app la abre el gancho.
+        assert!(!INSTALLER_ARGS.contains(&"/R"));
+        let hooks = include_str!("../windows/hooks.nsh");
+        assert!(hooks.contains("NSIS_HOOK_POSTINSTALL"));
+        assert!(
+            INSTALLER_ARGS
+                .iter()
+                .all(|a| *a == "/P" || *a == "/UPDATE" || hooks.contains(a))
+        );
+        let conf = include_str!("../tauri.conf.json");
+        assert!(conf.contains("\"installerHooks\": \"windows/hooks.nsh\""));
     }
 
     #[test]
