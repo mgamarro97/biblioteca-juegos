@@ -2164,6 +2164,33 @@ async fn run_alert_check(state: &AppState) -> AppResult<Vec<alerts::NewAlert>> {
             .for_each(|_| async {})
             .await;
     }
+    // Guías sacadas de una búsqueda web cuyo capítulo o temporada anunciada ya debería haber salido:
+    // se vuelven a buscar (TMDB primero, si ya hay ficha), de una en una para no gastar cuota.
+    if search_available(&state.db)? {
+        let stale: Vec<GameView> = state
+            .db
+            .list_games()?
+            .into_iter()
+            .filter(|g| g.kind == kinds::SERIES && wants_episodes(g.status.as_deref()))
+            .filter(|g| {
+                g.episodes
+                    .as_ref()
+                    .is_some_and(|e| episodes::search_guide_is_stale(e, &today, now))
+            })
+            .collect();
+        for g in stale {
+            let tmdb_id = g.meta.as_ref().map(|m| m.igdb_id);
+            let year = g.meta.as_ref().and_then(|m| m.release_year);
+            let ok = update_episodes(state, &g.platform, &g.external_id, tmdb_id, &g.title, year)
+                .await
+                .unwrap_or(false);
+            // Si falla, se apunta igualmente para no repetir la búsqueda en cada comprobación.
+            if let (false, Some(mut old)) = (ok, g.episodes) {
+                old.updated_at = now;
+                let _ = state.db.set_episodes(&g.platform, &g.external_id, &old);
+            }
+        }
+    }
     if config.prices && state.db.get_setting(KEY_GGDEALS)?.is_some() {
         let last = state
             .db

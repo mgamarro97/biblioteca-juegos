@@ -67,7 +67,14 @@ pub fn parse_tmdb(body: &Value, now: i64) -> EpisodeGuide {
             list.iter()
                 .filter_map(|s| {
                     let number = int(s.get("season_number"))?;
-                    let episodes = int(s.get("episode_count")).unwrap_or(0);
+                    let mut episodes = int(s.get("episode_count")).unwrap_or(0);
+                    // TMDB a veces tarda en rellenar los capítulos de la temporada que acaba de
+                    // salir: si ya ha emitido alguno, al menos tiene esos.
+                    if let (Some(ls), Some(le)) = (last_season, last_episode)
+                        && number == ls
+                    {
+                        episodes = episodes.max(le);
+                    }
                     if number < 1 || episodes < 1 {
                         return None;
                     }
@@ -127,6 +134,19 @@ pub fn parse_tmdb(body: &Value, now: i64) -> EpisodeGuide {
     }
 }
 
+/// Guía sacada de una búsqueda web que se ha quedado atrás: ya debería haber salido el capítulo o la
+/// temporada que anunciaba. Esas no se refrescan solas (cada una es una búsqueda), así que se vuelven a
+/// buscar solo entonces, y como mucho una vez por semana.
+pub fn search_guide_is_stale(guide: &EpisodeGuide, today: &str, now: i64) -> bool {
+    if guide.source.as_deref() != Some("busqueda") || guide.ended {
+        return false;
+    }
+    let passed = |d: Option<&str>| d.is_some_and(|d| !d.is_empty() && d <= today);
+    let due = passed(guide.next_air_date.as_deref())
+        || passed(guide.upcoming.as_ref().and_then(|u| u.air_date.as_deref()));
+    due && now - guide.updated_at > 7 * 86_400
+}
+
 /// Lo que se le pide al modelo. `results` son resultados de búsqueda (Ollama); con Gemini va vacío
 /// porque busca él mismo en Google.
 pub fn model_prompt(title: &str, year: Option<i64>, today: &str, results: Option<&str>) -> String {
@@ -139,6 +159,10 @@ pub fn model_prompt(title: &str, year: Option<i64>, today: &str, results: Option
          - next_episode_date: AAAA-MM-DD del próximo capítulo si está anunciado; vacía si no.\n\
          - upcoming_season: número de la próxima temporada si ya está anunciada oficialmente y aún no ha \
          empezado; 0 si no hay ninguna anunciada. upcoming_date: AAAA-MM-DD de su estreno, vacía si no se sabe.\n\
+         Si la plataforma la divide en partes, volúmenes o libros en vez de temporadas (p. ej. «Parte 1», \
+         «Parte 2»…), cuenta cada parte como una temporada, en el orden y con la numeración con que la \
+         muestra la plataforma, aunque otras fuentes las agrupen en menos temporadas. Incluye la última \
+         que haya salido o esté anunciada.\n\
          No te inventes nada: si no sabes una temporada, no la pongas.\n\
          Contesta solo con este JSON:\n\
          {{\"seasons\": [{{\"number\": 1, \"episodes\": 10, \"aired\": 10}}], \"ended\": false, \"next_episode_date\": \"\", \"upcoming_season\": 0, \"upcoming_date\": \"\"}}\n"
@@ -386,5 +410,72 @@ mod tests {
         ] {
             assert_eq!(parse_model(answer, 1).unwrap().upcoming, None, "{answer}");
         }
+    }
+
+    #[test]
+    fn parts_count_as_seasons_and_last_one_is_not_lost() {
+        // Como Lupin en TMDB: «Parte 1…4». La última acaba de salir y TMDB aún no tiene sus capítulos.
+        let body = json!({
+            "status": "Returning Series",
+            "seasons": [
+                {"season_number": 1, "name": "Parte 1", "episode_count": 5},
+                {"season_number": 2, "name": "Parte 2", "episode_count": 5},
+                {"season_number": 3, "name": "Parte 3", "episode_count": 7},
+                {"season_number": 4, "name": "Parte 4", "episode_count": 0}
+            ],
+            "last_episode_to_air": {"season_number": 4, "episode_number": 8, "air_date": "2026-10-23"},
+            "next_episode_to_air": null
+        });
+        let g = parse_tmdb(&body, 1);
+        assert_eq!(g.seasons.len(), 4);
+        assert_eq!(
+            g.seasons[3],
+            SeasonInfo {
+                number: 4,
+                episodes: 8,
+                aired: 8
+            }
+        );
+        assert_eq!(g.upcoming, None);
+    }
+
+    #[test]
+    fn stale_search_guide_is_searched_again() {
+        let week = 7 * 86_400;
+        let guide = EpisodeGuide {
+            seasons: vec![SeasonInfo {
+                number: 3,
+                episodes: 7,
+                aired: 7,
+            }],
+            source: Some("busqueda".into()),
+            updated_at: 0,
+            upcoming: Some(UpcomingSeason {
+                number: 4,
+                air_date: Some("2026-10-23".into()),
+            }),
+            ..Default::default()
+        };
+        assert!(search_guide_is_stale(&guide, "2026-12-18", week + 1));
+        // Aún no ha salido, o se buscó hace poco: nada.
+        assert!(!search_guide_is_stale(&guide, "2026-10-22", week + 1));
+        assert!(!search_guide_is_stale(&guide, "2026-12-18", week));
+        // Las de TMDB ya se refrescan solas, y las terminadas no cambian.
+        let tmdb = EpisodeGuide {
+            source: None,
+            ..guide.clone()
+        };
+        assert!(!search_guide_is_stale(&tmdb, "2026-12-18", week + 1));
+        let ended = EpisodeGuide {
+            ended: true,
+            ..guide.clone()
+        };
+        assert!(!search_guide_is_stale(&ended, "2026-12-18", week + 1));
+        let next = EpisodeGuide {
+            upcoming: None,
+            next_air_date: Some("2026-12-01".into()),
+            ..guide
+        };
+        assert!(search_guide_is_stale(&next, "2026-12-18", week + 1));
     }
 }
