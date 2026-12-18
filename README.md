@@ -59,6 +59,7 @@ No lanza ni instala juegos. Todo se guarda en local, en una base SQLite dentro d
   **capítulos nuevos** de las series que sigues, las **temporadas nuevas** (anunciadas o que empiezan) y las **ofertas** de tus deseados (por defecto, al menos un 75 % por debajo
   del precio normal; se cambia en Ajustes). Se mira al abrir la app y cada 6 horas, y si no la tienes delante sale una notificación de Windows.
 - Al cerrar con la X sigue en segundo plano con un icono junto al reloj (clic derecho → Salir para cerrarla).
+- Solo puede haber una app abierta: si la vuelves a abrir, se muestra la que ya estaba (también desde el icono junto al reloj), y mientras se instala una actualización no se abre la versión vieja.
   Todo se puede apagar en Ajustes → Avisos.
 - Mensajes que se cierran solos a los 5 segundos o con la X, también al terminar una sincronización.
 - Se actualiza sola desde las versiones de GitHub, y en Ajustes muestra cuántas consultas a GitHub quedan esta hora.

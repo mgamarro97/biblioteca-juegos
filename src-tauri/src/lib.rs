@@ -3608,6 +3608,11 @@ fn chat_import(
 
 #[cfg_attr(mobile, tauri::mobile_entry_point)]
 pub fn run() {
+    let context = tauri::generate_context!();
+    // Mientras se instala una versión nueva, la vieja no se abre: el instalador abrirá la nueva al acabar.
+    if update::newer_installer_running(&context.package_info().version.to_string()) {
+        return;
+    }
     tauri::Builder::default()
         // Primero: si ya está abierta (aunque sea en segundo plano), se muestra esa en vez de abrir otra.
         .plugin(tauri_plugin_single_instance::init(|app, _, _| {
@@ -3762,7 +3767,7 @@ pub fn run() {
             launch_game,
             install_game,
         ])
-        .run(tauri::generate_context!())
+        .run(context)
         .expect("error al arrancar la aplicación");
 }
 
