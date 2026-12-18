@@ -3159,7 +3159,7 @@ async fn assistant_plan(
     }
     let engine = engine(&state.db)?;
     let year = import_excel::current_year();
-    assistant::interpret(
+    let mut actions = assistant::interpret(
         &state.http,
         &engine,
         kind,
@@ -3168,7 +3168,44 @@ async fn assistant_plan(
         &state.db.list_games()?,
         year,
     )
-    .await
+    .await?;
+    // «No muestra datos», «la portada es de otro»: antes de cambiar nada se buscan fichas con un nombre
+    // igual o parecido y el usuario elige la buena.
+    for a in actions.iter_mut() {
+        if a.action == "update"
+            && a.fields.refetch
+            && a.error.is_none()
+            && let Some(t) = &a.target
+        {
+            a.meta_choices =
+                meta_choices(&state, kind, &t.title, a.fields.search_title.as_deref()).await;
+        }
+    }
+    Ok(actions)
+}
+
+/// Cuántas fichas parecidas se proponen como mucho.
+const META_CHOICES: usize = 6;
+
+/// Fichas de IGDB (juegos) o TMDB (series y películas) con un nombre igual o parecido. Sin conexión
+/// a esos servicios o sin resultados, lista vacía: el Copilot busca la ficha como siempre.
+async fn meta_choices(
+    state: &AppState,
+    kind: &str,
+    title: &str,
+    search_title: Option<&str>,
+) -> Vec<GameMeta> {
+    let mut found = Vec::new();
+    // Una a una y parando pronto: son pocas peticiones y casi siempre basta la primera.
+    for q in assistant::meta_queries(title, search_title) {
+        if let Ok(list) = search_any(state, kind, &q, false).await {
+            found.extend(list);
+        }
+        if found.len() >= META_CHOICES {
+            break;
+        }
+    }
+    assistant::rank_meta_choices(search_title.unwrap_or(title), found, META_CHOICES)
 }
 
 #[derive(Serialize)]

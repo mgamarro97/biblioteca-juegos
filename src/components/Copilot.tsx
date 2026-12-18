@@ -6,9 +6,11 @@ import {
   AssistantResult,
   ChatMessage,
   errorText,
+  GameMeta,
   Kind,
   OllamaStatus,
   PLATFORM_LABELS,
+  refreshText,
 } from "../api";
 
 interface Turn {
@@ -18,6 +20,8 @@ interface Turn {
   error?: string;
   /** Esperando a que el usuario confirme borrar o fusionar. */
   pending?: boolean;
+  /** Lo que pasó al elegir ficha, por número de acción. */
+  metaNote?: Record<number, AssistantResult>;
   /** Recomendaciones apuntadas desde este aviso: «busy», «ok» o el error. */
   noted?: Record<string, string>;
 }
@@ -26,7 +30,18 @@ interface Turn {
 const recommending = (a: AssistantAction) => a.action === "recommend" && !a.error && (a.recommendations?.length ?? 0) > 0;
 
 /** Lo que se aplica en la biblioteca (recomendar y contestar solo enseñan). */
-const applicable = (a: AssistantAction) => !a.error && a.action !== "recommend" && a.action !== "answer";
+const applicable = (a: AssistantAction) =>
+  !a.error && !a.handled && a.action !== "recommend" && a.action !== "answer";
+
+/** «No muestra datos»: espera a que el usuario elija una de las fichas parecidas. */
+const choosingMeta = (a: AssistantAction) =>
+  a.action === "update" && !a.error && !a.handled && (a.metaChoices?.length ?? 0) > 0;
+
+/** Además de buscar la ficha, ¿pide otros cambios (estado, nombre…)? */
+const otherChanges = (a: AssistantAction) =>
+  Object.entries(a.fields).some(
+    ([k, v]) => k !== "refetch" && k !== "searchTitle" && v != null && v !== false && !(Array.isArray(v) && v.length === 0),
+  );
 
 const WORDS: Record<Kind, { icon: string; owned: string; done: string }> = {
   juego: { icon: "🎮", owned: "Ya lo tienes pendiente", done: "✅ Apuntado como pendiente" },
@@ -58,7 +73,8 @@ function noteAction(r: AssistantRecommendation): AssistantAction {
 }
 
 /** Un «añadir» con títulos parecidos espera a que el usuario diga si es uno de ellos. */
-const asking = (a: AssistantAction) => a.action === "add" && !a.error && (a.candidates?.length ?? 0) > 0;
+const asking = (a: AssistantAction) =>
+  (a.action === "add" && !a.error && (a.candidates?.length ?? 0) > 0) || choosingMeta(a);
 
 /** Convierte un «añadir» en un cambio sobre el título que ya estaba. */
 function toExisting(a: AssistantAction, c: NonNullable<AssistantAction["candidates"]>[number]): AssistantAction {
@@ -227,7 +243,8 @@ export default function Copilot({ kind, onChanged }: { kind: Kind; onChanged: ()
     update(i, { pending: false });
     try {
       const results = await api.assistantApply(kind, actions.filter(applicable));
-      update(i, { results });
+      // Puede haber ya resultados de una ficha elegida antes: se suman.
+      setTurns((all) => all.map((x, j) => (j === i ? { ...x, results: [...(x.results ?? []), ...results] } : x)));
       await onChanged();
     } catch (e) {
       update(i, { error: errorText(e) });
@@ -276,6 +293,44 @@ export default function Copilot({ kind, onChanged }: { kind: Kind; onChanged: ()
     );
     update(i, { actions });
     if (!actions.some(asking)) void proceed(i, actions);
+  };
+
+  /**
+   * Respuesta a «¿Es alguna de estas fichas?»: guarda la ficha elegida y completa lo demás (portada,
+   * tráiler, fecha…) como «Actualizar todo». Con null no se toca la ficha. Si el mensaje pedía
+   * otros cambios, se aplican luego con el resto.
+   */
+  const chooseMeta = async (i: number, j: number, meta: GameMeta | null) => {
+    const a = turns[i].actions![j];
+    const target = a.target!;
+    const key = { platform: target.platform, externalId: target.externalId };
+    // Sin la búsqueda de ficha, lo que quede (si pedía más cambios) se aplica con el resto.
+    const rest: AssistantAction = otherChanges(a)
+      ? { ...a, fields: { ...a.fields, refetch: false, searchTitle: null }, metaChoices: [] }
+      : { ...a, metaChoices: [], handled: true };
+    let result: AssistantResult;
+    if (meta) {
+      setBusy(true);
+      try {
+        await api.applyMetadata(key, meta);
+        const r = await api.refreshItem(key);
+        result = { summary: a.summary, ok: true, detail: `ficha de «${meta.name}»${meta.releaseYear ? ` (${meta.releaseYear})` : ""}. ${refreshText(r)}` };
+        await onChanged();
+      } catch (e) {
+        result = { summary: a.summary, ok: false, detail: errorText(e) };
+      } finally {
+        setBusy(false);
+      }
+    } else {
+      result = {
+        summary: a.summary,
+        ok: false,
+        detail: "ninguna encaja: no he tocado la ficha. Puedes buscarla a mano desde «Actualizar todo» en su ficha.",
+      };
+    }
+    const actions = turns[i].actions!.map((x, k) => (k === j ? rest : x));
+    setTurns((all) => all.map((x, k) => (k === i ? { ...x, actions, metaNote: { ...x.metaNote, [j]: result } } : x)));
+    if (!actions.some(asking)) await proceed(i, actions);
   };
 
   /** Apunta una recomendación como pendiente (busca su ficha como cualquier «añadir»). */
@@ -388,7 +443,8 @@ export default function Copilot({ kind, onChanged }: { kind: Kind; onChanged: ()
                 <ul className="assistant-actions">
                   {t.actions.map((a, j) => {
                     if (a.action === "answer" && !a.error) return null;
-                    const r = t.results?.find((x) => x.summary === a.summary);
+                    const picked = t.metaNote?.[j];
+                    const r = t.results?.find((x) => x.summary === a.summary) ?? picked;
                     const icon = a.error
                       ? "⚠️"
                       : a.action === "recommend"
@@ -405,6 +461,7 @@ export default function Copilot({ kind, onChanged }: { kind: Kind; onChanged: ()
                         {icon} {a.summary}
                         {a.error && <span className="hint"> — no se hará: {a.error}</span>}
                         {r?.detail && <span className="hint"> — {r.detail}</span>}
+                        {picked && r !== picked && picked.detail && <span className="hint"> — {picked.detail}</span>}
                         {recommending(a) && (
                           <ul className="assistant-recs">
                             {a.recommendations!.map((rec) => {
@@ -439,7 +496,34 @@ export default function Copilot({ kind, onChanged }: { kind: Kind; onChanged: ()
                             })}
                           </ul>
                         )}
-                        {asking(a) && (
+                        {choosingMeta(a) && (
+                          <div className="meta-choices">
+                            <span className="hint">
+                              ¿Es alguna de estas fichas de {kind === "juego" ? "IGDB" : "TMDB"}? Elige la buena y actualizo portada,
+                              datos, tráiler y fecha.
+                            </span>
+                            <ul>
+                              {a.metaChoices!.map((m) => (
+                                <li key={m.igdbId}>
+                                  <button onClick={() => chooseMeta(i, j, m)} disabled={busy}>
+                                    {m.coverUrl ? <img src={m.coverUrl} alt="" /> : <span className="thumb" />}
+                                    <span>
+                                      <strong>{m.name}</strong>
+                                      <small className="hint">
+                                        {[m.releaseYear, m.platforms.slice(0, 4).join(", ")].filter(Boolean).join(" · ") ||
+                                          "Sin fecha"}
+                                      </small>
+                                    </span>
+                                  </button>
+                                </li>
+                              ))}
+                            </ul>
+                            <button className="link" onClick={() => chooseMeta(i, j, null)} disabled={busy}>
+                              Ninguna es la buena
+                            </button>
+                          </div>
+                        )}
+                        {a.action === "add" && asking(a) && (
                           <div className="assistant-candidates">
                             <span className="hint">¿Te refieres a alguno que ya tienes?</span>
                             {a.candidates!.map((c) => (
@@ -467,7 +551,10 @@ export default function Copilot({ kind, onChanged }: { kind: Kind; onChanged: ()
                     </button>
                   </div>
                 )}
-                {!t.results && !t.pending && !t.error && !t.actions.some(asking) && t.actions.some(applicable) && (
+                {!t.pending &&
+                  !t.error &&
+                  !t.actions.some(asking) &&
+                  t.actions.some((a) => applicable(a) && !t.results?.some((x) => x.summary === a.summary)) && (
                   <p className="hint">⏳ Aplicando… buscar ficha, portada, tráiler y fecha puede tardar.</p>
                 )}
               </div>

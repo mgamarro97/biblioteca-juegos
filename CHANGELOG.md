@@ -9,6 +9,7 @@ Lo que ha ido cambiando en Media Tracker, de lo más nuevo a lo más antiguo.
 - Recuerda lo hablado: «recomiéndame algo como Hades» y luego «apunta el segundo».
 - Le puedes preguntar **a qué jugar**: tira de tus pendientes y de juegos que aún no tienes, nunca de lo que ya está en curso, en pausa, completado o abandonado.
 - La pestaña Backlog pasa a ser el filtro **Pendientes** de la Biblioteca.
+- Si dices que un título **no muestra datos** o tiene la portada de otro, te enseña fichas parecidas de IGDB o TMDB para que elijas la buena antes de cambiar nada.
 
 ### Panel de inicio
 - **Nueva pantalla de inicio** con lo que tienes entre manos: juegos en curso, capítulos por ver, series «Al día» y deseados en su precio más bajo.

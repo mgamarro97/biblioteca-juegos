@@ -440,8 +440,11 @@ se apaga cada tipo, la notificación de Windows y el segundo plano (entonces la 
 
 En el Copilot puedes decir qué está mal y lo corrige: «El nombre bueno es Hades II», «Silksong
 salió el 4 de septiembre de 2025», «Hollow Knight Silksong ya no está en early access», «El tráiler de Hades es
-https://youtu.be/…» o «La portada de Control es de otro juego» (borra la ficha y la busca de nuevo). Si a un título le falta la ficha,
-basta con «Frieren no muestra datos»: la busca con su nombre oficial y te dice cuál ha puesto. Si el nombre que tienes
+https://youtu.be/…» o «La portada de Control es de otro juego». Si a un título le falta la ficha, basta con «Frieren no
+muestra datos». En esos casos busca en IGDB (juegos) o TMDB (series y películas) fichas con un nombre igual o parecido
+(también acortándolo, por si es un nombre de fan o con subtítulo) y te enseña hasta 6 con portada y año: eliges la buena
+y actualiza portada, datos, tráiler y fecha; con **Ninguna es la buena** no toca nada. Sin IGDB o TMDB conectados, la
+busca como antes con su nombre oficial y te dice cuál ha puesto. Si el nombre que tienes
 no es el bueno, añade «busca el nombre correcto» («Atelier of Witch Craft» pasa a «Witch Hat Atelier»).
 
 ### Quitar elementos
