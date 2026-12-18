@@ -472,6 +472,7 @@ fn migrate(conn: &Connection) -> AppResult<()> {
         ("user_data", "title_override", "TEXT"),
         ("game_meta", "videos", "TEXT"),
         ("trailer", "manual", "INTEGER"),
+        ("trailer", "early_access_checked_at", "INTEGER"),
     ];
     for (table, col, ty) in wanted {
         let exists: bool = conn.query_row(
@@ -1437,6 +1438,31 @@ impl Db {
             params![platform, external_id, now(), early_access],
         )?;
         Ok(())
+    }
+
+    /// Apunta cuándo se miró en la tienda si sigue en early access, para no repetir la consulta cada vez.
+    pub fn mark_early_access_checked(&self, platform: &str, external_id: &str) -> AppResult<()> {
+        let at = now();
+        self.conn().execute(
+            "INSERT INTO trailer (platform, external_id, updated_at, early_access_checked_at) VALUES (?1, ?2, ?3, ?3)
+             ON CONFLICT(platform, external_id) DO UPDATE SET early_access_checked_at = excluded.early_access_checked_at",
+            params![platform, external_id, at],
+        )?;
+        Ok(())
+    }
+
+    /// Cuándo se miró por última vez el early access de cada juego de una tienda.
+    pub fn early_access_checked(
+        &self,
+        platform: &str,
+    ) -> AppResult<std::collections::HashMap<String, i64>> {
+        let conn = self.conn();
+        let mut stmt = conn.prepare(
+            "SELECT external_id, early_access_checked_at FROM trailer
+             WHERE platform = ?1 AND early_access_checked_at IS NOT NULL",
+        )?;
+        let rows = stmt.query_map(params![platform], |r| Ok((r.get(0)?, r.get(1)?)))?;
+        Ok(rows.collect::<Result<_, _>>()?)
     }
 
     pub fn set_watch(&self, platform: &str, external_id: &str, info: &WatchInfo) -> AppResult<()> {

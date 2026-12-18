@@ -1188,14 +1188,36 @@ async fn update_wish_dates(state: &AppState) {
         .await;
 }
 
-/// Juegos de Steam de la biblioteca que hay que mirar en la tienda: los que nunca se han mirado y los que
-/// siguen en early access (por si ya salió la 1.0). Los que ya tienen versión completa no vuelven a mirarse.
-fn early_access_due(games: &[db::GameView], max: usize) -> Vec<String> {
-    games
+/// Juegos de Steam de la biblioteca que hay que mirar en la tienda, primero los que nunca se han mirado y luego
+/// los que hace más tiempo. Los que ya tienen versión completa no vuelven a mirarse; los que siguen en early access,
+/// una vez al día (por si sale la 1.0); y los que la tienda no tiene, una vez a la semana.
+fn early_access_due(
+    games: &[db::GameView],
+    checked: &std::collections::HashMap<String, i64>,
+    now: i64,
+    max: usize,
+) -> Vec<String> {
+    const DAY: i64 = 86_400;
+    let mut due: Vec<(Option<i64>, &str)> = games
         .iter()
         .filter(|g| g.platform == steam::PLATFORM && g.early_access != Some(false))
-        .map(|g| g.external_id.clone())
+        .filter_map(|g| {
+            let at = checked.get(&g.external_id).copied();
+            let wait = if g.early_access == Some(true) {
+                DAY
+            } else {
+                7 * DAY
+            };
+            at.is_none_or(|t| now - t > wait)
+                .then_some((at, g.external_id.as_str()))
+        })
+        .collect();
+    // `None` va antes que cualquier fecha: primero los que nunca se han mirado.
+    due.sort();
+    due.dedup_by(|a, b| a.1 == b.1);
+    due.into_iter()
         .take(max)
+        .map(|(_, id)| id.to_owned())
         .collect()
 }
 
@@ -1203,16 +1225,24 @@ fn early_access_due(games: &[db::GameView], max: usize) -> Vec<String> {
 /// Pocas peticiones a la vez y un tope por sincronización: el resto se mira en la siguiente.
 async fn update_library_early_access(state: &AppState) {
     use futures_util::stream::{self, StreamExt};
-    let Ok(games) = state.db.list_games() else {
+    let (Ok(games), Ok(checked)) = (
+        state.db.list_games(),
+        state.db.early_access_checked(steam::PLATFORM),
+    ) else {
         return;
     };
-    stream::iter(early_access_due(&games, 120))
+    stream::iter(early_access_due(&games, &checked, db::now(), 120))
         .map(|id| async move {
-            // Si la tienda falla o no tiene la ficha, se deja sin saber y se reintenta otro día.
-            if let Ok(Some(info)) = steam::store_info(&state.http, &id).await {
-                let _ = state
-                    .db
-                    .set_early_access(steam::PLATFORM, &id, Some(info.early_access));
+            // Un fallo de red o un límite de peticiones no cuenta como mirado: se reintenta en la próxima.
+            if let Ok(info) = steam::store_info(&state.http, &id).await {
+                if let Some(info) = info {
+                    let _ =
+                        state
+                            .db
+                            .set_early_access(steam::PLATFORM, &id, Some(info.early_access));
+                }
+                // Sin ficha en la tienda también cuenta como mirado: se vuelve a probar dentro de una semana.
+                let _ = state.db.mark_early_access_checked(steam::PLATFORM, &id);
             }
         })
         .buffer_unordered(3)
@@ -3890,6 +3920,37 @@ pub fn run() {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn early_access_primero_lo_nunca_mirado_y_sin_repetir() {
+        use sources::tests::game;
+        const DAY: i64 = 86_400;
+        let now = 100 * DAY;
+        let mut full = game("steam", "1", "Completo", 0);
+        full.early_access = Some(false);
+        let mut ea = game("steam", "2", "En early access", 0);
+        ea.early_access = Some(true);
+        let mut ea_today = game("steam", "3", "Mirado hoy", 0);
+        ea_today.early_access = Some(true);
+        let gone = game("steam", "4", "Sin ficha", 0);
+        let gone_recent = game("steam", "5", "Sin ficha, mirado ayer", 0);
+        let never = game("steam", "6", "Nunca mirado", 0);
+        let other = game("psn", "7", "De otra tienda", 0);
+        let games = vec![full, ea, ea_today, gone, gone_recent, never, other];
+        let checked: std::collections::HashMap<String, i64> = [
+            ("1", now - 30 * DAY),
+            ("2", now - 2 * DAY),
+            ("3", now - 3600),
+            ("4", now - 8 * DAY),
+            ("5", now - DAY),
+        ]
+        .into_iter()
+        .map(|(id, t)| (id.to_string(), t))
+        .collect();
+        // Nunca mirado primero; luego el que hace más tiempo. Ni el completo, ni lo mirado hace poco, ni otras tiendas.
+        assert_eq!(early_access_due(&games, &checked, now, 10), ["6", "4", "2"]);
+        assert_eq!(early_access_due(&games, &checked, now, 1), ["6"]);
+    }
 
     #[test]
     fn chat_context_keeps_last_messages_starting_with_user() {

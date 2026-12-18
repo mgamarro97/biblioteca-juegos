@@ -377,9 +377,10 @@ Steam lo mira en la tienda; para el resto, lo busca el modelo. Un juego en early
 hasta su versión 1.0. En las tarjetas, los juegos que ya salieron no muestran la fecha, y los que siguen en early
 access llevan la etiqueta **Early access** sobre la portada (con la fecha de la 1.0 debajo, si se sabe).
 
-Los juegos de tu **biblioteca de Steam** se miran solos al sincronizar Steam: los que nunca se han mirado y los que
-siguen en early access (por si ya salió la 1.0), como mucho 120 por sincronización. Si un juego está en varias tiendas,
-vale lo que diga Steam.
+Los juegos de tu **biblioteca de Steam** se miran solos al sincronizar Steam, como mucho 120 cada vez y primero los
+que nunca se han mirado. Los que siguen en early access se vuelven a mirar una vez al día (por si ya salió la 1.0), los
+que la tienda no tiene, una vez a la semana, y los que ya tienen versión completa, nunca. Si un juego está en varias
+tiendas, vale lo que diga Steam.
 
 En **Deseados** no hace falta ir uno a uno: al pulsar **Sincronizar deseados** (o al sincronizar Steam), los juegos
 sin fecha, con la salida pendiente o en early access se completan solos:

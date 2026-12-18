@@ -124,10 +124,10 @@ pub fn group(games: Vec<GameView>) -> Vec<GameView> {
 }
 
 #[cfg(test)]
-mod tests {
+pub(crate) mod tests {
     use super::*;
 
-    fn game(platform: &str, id: &str, title: &str, mins: i64) -> GameView {
+    pub(crate) fn game(platform: &str, id: &str, title: &str, mins: i64) -> GameView {
         GameView {
             kind: crate::kinds::kind_of(platform).into(),
             platform: platform.into(),
