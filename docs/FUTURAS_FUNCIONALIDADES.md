@@ -104,7 +104,8 @@ Por definir / investigar:
 Añadir a los filtros de la Biblioteca un filtro **por nota** (por ejemplo, «7 o más»). Mientras ese filtro esté
 activo, cada tarjeta de la vista general mostrará **su nota**, para ver de un vistazo por qué aparece.
 
-Por decidir: qué nota se usa (la del usuario, la de prensa o la de usuarios del punto 4) y en qué escala.
+Nota que se usa: la de la **ficha de IGDB** en juegos y la de **TMDB** en series y películas, la que la app ya
+guarda y muestra sobre 10 con un decimal («8,6», `formatRating`). Los elementos sin nota no pasan el filtro.
 
 ## 7. Próximos lanzamientos: estrenos sin fecha completa
 
