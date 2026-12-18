@@ -32,6 +32,9 @@ interface Props {
   onError: (e: string) => void;
 }
 
+/** Idiomas que se pueden elegir para lo recomendado. */
+const RECO_LANGUAGES = ["español", "inglés", "francés", "italiano", "alemán", "portugués", "japonés"];
+
 export default function SettingsView({ onChanged, onError }: Props) {
   const [settings, setSettings] = useState<Settings | null>(null);
   const [apiKey, setApiKey] = useState("");
@@ -59,6 +62,15 @@ export default function SettingsView({ onChanged, onError }: Props) {
   const [update, setUpdate] = useState<UpdateInfo | null>(null);
   // Sube tras cada búsqueda para que el contador de GitHub se vuelva a leer.
   const [ghRefresh, setGhRefresh] = useState(0);
+
+  const saveReco = async (language: string) => {
+    try {
+      await api.saveRecommendSettings(language);
+      await load();
+    } catch (e) {
+      onError(errorText(e));
+    }
+  };
 
   const load = async () => {
     const s = await api.getSettings();
@@ -440,7 +452,13 @@ export default function SettingsView({ onChanged, onError }: Props) {
         ["excel", "Importar Excel", null],
       ],
     ],
-    ["Inteligencia artificial", [["ia", settings?.aiProvider === "google" ? "Modelo: Gemini" : "Modelo: Ollama", aiOk]]],
+    [
+      "Inteligencia artificial",
+      [
+        ["ia", settings?.aiProvider === "google" ? "Modelo: Gemini" : "Modelo: Ollama", aiOk],
+        ["recomendaciones", "Recomendaciones", null],
+      ],
+    ],
     [
       "La app",
       [
@@ -1296,6 +1314,29 @@ export default function SettingsView({ onChanged, onError }: Props) {
           </div>
           </>
         )}
+      </Section>
+
+      <Section id="recomendaciones" title="Recomendaciones" open={openSet.has("recomendaciones")} onToggle={toggle}>
+        <p className="hint">
+          Para el Copilot de Juegos, Series y Pelis. De lo que aún no tienes te dice siempre dónde verlo o jugarlo, si
+          está en curso o terminado y si está en tu idioma o con subtítulos.
+        </p>
+        {settings && (
+          <label>
+            Idioma{" "}
+            <select value={settings.recommendLanguage} onChange={(e) => saveReco(e.target.value)} aria-label="Idioma">
+              {[...new Set([...RECO_LANGUAGES, settings.recommendLanguage])].map((l) => (
+                <option key={l} value={l}>
+                  {l[0].toUpperCase() + l.slice(1)}
+                </option>
+              ))}
+            </select>
+          </label>
+        )}
+        <p className="hint">
+          Siempre te da 5: dos con más de 85 de nota media entre prensa y usuarios, dos con más de 78 y, al final, una
+          💎 menos conocida con más de 68. Lo que le pides manda: si dices «rol en primera persona», todas lo son. Y mezcla épocas: ni todo antiguo ni todo nuevo.
+        </p>
       </Section>
 
       <h3 className="settings-group">La app</h3>

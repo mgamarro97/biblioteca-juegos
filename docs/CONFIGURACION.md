@@ -329,6 +329,11 @@ acciones o te contesta:
 
 - **Preguntar:** "tengo un par de horas, ¿a qué juego?", "¿qué tengo en pausa?". Contesta con tus pendientes y, si
   encaja mejor, con títulos que aún no tienes; nunca con lo que ya está en curso, en pausa, completado o abandonado.
+- **Recomendar:** "recomiéndame algo como Fargo". Siempre son 5: dos con más de 85 de nota media entre prensa y
+  usuarios, dos con más de 78 y, al final, una 💎 menos conocida con más de 68 (en juegos, con la nota real de IGDB).
+  Lo que pides manda: "no, quiero rol en primera persona" cambia la búsqueda entera, y como mucho una es de tus
+  pendientes. Mezcla épocas: como mucho dos de antes de 2010, dos de 2010 a 2018 o dos de 2019 en adelante. De lo que aún no tienes te dice siempre dónde verlo o jugarlo, si está en curso o terminado y si está en
+  tu idioma o con subtítulos; el idioma se elige en **Ajustes → Recomendaciones**.
 
 Añadir y cambiar se aplican directamente y se ve el resultado de cada acción.
 

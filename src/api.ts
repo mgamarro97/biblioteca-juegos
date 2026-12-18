@@ -449,6 +449,8 @@ export interface Settings {
   geminiModel: string;
   ggdealsKeySet: boolean;
   ggdealsLastSync: number | null;
+  /** Idioma en el que quiere ver o jugar lo recomendado («español», «inglés»…). */
+  recommendLanguage: string;
   appVersion: string;
   consoles: string[];
 }
@@ -589,6 +591,10 @@ export interface AssistantRecommendation {
   score?: number | null;
   /** La opción menos conocida que se añade siempre al final. */
   lesserKnown?: boolean;
+  /** Solo en lo que aún no tiene: dónde verlo o jugarlo, si está en curso o terminado y el idioma. */
+  platforms?: string | null;
+  status?: string | null;
+  language?: string | null;
 }
 
 export interface AssistantAction {
@@ -780,6 +786,7 @@ export const api = {
   /** Quita varios de golpe (mismas reglas que deleteItem). Devuelve cuántos se quitaron. */
   deleteItems: (items: Key[]) => invoke<number>("delete_items", { items }),
   saveTmdbSettings: (key: string) => invoke<void>("save_tmdb_settings", { key }),
+  saveRecommendSettings: (language: string) => invoke<void>("save_recommend_settings", { language }),
   saveIgdbSettings: (clientId: string, clientSecret: string) =>
     invoke<void>("save_igdb_settings", { clientId, clientSecret }),
   searchMetadata: (kind: Kind, title: string) => invoke<GameMeta[]>("search_metadata", { kind, title }),
