@@ -319,7 +319,9 @@ fn prompt(
          «title» \"\" y «request» la pregunta. Úsala sola, sin otras acciones.\n\
          Campos (deja 0, -1 o \"\" en lo que no diga):\n\
          - title: el título tal cual está en la lista si ya existe; si es nuevo, su nombre oficial completo.\n\
-         - status: uno de estos valores, o \"\":\n"
+         - status: uno de estos valores, o \"\". Dedúcelo también de cómo lo cuenta aunque no diga el estado \
+         («me lo pasé», «lo terminé», «lo vi» = completado; «voy por», «estoy con» = jugando; «lo dejé» = abandonado; \
+         «quiero jugar», «quiero ver», «apunta» = sin_empezar):\n"
     );
     for (s, meaning) in statuses(kind) {
         p.push_str(&format!("    {s} = {meaning}\n"));
@@ -1075,6 +1077,21 @@ fn fields_of(a: &RawAction, kind: &str) -> Fields {
     }
 }
 
+/// Estado de un título nuevo cuando el modelo no lo da, a partir de lo demás que se ha contado: con año
+/// de terminado, completado; con capítulo o con horas, en curso; sin nada, pendiente.
+fn inferred_status(kind: &str, f: &Fields) -> Option<String> {
+    let s = if f.completed_year.is_some() {
+        "completado"
+    } else if kind != kinds::MOVIE
+        && (f.season.is_some() || f.episode.is_some() || f.hours.is_some_and(|h| h > 0.0))
+    {
+        "jugando"
+    } else {
+        "sin_empezar"
+    };
+    Some(s.to_owned())
+}
+
 /// Describe los cambios: "Completado · 2025 · 30 h · Switch · +roguelike".
 pub fn describe(kind: &str, f: &Fields) -> String {
     let mut parts: Vec<String> = Vec::new();
@@ -1169,7 +1186,15 @@ fn resolve(kind: &str, a: RawAction, library: &[GameView]) -> Action {
                 .into_iter()
                 .map(item_ref)
                 .collect();
-            out.summary = with_changes(format!("Añadir «{title}»"));
+            if out.fields.status.is_none() {
+                out.fields.status = inferred_status(kind, &out.fields);
+            }
+            let changes = describe(kind, &out.fields);
+            out.summary = if changes.is_empty() {
+                format!("Añadir «{title}»")
+            } else {
+                format!("Añadir «{title}»: {changes}")
+            };
         }
         "update" => match find(kind, &title, library) {
             Ok(g) => {
@@ -1794,6 +1819,46 @@ mod tests {
         );
         let ids: Vec<i64> = ranked.iter().map(|m| m.igdb_id).collect();
         assert_eq!(ids, vec![2, 3]);
+    }
+
+    #[test]
+    fn add_infers_status_from_what_is_said() {
+        let l = lib();
+        let mut a = raw("add", "Celeste");
+        a.completed_year = 2024;
+        let r = resolve(kinds::GAME, a, &l);
+        assert_eq!(r.fields.status.as_deref(), Some("completado"));
+        assert!(
+            r.summary.starts_with("Añadir «Celeste»: completado"),
+            "{}",
+            r.summary
+        );
+
+        let mut a = raw("add", "Outer Wilds");
+        a.hours = 6.0;
+        assert_eq!(
+            resolve(kinds::GAME, a, &l).fields.status.as_deref(),
+            Some("jugando")
+        );
+
+        let mut a = raw("add", "Severance");
+        a.episode = 3;
+        assert_eq!(
+            resolve(kinds::SERIES, a, &l).fields.status.as_deref(),
+            Some("jugando")
+        );
+
+        let r = resolve(kinds::MOVIE, raw("add", "Akira"), &l);
+        assert_eq!(r.fields.status.as_deref(), Some("sin_empezar"));
+
+        // Lo que dice el modelo manda.
+        let mut a = raw("add", "Hollow Knight");
+        a.status = "abandonado".into();
+        a.hours = 12.0;
+        assert_eq!(
+            resolve(kinds::GAME, a, &l).fields.status.as_deref(),
+            Some("abandonado")
+        );
     }
 
     #[test]

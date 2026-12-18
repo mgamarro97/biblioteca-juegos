@@ -9,6 +9,7 @@ Lo que ha ido cambiando en Media Tracker, de lo más nuevo a lo más antiguo.
 - Recuerda lo hablado: «recomiéndame algo como Hades» y luego «apunta el segundo».
 - Le puedes preguntar **a qué jugar**: tira de tus pendientes y de juegos que aún no tienes, nunca de lo que ya está en curso, en pausa, completado o abandonado.
 - La pestaña Backlog pasa a ser el filtro **Pendientes** de la Biblioteca.
+- Al **añadir** con el Copilot pone también el **estado** según lo que cuentes: terminado si dices el año o «me lo pasé», en curso si dices por qué capítulo vas o cuántas horas llevas, y pendiente si no dices nada.
 - Si dices que un título **no muestra datos** o tiene la portada de otro, te enseña fichas parecidas de IGDB o TMDB para que elijas la buena antes de cambiar nada.
 - **Cada categoría sigue como la dejaste**: si tienes una ficha abierta en Series y vas a Pelis o al inicio, al volver sigue ahí, con su scroll y su filtro.
 - Las recomendaciones salen **de mayor a menor nota media** entre prensa y usuarios (en juegos, la nota de IGDB junto al título) y siempre traen, al final, una **💎 menos conocida**.
