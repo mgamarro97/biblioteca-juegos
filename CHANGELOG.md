@@ -35,6 +35,7 @@ Lo que ha ido cambiando en Media Tracker, de lo más nuevo a lo más antiguo.
 - **Tráileres y vídeos de IGDB** en un carrusel dentro de la ficha.
 - Si una serie o película no aparece con su nombre exacto, se busca también en inglés y te propone las fichas más parecidas para elegir.
 - Portadas de Steam más fiables, con IGDB como respaldo.
+- Al pulsar **Actualizar todo** en una ficha ves una barra de progreso mientras trabaja y un aviso al terminar con lo que se ha actualizado (o el error).
 
 ### Deseados
 - La tarjeta abre la tienda con un clic.

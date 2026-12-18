@@ -769,8 +769,13 @@ export async function previewInvoke<T>(cmd: string, args: Args = {}): Promise<T>
       const actions = args.actions as { summary: string }[];
       return r(actions.map((a) => ({ summary: a.summary, ok: true, detail: "(vista previa: en la app busca la ficha en TMDB o IGDB)" })));
     }
-    case "refresh_item":
-      return onlyInApp("Actualizar un título");
+    case "refresh_item": {
+      // Simula la espera para ver el indicador y el aviso del resultado.
+      await new Promise((ok) => setTimeout(ok, 1500));
+      const g = s.games.find((x) => x.platform === args.platform && x.externalId === args.externalId);
+      const updated = ["ficha", "portada", ...(g?.kind === "juego" ? ["duración (HowLongToBeat)"] : ["dónde verlo"])];
+      return r({ updated, missing: ["tráiler"], suggestedTitle: null });
+    }
     case "find_trailer":
     case "fetch_missing_trailers":
       return onlyInApp("Buscar tráileres con el modelo local");

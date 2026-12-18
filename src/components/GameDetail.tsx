@@ -28,6 +28,7 @@ import Cover from "./Cover";
 import { ReleaseLabel, TrailerBox } from "./Trailer";
 import { installGame, playGame, useInstalled } from "../hooks/useInstalled";
 import { MetaChoiceList, useItemCandidates } from "./MetaCandidates";
+import { notify } from "./Notice";
 
 interface Props {
   kind: Kind;
@@ -88,7 +89,7 @@ export default function GameDetail({ kind, game, allTags, onClose, onChanged, on
   const [results, setResults] = useState<GameMeta[] | null>(null);
   const [searching, setSearching] = useState(false);
   const [refreshing, setRefreshing] = useState(false);
-  const [refreshMsg, setRefreshMsg] = useState<string | null>(null);
+  const [refreshMsg, setRefreshMsg] = useState<{ kind: "ok" | "warn" | "error"; text: string } | null>(null);
   const [suggested, setSuggested] = useState<string | null>(null);
   const candidates = useItemCandidates(k, !game.meta && kind !== "juego");
 
@@ -97,11 +98,16 @@ export default function GameDetail({ kind, game, allTags, onClose, onChanged, on
     setRefreshMsg(null);
     try {
       const r = await api.refreshItem(k);
-      setRefreshMsg(refreshText(r));
+      const text = refreshText(r);
+      setRefreshMsg({ kind: r.updated.length ? "ok" : "warn", text });
       setSuggested(r.suggestedTitle ?? null);
+      // El aviso flotante llega aunque cierres la ficha o cambies de elemento mientras tanto.
+      notify("ok", `«${game.title}»: ${text}`);
       await onChanged();
     } catch (e) {
-      onError(errorText(e));
+      const text = errorText(e);
+      setRefreshMsg({ kind: "error", text: `No se pudo actualizar: ${text}` });
+      onError(`«${game.title}» no se pudo actualizar: ${text}`);
     } finally {
       setRefreshing(false);
     }
@@ -165,7 +171,8 @@ export default function GameDetail({ kind, game, allTags, onClose, onChanged, on
   const suggestions = allTags.filter((t) => !game.tags.includes(t.name));
 
   return (
-    <aside className="detail">
+    <aside className={`detail${refreshing ? " refreshing" : ""}`} aria-busy={refreshing}>
+      {refreshing && <div className="refresh-bar" role="progressbar" aria-label="Actualizando la ficha" />}
       <button className="close" onClick={onClose} aria-label="Cerrar">
         ×
       </button>
@@ -234,10 +241,22 @@ export default function GameDetail({ kind, game, allTags, onClose, onChanged, on
           )}
         </div>
       )}
-      <button className="primary" onClick={refreshAll} disabled={refreshing} title="Ficha, portada, dónde verlo, tráiler y fecha de salida">
-        {refreshing ? "Actualizando… (puede tardar un poco)" : "Actualizar todo"}
+      <button
+        className="primary refresh-btn"
+        onClick={refreshAll}
+        disabled={refreshing}
+        title="Ficha, portada, dónde verlo, tráiler y fecha de salida"
+      >
+        {refreshing && <span className="spinner" aria-hidden="true" />}
+        {refreshing ? "Actualizando…" : "Actualizar todo"}
       </button>
-      {refreshMsg && <p className="hint">{refreshMsg}</p>}
+      {refreshing && <p className="hint">Buscando ficha, portada, dónde verlo y tráiler. Puede tardar un poco.</p>}
+      {refreshMsg && (
+        <p className={`refresh-result ${refreshMsg.kind}`} role={refreshMsg.kind === "error" ? "alert" : "status"}>
+          <span aria-hidden="true">{refreshMsg.kind === "ok" ? "✓" : refreshMsg.kind === "warn" ? "!" : "×"}</span>
+          {refreshMsg.text}
+        </p>
+      )}
       {suggested && suggested !== game.title && (
         <div className="rename-suggest">
           <p>
