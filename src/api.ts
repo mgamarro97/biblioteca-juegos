@@ -59,6 +59,7 @@ export const PLATFORM_LABELS: Record<string, string> = {
   xbox: "Xbox",
   nintendo: "Nintendo",
   ea: "EA",
+  ubisoft: "Ubisoft",
   manual: "Excel",
   manual_serie: "Excel",
   manual_pelicula: "Excel",
@@ -436,6 +437,10 @@ export interface Settings {
   nintendoLastSync: number | null;
   xboxAccount: string | null;
   xboxLastSync: number | null;
+  eaAccount: string | null;
+  eaLastSync: number | null;
+  ubisoftAccount: string | null;
+  ubisoftLastSync: number | null;
   igdbConfigured: boolean;
   tmdbConfigured: boolean;
   watchSearchConfigured: boolean;
@@ -731,6 +736,14 @@ export const api = {
   connectXbox: (code: XboxCode) => invoke<string>("connect_xbox", { code }),
   disconnectXbox: () => invoke<void>("disconnect_xbox"),
   syncXbox: () => invoke<SyncResult>("sync_xbox"),
+  /** Abre la ventana de EA y espera a que inicies sesión. Devuelve el nombre de la cuenta. */
+  connectEa: () => invoke<string>("connect_ea"),
+  disconnectEa: () => invoke<void>("disconnect_ea"),
+  syncEa: () => invoke<SyncResult>("sync_ea"),
+  /** Abre la ventana de Ubisoft y espera a que inicies sesión. Devuelve el nombre de la cuenta. */
+  connectUbisoft: () => invoke<string>("connect_ubisoft"),
+  disconnectUbisoft: () => invoke<void>("disconnect_ubisoft"),
+  syncUbisoft: () => invoke<SyncResult>("sync_ubisoft"),
   listGames: () => invoke<Game[]>("list_games"),
   listWishlist: () => invoke<Wish[]>("list_wishlist"),
   listTags: () => invoke<Tag[]>("list_tags"),

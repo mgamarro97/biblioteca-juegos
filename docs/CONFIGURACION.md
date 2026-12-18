@@ -9,6 +9,7 @@ de tu ordenador: se guardan en la base de datos local de la app.
 | [2. Conectar Steam](#2-conectar-steam) | Biblioteca, horas y deseados de Steam | No |
 | [2b. Conectar Epic Games](#2b-conectar-epic-games) | Biblioteca y horas de Epic | No |
 | [2c. PlayStation, Xbox y Nintendo Switch](#2c-playstation-xbox-y-nintendo-switch) | Biblioteca y horas de consola | No |
+| [2d. EA App y Ubisoft Connect](#2d-ea-app-y-ubisoft-connect) | Biblioteca y horas de EA y Ubisoft | No |
 | [3. Conectar IGDB](#3-conectar-igdb) | Portadas y fichas de juegos de consola | Muy recomendable |
 | [3b. Conectar TMDB](#3b-conectar-tmdb) | Pósters y fichas de series y películas | Muy recomendable |
 | [4. Importar tu Excel](#4-importar-tu-excel) | Historial de juegos, series y películas | No |
@@ -125,6 +126,33 @@ Trae los juegos de Switch con horas del historial de juego. Nintendo no tiene lo
 Si un juego está en varias tiendas (por ejemplo, Steam y PlayStation), la biblioteca lo muestra una sola vez con
 las horas sumadas. En la ficha aparece el desglose por tienda. Los juegos del Excel no se suman: sus datos ya se
 pasan a la tienda al enlazarlos.
+
+## 2d. EA App y Ubisoft Connect
+
+Están en **Ajustes (⚙) → Integraciones**. Ninguna de las dos tiene API pública: la app usa los mismos servicios que
+sus webs, así que si un día cambian puede dejar de funcionar hasta que se actualice la app. La sesión se guarda solo
+en tu ordenador.
+
+**EA App**
+
+1. Pulsa **Conectar con EA**. Se abre una ventana con la página de EA.
+2. Inicia sesión con tu cuenta de EA (marca **Recordarme**). La ventana se cierra sola al terminar.
+3. Pulsa **Sincronizar biblioteca**.
+
+Trae los juegos que compraste en EA (antes Origin) con sus horas y la última vez que jugaste. No trae DLC,
+expansiones ni pruebas. Los juegos de EA que tienes en Steam o Epic llegan por esas tiendas.
+
+**Ubisoft Connect**
+
+1. Pulsa **Conectar con Ubisoft**. Se abre una ventana con la página de Ubisoft Connect.
+2. Inicia sesión (marca **Recordarme**). La ventana se cierra sola al terminar.
+3. Pulsa **Sincronizar biblioteca**.
+
+Trae tus juegos de PC de Ubisoft. Ubisoft no guarda las horas de forma general: la app las lee de las
+estadísticas de cada juego, y solo algunos juegos las tienen. En el resto puedes ponerlas a mano en la ficha.
+Los juegos sin estadística de tiempo se vuelven a consultar una vez por semana, por si los has jugado.
+
+Si pasa mucho tiempo sin sincronizar, la sesión caduca y la app te pide conectar de nuevo.
 
 ## 3. Conectar IGDB
 
@@ -361,7 +389,7 @@ las bibliotecas de Steam (`steamapps`, en todos los discos que tengas añadidos)
 
 En **Ajustes → La app → Horas al día** hay dos casillas, encendidas por defecto:
 
-- **Cada 6 horas**: cada tienda conectada (Steam, Epic, PlayStation, Xbox y Nintendo) se sincroniza sola si han pasado
+- **Cada 6 horas**: cada tienda conectada (Steam, Epic, PlayStation, Xbox, Nintendo, EA y Ubisoft) se sincroniza sola si han pasado
   6 horas desde la última vez. Se mira al abrir la app y cada 15 minutos, también con la app minimizada o en segundo
   plano junto al reloj. Si una tienda falla (sin red, sesión caducada), se vuelve a probar a las 6 horas; el error se
   ve al pulsar Sincronizar a mano.

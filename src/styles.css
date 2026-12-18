@@ -108,6 +108,8 @@ main { flex: 1; overflow: hidden; }
 .p-psn { background: #12306b; }
 .p-xbox { background: #155c1f; }
 .p-nintendo { background: #7a1620; }
+.p-ea { background: #3d2a6e; }
+.p-ubisoft { background: #0f3f66; }
 .p-manual { background: #2e3a2a; }
 .status { font-size: 12px; align-self: flex-start; padding: 1px 6px; border-radius: 4px; color: #111; }
 .s-completado, .s-completado_100 { background: var(--ok); }
