@@ -388,7 +388,8 @@ export async function previewInvoke<T>(cmd: string, args: Args = {}): Promise<T>
         consoles: ["PC", "PS2", "PS3", "GBA", "NDS", "3DS", "Switch"],
       } satisfies Settings);
     case "list_games":
-      return r([...s.games].sort((a, b) => a.title.localeCompare(b.title, "es", { sensitivity: "base" })));
+      // Copias: si se devolvieran los mismos objetos (cambiados en el sitio), las tarjetas memorizadas no se repintarían.
+      return r(structuredClone(s.games).sort((a, b) => a.title.localeCompare(b.title, "es", { sensitivity: "base" })));
     case "list_wishlist":
       return r(s.wishes);
     case "list_tags": {

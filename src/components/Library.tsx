@@ -28,6 +28,7 @@ import {
   storeKeys,
   statusesFor,
   statusLabel,
+  Status,
   Tag,
   watchServices,
   watchSummary,
@@ -366,6 +367,28 @@ export default function Library({
       setRemoving(false);
     }
   };
+  // Mismo comportamiento que la ficha: al darlo por completado, pone el año actual si no tenía.
+  const statusPicked = async (value: string) => {
+    const s = (value || null) as Status | null;
+    const list = pickedShown;
+    setRemoving(true);
+    try {
+      const year = new Date().getFullYear();
+      for (const g of list) {
+        const k = { platform: g.platform, externalId: g.externalId };
+        await api.setStatus(k, s);
+        if ((s === "completado" || s === "completado_100") && !g.completedYear) await api.setCompletedYear(k, year);
+      }
+      await onChanged();
+      const what = list.length === 1 ? "1 elemento" : `${list.length} elementos`;
+      notify("ok", s ? `${what}: ahora «${statusLabel(kind, s)}».` : `${what}: ahora sin estado.`);
+    } catch (e) {
+      onError(errorText(e));
+      await onChanged();
+    } finally {
+      setRemoving(false);
+    }
+  };
   useEffect(() => {
     if (picked == null) return;
     const onKey = (e: KeyboardEvent) => {
@@ -545,6 +568,24 @@ export default function Library({
             >
               {allPicked ? "Desmarcar todo" : `Marcar todo lo que se ve (${shown.length})`}
             </button>
+            {!confirmBulk && (
+              <select
+                aria-label="Cambiar el estado de lo seleccionado"
+                value=""
+                disabled={pickedShown.length === 0 || removing}
+                onChange={(e) => statusPicked(e.target.value === "_none" ? "" : e.target.value)}
+              >
+                <option value="" disabled hidden>
+                  Cambiar estado…
+                </option>
+                {statusesFor(kind).map((st) => (
+                  <option key={st} value={st}>
+                    {statusLabel(kind, st)}
+                  </option>
+                ))}
+                <option value="_none">Sin estado</option>
+              </select>
+            )}
             {confirmBulk ? (
               <>
                 <span className="bulk-warn">
