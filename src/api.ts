@@ -28,14 +28,13 @@ const KIND_STATUS: Record<Kind, Partial<Record<Status, string>>> = {
     jugando: "Viendo",
     completado: "Terminada",
     abandonado: "Abandonada",
-    live_service: "En emisión",
   },
   pelicula: { completado: "Vista", abandonado: "Abandonada" },
 };
 
 const KIND_STATUSES: Record<Kind, Status[]> = {
   juego: ["sin_empezar", "jugando", "en_pausa", "completado", "completado_100", "abandonado", "live_service"],
-  serie: ["sin_empezar", "jugando", "en_pausa", "live_service", "completado", "abandonado"],
+  serie: ["sin_empezar", "jugando", "en_pausa", "completado", "abandonado"],
   pelicula: ["sin_empezar", "completado", "abandonado"],
 };
 
