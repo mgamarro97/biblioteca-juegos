@@ -671,10 +671,11 @@ pub fn system_prompt(games: &[GameView]) -> String {
 /// Instrucciones y contexto con que el Copilot contesta preguntas: lo pendiente, lo que ya tiene
 /// empezado o terminado (que no se recomienda) y lo que más le ha gustado.
 pub fn copilot_prompt(kind: &str, games: &[GameView]) -> String {
-    let (what, one, pending_word) = match kind {
-        k if k == kinds::SERIES => ("series", "serie", "por ver"),
-        k if k == kinds::MOVIE => ("películas", "película", "por ver"),
-        _ => ("juegos", "juego", "pendientes"),
+    // El nombre de la lista es el mismo en las instrucciones y en su cabecera: si no, el modelo no la encuentra.
+    let (what, one, list) = match kind {
+        k if k == kinds::SERIES => ("series", "serie", "POR VER"),
+        k if k == kinds::MOVIE => ("películas", "película", "POR VER"),
+        _ => ("juegos", "juego", "BACKLOG"),
     };
     let mine: Vec<&GameView> = games.iter().filter(|g| g.kind == kind).collect();
     let pending: Vec<&GameView> = mine.iter().copied().filter(|g| !started(g)).collect();
@@ -694,23 +695,14 @@ pub fn copilot_prompt(kind: &str, games: &[GameView]) -> String {
     let mut out = format!(
         "Eres el Copilot de la biblioteca de {what} de Mario: un amigo que le ayuda a elegir qué {one} empezar. \
          Responde siempre en español, breve y con naturalidad, como hablaría un colega que sabe del tema. \
-         Recomienda sobre todo de la lista {up} (escribe su título tal cual aparece) y, si encaja mucho mejor, \
+         Recomienda sobre todo de la lista {list} (escribe su título tal cual aparece) y, si encaja mucho mejor, \
          también {what} que aún no tiene (di que no los tiene). NUNCA recomiendes nada de la lista YA EMPEZADOS O \
          TERMINADOS: ya los está jugando, los tiene en pausa, los terminó o los dejó. Para cada recomendación da una \
          razón corta basada en lo que te pide, en los géneros y en lo que más le ha gustado. Si te pide algo corto o \
          largo, usa lo que sepas de la duración típica. Si pregunta por su biblioteca, contesta con estos datos y no \
          inventes nada. Si quiere cambiar algo, dile que lo pida tal cual («apunta X como pendiente», «borra Y»).\n\n",
-        up = pending_word.to_uppercase(),
     );
-    if kind == kinds::GAME {
-        out.push_str(&format!("BACKLOG ({} juegos):\n", pending.len()));
-    } else {
-        out.push_str(&format!(
-            "{} ({} {what}):\n",
-            pending_word.to_uppercase(),
-            pending.len()
-        ));
-    }
+    out.push_str(&format!("{list} ({} {what}):\n", pending.len()));
     for g in pending.iter().take(300) {
         out.push_str(&line(g, false));
         out.push('\n');
@@ -891,6 +883,7 @@ mod tests {
             }],
         );
         assert!(s.contains("POR VER (1 series):\n- Andor\n"));
+        assert!(p.contains("de la lista BACKLOG") && s.contains("de la lista POR VER"));
     }
 
     #[test]
