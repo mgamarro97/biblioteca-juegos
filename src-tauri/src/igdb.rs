@@ -174,12 +174,19 @@ struct ApiRated {
     aggregated_rating: Option<f64>,
     /// Nota de los usuarios de IGDB (0-100).
     rating: Option<f64>,
+    cover: Option<ApiCover>,
+    #[serde(default)]
+    videos: Vec<ApiVideo>,
 }
 
-/// Juego con sus nombres y su nota media (prensa y usuarios; si solo hay una, esa).
+/// Juego con sus nombres, su nota media (prensa y usuarios; si solo hay una, esa), su portada y
+/// su tráiler: lo que enseña una recomendación.
+#[derive(Debug, Clone, PartialEq)]
 pub struct Rated {
     pub names: Vec<String>,
     pub score: Option<f64>,
+    pub cover_url: Option<String>,
+    pub trailer_url: Option<String>,
 }
 
 pub fn parse_ratings(body: &str) -> AppResult<Vec<Rated>> {
@@ -196,26 +203,29 @@ pub fn parse_ratings(body: &str) -> AppResult<Vec<Rated>> {
                     .chain(g.alternative_names.into_iter().filter_map(|n| n.name))
                     .collect(),
                 score: (!notes.is_empty()).then(|| notes.iter().sum::<f64>() / notes.len() as f64),
+                cover_url: g.cover.and_then(|c| c.image_id).map(|id| cover_url(&id)),
+                // Los tráileres van primero.
+                trailer_url: videos_from(g.videos)
+                    .first()
+                    .map(|v| crate::ollama::youtube_url(&v.id)),
             }
         })
         .collect())
 }
 
-/// La nota del juego que se llama así (o casi): ante la duda, ninguna antes que la de otro juego.
-pub fn pick_rating(games: &[Rated], title: &str) -> Option<f64> {
+/// El juego que se llama así (o casi): ante la duda, ninguno antes que otro juego.
+pub fn pick_rated<'a>(games: &'a [Rated], title: &str) -> Option<&'a Rated> {
     let key = normalize_title(title);
     let exact = games
         .iter()
         .find(|g| g.names.iter().any(|n| normalize_title(n) == key));
-    exact
-        .or_else(|| {
-            games.iter().find(|g| {
-                g.names
-                    .iter()
-                    .any(|n| crate::assistant::similarity(title, n) >= 0.85)
-            })
+    exact.or_else(|| {
+        games.iter().find(|g| {
+            g.names
+                .iter()
+                .any(|n| crate::assistant::similarity(title, n) >= 0.85)
         })
-        .and_then(|g| g.score)
+    })
 }
 
 /// Elige la ficha que corresponde a un título (y a una consola, si se sabe).
@@ -368,22 +378,22 @@ impl Igdb {
             .unwrap_or_default())
     }
 
-    /// Nota media de prensa y usuarios de un juego (0-100), para ordenar las recomendaciones.
-    /// `None` si IGDB no lo encuentra o aún no tiene notas.
-    pub async fn rating(
+    /// Nota media de prensa y usuarios (0-100), portada y tráiler de un juego recomendado, en una
+    /// sola búsqueda. `None` si IGDB no lo encuentra.
+    pub async fn recommended(
         &self,
         http: &reqwest::Client,
         client_id: &str,
         secret: &str,
         title: &str,
-    ) -> AppResult<Option<f64>> {
+    ) -> AppResult<Option<Rated>> {
         let term: String = title.chars().filter(|c| *c != '"' && *c != '\\').collect();
         let body = format!(
-            "search \"{}\"; fields name,alternative_names.name,aggregated_rating,rating; limit 10;",
+            "search \"{}\"; fields name,alternative_names.name,aggregated_rating,rating,cover.image_id,videos.video_id,videos.name; limit 10;",
             term.trim()
         );
         let text = self.post(http, client_id, secret, body).await?;
-        Ok(pick_rating(&parse_ratings(&text)?, title))
+        Ok(pick_rated(&parse_ratings(&text)?, title).cloned())
     }
 
     async fn query(
@@ -429,21 +439,37 @@ impl Igdb {
 #[cfg(test)]
 mod tests {
     #[test]
-    fn ratings_average_press_and_users() {
+    fn recommended_games_bring_score_cover_and_trailer() {
         let body = r#"[
             {"id": 1, "name": "Hades II", "aggregated_rating": 90.0, "rating": 86.0},
             {"id": 2, "name": "Hades", "alternative_names": [{"id": 9, "name": "Hades: Battle Out of Hell"}],
-             "aggregated_rating": 93.2, "rating": 90.8},
+             "aggregated_rating": 93.2, "rating": 90.8, "cover": {"id": 5, "image_id": "co1abc"},
+             "videos": [{"id": 7, "name": "Gameplay", "video_id": "gameplay123"},
+                        {"id": 8, "name": "Launch Trailer", "video_id": "trailer1234"}]},
             {"id": 3, "name": "Hades Fan Remake", "rating": 40.0},
             {"id": 4, "name": "Sin notas"}
         ]"#;
         let games = super::parse_ratings(body).unwrap();
-        assert_eq!(super::pick_rating(&games, "Hades"), Some(92.0));
-        assert_eq!(super::pick_rating(&games, "Hades II"), Some(88.0));
-        assert_eq!(super::pick_rating(&games, "Sin notas"), None);
-        assert_eq!(super::pick_rating(&games, "Celeste"), None);
+        let score = |t: &str| super::pick_rated(&games, t).and_then(|g| g.score);
+        assert_eq!(score("Hades"), Some(92.0));
+        assert_eq!(score("Hades II"), Some(88.0));
+        assert_eq!(score("Sin notas"), None);
+        assert!(super::pick_rated(&games, "Celeste").is_none());
         // Solo usuarios: esa nota.
-        assert_eq!(super::pick_rating(&games, "Hades Fan Remake"), Some(40.0));
+        assert_eq!(score("Hades Fan Remake"), Some(40.0));
+        let hades = super::pick_rated(&games, "Hades").unwrap();
+        assert!(hades.cover_url.as_deref().unwrap().contains("co1abc"));
+        // El tráiler antes que el gameplay.
+        assert_eq!(
+            hades.trailer_url.as_deref(),
+            Some("https://www.youtube.com/watch?v=trailer1234")
+        );
+        assert!(
+            super::pick_rated(&games, "Hades II")
+                .unwrap()
+                .trailer_url
+                .is_none()
+        );
     }
 
     use super::*;

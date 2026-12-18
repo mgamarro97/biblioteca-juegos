@@ -1,7 +1,8 @@
 // Modo vista previa: cuando la interfaz se abre en un navegador normal (fuera de la app),
 // los comandos se resuelven aquí con datos de ejemplo guardados en localStorage.
 // Sirve para enseñar y revisar la UI sin instalar nada.
-import type { Alert, AlertsConfig, Game, GameMeta, GeminiUsage, ImportPreview, ImportSummary, Kind, MetaCandidates, OllamaStatus, PriceSync, Settings, SyncResult, Tag, Wish } from "./api";
+import type { Alert, AlertsConfig, Game, GameMeta, GeminiUsage, ImportPreview, ImportSummary, Kind, MetaCandidates, OllamaStatus, PriceSync, Settings, SyncResult, Tag, UpdateInfo, Wish } from "./api";
+import changelog from "../CHANGELOG.md?raw";
 
 const kindOf = (platform: string): Kind =>
   platform.endsWith("_serie") ? "serie" : platform.endsWith("_pelicula") ? "pelicula" : "juego";
@@ -42,6 +43,8 @@ const SAMPLE: State = {
     sample("steam", "2246340", "Monster Hunter Wilds", 2350, "completado", 2025, []),
     sample("manual", "nier automata", "NieR: Automata", 2085, "jugando", null, []),
     sample("manual", "alan wake 2", "Alan Wake 2", 0, "sin_empezar", null, []),
+    // El original de 2005: el remake de 2023 en Deseados no sale como «Ya en tu biblioteca».
+    { ...sample("steam", "254700", "Resident Evil 4", 1200, "completado", 2015, []), releaseDate: "2005-01-11" },
     { ...sample("steam", "1903340", "Clair Obscur: Expedition 33", 1700, "jugando", null, []), lastPlayed: daysAgo(2) },
     { ...sample("manual", "persona 5 royal", "Persona 5 Royal", 540, "jugando", null, []), console: "Switch", lastPlayed: daysAgo(5) },
     { ...sample("steam", "1086940", "Baldur's Gate 3", 4150, "jugando", null, []), lastPlayed: daysAgo(12) },
@@ -126,10 +129,14 @@ const SAMPLE: State = {
     futureWish("juego", "demo-fable", "Aventura de ejemplo", 6),
     futureWish("juego", "demo-orbit", "Órbita Lejana", 23),
     futureWish("serie", "demo-serie", "Serie de estreno", 12),
+    futureWish("pelicula", "demo-peli", "Película de estreno", 17),
     futureWish("juego", "demo-lejos", "Secuela muy esperada", 140),
     // Con solo mes o solo año: van detrás de los que tienen día.
     { ...futureWish("juego", "demo-mes", "Remake con mes", 0), releaseDate: inDays(35).slice(0, 7) },
     { ...futureWish("juego", "demo-anio", "Proyecto sin fecha exacta", 0), releaseDate: inDays(20).slice(0, 4) },
+    // Mismo nombre que uno de la biblioteca: el remake (otra fecha) no cuenta; Baldur's Gate 3 (sin fecha allí), sí.
+    { ...futureWish("juego", "demo-re4", "Resident Evil 4", 0), releaseDate: "2023-03-24" },
+    { ...futureWish("juego", "demo-bg3", "Baldur's Gate 3", 0), releaseDate: "2023-08-03" },
   ],
 };
 
@@ -372,9 +379,56 @@ let previewCandidates: MetaCandidates[] = [
   },
 ];
 
+/** Dos versiones nuevas simuladas encima del CHANGELOG.md de la app, cada una con lo suyo. */
+function previewUpdate(): UpdateInfo {
+  const extra =
+    "## Versión 0.3.212\n\n### Biblioteca\n- Ejemplo: **orden por nota** en la Biblioteca.\n\n" +
+    "## Versión 0.3.210\n\n### Ajustes y arreglos\n- Ejemplo: los avisos de precio ya no se repiten.\n- Ejemplo: Steam tarda menos en sincronizar.\n\n";
+  const at = changelog.indexOf("## ");
+  return {
+    current: "0.3.205",
+    latest: "0.3.212",
+    available: true,
+    notes: "- Ejemplo: **orden por nota** en la Biblioteca.",
+    publishedAt: new Date(Date.now() - 2 * 3600_000).toISOString(),
+    installerUrl: null,
+    changelog: changelog.slice(0, at) + extra + changelog.slice(at),
+  };
+}
+
 const onlyInApp = (what: string) => Promise.reject(`${what} solo funciona en la app instalada. Esto es una vista previa.`);
 
 let previewProvider: "ollama" | "google" = "ollama";
+let previewReco = { language: "español" };
+
+/** Portada de muestra para las recomendaciones de la vista previa (en la app viene de IGDB o TMDB). */
+function previewPoster(title: string): string {
+  const hue = [...title].reduce((h, c) => (h * 31 + c.charCodeAt(0)) % 360, 7);
+  const svg = `<svg xmlns="http://www.w3.org/2000/svg" width="92" height="128"><defs><linearGradient id="g" x1="0" y1="0" x2="1" y2="1"><stop offset="0" stop-color="hsl(${hue},55%,45%)"/><stop offset="1" stop-color="hsl(${(hue + 60) % 360},45%,18%)"/></linearGradient></defs><rect width="92" height="128" fill="url(#g)"/><text x="8" y="116" font-family="sans-serif" font-size="12" font-weight="700" fill="white">${title.slice(0, 12)}</text></svg>`;
+  return `data:image/svg+xml,${encodeURIComponent(svg)}`;
+}
+
+/** Dónde verlo o jugarlo, si está en curso o terminado y el idioma: lo que el Copilot dice de lo nuevo. */
+function previewDetails(kind: string, i: number) {
+  const lang = previewReco.language;
+  if (kind === "juego")
+    return {
+      platforms: ["PC, PS4, Xbox y Switch", "PC, PS5 y Xbox", "PC", "PC, PS5 y Switch"][i] ?? "PC",
+      status: i === 2 ? "Terminado (juego corto)" : "Terminado",
+      language: i === 2 ? `Solo textos en ${lang}` : `Textos en ${lang}`,
+    };
+  if (kind === "serie")
+    return {
+      platforms: ["Netflix", "Apple TV+", "Movistar Plus+ y SkyShowtime", "Disney+"][i] ?? "Netflix",
+      status: i === 1 ? "En emisión" : "Terminada",
+      language: i === 2 ? `Subtítulos en ${lang}` : `Audio en ${lang}`,
+    };
+  return {
+    platforms: ["Filmin", "Prime Video", "Max", "Filmin y Movistar Plus+", "Alquiler en Apple TV y Google TV"][i] ?? "Filmin",
+    status: "Estrenada",
+    language: i === 0 ? `Subtítulos en ${lang}` : `Audio en ${lang}`,
+  };
+}
 let previewGg: number | null = null;
 let previewAlertsConfig: AlertsConfig = { releases: true, episodes: true, prices: true, pricePct: 75, notify: true, background: true, autoSync: true, syncOnClose: true };
 const hoursAgo = (h: number) => Math.floor(Date.now() / 1000) - h * 3600;
@@ -486,6 +540,7 @@ export async function previewInvoke<T>(cmd: string, args: Args = {}): Promise<T>
         geminiModel: "gemini-3.5-flash-lite",
         ggdealsKeySet: previewGg != null,
         ggdealsLastSync: previewGg,
+        recommendLanguage: previewReco.language,
         appVersion: "vista previa",
         consoles: ["PC", "PS2", "PS3", "GBA", "NDS", "3DS", "Wii", "Switch"],
       } satisfies Settings);
@@ -588,6 +643,9 @@ export async function previewInvoke<T>(cmd: string, args: Args = {}): Promise<T>
     case "sync_nintendo":
     case "sync_xbox":
       return onlyInApp("Sincronizar consolas");
+    case "save_recommend_settings":
+      previewReco = { language: String(args.language).trim().toLowerCase() };
+      return r(undefined);
     case "set_ai_provider":
       previewProvider = args.provider === "google" ? "google" : "ollama";
       return r(undefined);
@@ -828,8 +886,9 @@ export async function previewInvoke<T>(cmd: string, args: Args = {}): Promise<T>
     case "github_rate_limit":
       return r({ limit: 60, remaining: 57, used: 3, reset: Math.floor(Date.now() / 1000) + 41 * 60 });
     case "check_update":
+      return r(previewUpdate());
     case "install_update":
-      return onlyInApp("Buscar actualizaciones");
+      return onlyInApp("Instalar actualizaciones");
     case "assistant_plan": {
       // Sin modelo: cada título de la biblioteca que salga en el mensaje se vuelve a buscar.
       await new Promise((ok) => setTimeout(ok, 1200));
@@ -853,6 +912,19 @@ export async function previewInvoke<T>(cmd: string, args: Args = {}): Promise<T>
             summary: "Respuesta",
             error: null,
             reply: "(Vista previa: respuesta de ejemplo. En la app contesta el modelo que elijas en Ajustes.)\n\nYo empezaría por:\n" + lines.join("\n"),
+            // Lo que nombra la respuesta, para apuntarlo con un clic (como en la app).
+            recommendations: [
+              ...picks.map((g) => ({
+                title: g.title,
+                year: null,
+                reason: "",
+                because: null,
+                owned: { platform: g.platform, externalId: g.externalId, title: g.title },
+                coverUrl: g.coverUrl ?? g.meta?.coverUrl ?? previewPoster(g.title),
+                trailerUrl: g.trailerUrl ?? null,
+              })),
+              { title: "Tunic", year: 2022, reason: "", because: null, owned: null, coverUrl: previewPoster("Tunic"), trailerUrl: "https://www.youtube.com/watch?v=GDp8ElSRPFI", ...previewDetails("juego", 3) },
+            ],
           },
         ]);
       }
@@ -907,10 +979,13 @@ export async function previewInvoke<T>(cmd: string, args: Args = {}): Promise<T>
             because: i === 0 && done ? done.title : null,
             owned: null as unknown,
             // Solo los juegos traen nota (de IGDB), ya ordenada de mayor a menor.
-            score: args.kind === "juego" ? [87, 85, 78][i] : null,
+            score: args.kind === "juego" ? [91, 88, 82][i] : null,
             lesserKnown: false,
+            ...previewDetails(String(args.kind), i),
+            coverUrl: previewPoster(title) as string | null,
+            trailerUrl: i === 0 ? "https://www.youtube.com/watch?v=GDp8ElSRPFI" : null,
           }));
-        if (pending) recs.push({ title: pending.title, year: null as unknown as number, reason: "lo tienes pendiente y encaja", because: null, owned: { platform: pending.platform, externalId: pending.externalId, title: pending.title }, score: null, lesserKnown: false });
+        if (pending) recs.push({ title: pending.title, year: null as unknown as number, reason: "lo tienes pendiente y encaja", because: null, owned: { platform: pending.platform, externalId: pending.externalId, title: pending.title }, score: null, lesserKnown: false, platforms: "", status: "", language: "", coverUrl: pending.coverUrl ?? previewPoster(pending.title), trailerUrl: pending.trailerUrl ?? null });
         // Siempre, al final, una opción menos conocida.
         const gems: Record<string, [string, number, string, number | null]> = {
           pelicula: ["Coherence", 2013, "una cena, un cometa y realidades que se cruzan", null],
@@ -918,7 +993,9 @@ export async function previewInvoke<T>(cmd: string, args: Args = {}): Promise<T>
           juego: ["Signalis", 2022, "terror retro con una historia que se queda", 84],
         };
         const gem = gems[String(args.kind)];
-        if (gem) recs.push({ title: gem[0], year: gem[1], reason: gem[2], because: null, owned: null, score: gem[3], lesserKnown: true });
+        if (gem) recs.push({ title: gem[0], year: gem[1], reason: gem[2], because: null, owned: null, score: gem[3], lesserKnown: true, coverUrl: previewPoster(gem[0]), trailerUrl: "https://www.youtube.com/watch?v=GDp8ElSRPFI", ...previewDetails(String(args.kind), 3) });
+        // Siempre cinco, con la menos conocida al final.
+        while (recs.length > 5) recs.splice(recs.length - 2, 1);
         return r([
           {
             action: "recommend",

@@ -152,6 +152,24 @@ function savedReleaseDays(): number {
 }
 
 const KIND_ICON: Record<Kind, string> = { juego: "🎮", serie: "📺", pelicula: "🎬" };
+const KIND_NAME: Record<Kind, string> = { juego: "Juego", serie: "Serie", pelicula: "Película" };
+const KIND_PLURAL: Record<Kind, string> = { juego: "Juegos", serie: "Series", pelicula: "Películas" };
+const KIND_NONE: Record<Kind, string> = { juego: "Ningún juego", serie: "Ninguna serie", pelicula: "Ninguna película" };
+const KINDS: Kind[] = ["juego", "serie", "pelicula"];
+
+/** Tipo elegido en «Próximos lanzamientos» («todo» = sin filtrar); se recuerda entre sesiones. */
+type ReleaseKind = Kind | "todo";
+const RELEASE_KIND_KEY = "biblioteca.home.releaseKind";
+
+function savedReleaseKind(): ReleaseKind {
+  try {
+    const k = localStorage.getItem(RELEASE_KIND_KEY);
+    if (k === "juego" || k === "serie" || k === "pelicula") return k;
+  } catch {
+    /* sin almacenamiento */
+  }
+  return "todo";
+}
 
 /** Días que faltan hasta una fecha "AAAA-MM-DD" (negativo si ya pasó). */
 function daysUntil(date: string): number {
@@ -259,7 +277,18 @@ export default function Dashboard({ games, wishes, onOpen, onItemChanged, onErro
   ]
     .filter((x) => releasesWithin(x.date, releaseDays))
     .sort(byRelease);
-  const upcoming = upcomingAll.filter((x) => !hidden.has(x.key));
+  const upcomingVisible = upcomingAll.filter((x) => !hidden.has(x.key));
+  const [releaseKind, setReleaseKindState] = useState(savedReleaseKind);
+  const setReleaseKind = (k: ReleaseKind) => {
+    setReleaseKindState(k);
+    try {
+      localStorage.setItem(RELEASE_KIND_KEY, k);
+    } catch {
+      /* sin almacenamiento */
+    }
+  };
+  const upcomingCount = (k: Kind) => upcomingVisible.filter((x) => x.kind === k).length;
+  const upcoming = releaseKind === "todo" ? upcomingVisible : upcomingVisible.filter((x) => x.kind === releaseKind);
 
   /** «2 quitados · Volver a mostrar»: devuelve al panel los de esa columna. */
   const restore = (keys: string[]) => {
@@ -398,12 +427,31 @@ export default function Dashboard({ games, wishes, onOpen, onItemChanged, onErro
             ))}
           </select>
         </header>
+        <div className="dash-kinds" role="group" aria-label="Filtrar por tipo">
+          <button className={releaseKind === "todo" ? "on" : ""} aria-pressed={releaseKind === "todo"} onClick={() => setReleaseKind("todo")}>
+            Todo <small>{upcomingVisible.length}</small>
+          </button>
+          {KINDS.map((k) => (
+            <button
+              key={k}
+              className={`k-${k}${releaseKind === k ? " on" : ""}`}
+              aria-pressed={releaseKind === k}
+              onClick={() => setReleaseKind(releaseKind === k ? "todo" : k)}
+            >
+              {KIND_ICON[k]} {KIND_PLURAL[k]} <small>{upcomingCount(k)}</small>
+            </button>
+          ))}
+        </div>
         {upcoming.length === 0 ? (
-          <p className="dash-empty">Nada de tu lista sale en los próximos {releaseDays} días.</p>
+          <p className="dash-empty">
+            {releaseKind === "todo"
+              ? `Nada de tu lista sale en los próximos ${releaseDays} días.`
+              : `${KIND_NONE[releaseKind]} de tu lista sale en los próximos ${releaseDays} días.`}
+          </p>
         ) : (
           <div className="dash-row tall">
             {upcoming.map((x) => (
-              <div key={x.key} className="card-wrap">
+              <div key={x.key} className={`card-wrap by-kind k-${x.kind}`}>
                 <button className="dash-x" title="Quitar del panel" aria-label="Quitar del panel" onClick={() => hide(x.key)}>
                   ✕
                 </button>
@@ -418,10 +466,13 @@ export default function Dashboard({ games, wishes, onOpen, onItemChanged, onErro
                   <Cover url={x.cover} title={x.title} />
                   {untilText(x.date) && <span className="dash-badge soon">{untilText(x.date)}</span>}
                   <div className="dash-body">
+                    <span className="dash-kind">
+                      {KIND_ICON[x.kind]} {KIND_NAME[x.kind]}
+                    </span>
                     <span className="title" title={x.title}>{x.title}</span>
                     <span className="meta">
                       {x.season ? `✦ Temporada ${x.season} · ` : ""}
-                      {KIND_ICON[x.kind]} {formatRelease(x.date)}
+                      {formatRelease(x.date)}
                       {x.wish ? " · deseado" : ""}
                     </span>
                   </div>
