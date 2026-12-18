@@ -1,4 +1,4 @@
-import { useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import {
   api,
   DEFAULT_CONSOLES,
@@ -93,21 +93,33 @@ export default function GameDetail({ kind, game, allTags, onClose, onChanged, on
   const [suggested, setSuggested] = useState<string | null>(null);
   const candidates = useItemCandidates(k, !game.meta && kind !== "juego");
 
+  // La ficha se desmonta al cerrarla o al elegir otro elemento: entonces el resultado va al aviso flotante.
+  const open = useRef(true);
+  useEffect(() => {
+    open.current = true;
+    return () => {
+      open.current = false;
+    };
+  }, []);
+
   const refreshAll = async () => {
     setRefreshing(true);
     setRefreshMsg(null);
     try {
       const r = await api.refreshItem(k);
       const text = refreshText(r);
-      setRefreshMsg({ kind: r.updated.length ? "ok" : "warn", text });
-      setSuggested(r.suggestedTitle ?? null);
-      // El aviso flotante llega aunque cierres la ficha o cambies de elemento mientras tanto.
-      notify("ok", `«${game.title}»: ${text}`);
+      const kind = r.updated.length ? "ok" : "warn";
+      if (open.current) {
+        setRefreshMsg({ kind, text });
+        setSuggested(r.suggestedTitle ?? null);
+      } else {
+        notify(kind, `«${game.title}»: ${text}`);
+      }
       await onChanged();
     } catch (e) {
       const text = errorText(e);
-      setRefreshMsg({ kind: "error", text: `No se pudo actualizar: ${text}` });
-      onError(`«${game.title}» no se pudo actualizar: ${text}`);
+      if (open.current) setRefreshMsg({ kind: "error", text: `No se pudo actualizar: ${text}` });
+      else onError(`«${game.title}» no se pudo actualizar: ${text}`);
     } finally {
       setRefreshing(false);
     }

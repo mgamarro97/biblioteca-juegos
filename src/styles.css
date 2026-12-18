@@ -67,6 +67,7 @@ main { flex: 1; overflow: hidden; }
 }
 .toast > span { flex: 1; }
 .toast.ok { background: #1f3a26; }
+.toast.warn { background: #3a3320; }
 .toast.error { background: #4a2222; }
 .toast-close {
   background: none; border: none; color: var(--muted); font-size: 20px; line-height: 1; padding: 0 2px; cursor: pointer;
