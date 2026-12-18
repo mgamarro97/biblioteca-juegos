@@ -2963,11 +2963,22 @@ async fn refresh(state: &AppState, platform: &str, external_id: &str) -> AppResu
         }
     }
     // Nombre oficial distinto del guardado (mayúsculas, signos, subtítulo…): se propone cambiarlo.
-    if !item.is_wish {
-        report.suggested_title = meta
-            .as_ref()
-            .map(|m| m.name.trim().to_owned())
-            .filter(|name| !name.is_empty() && name != item.title.trim());
+    // Cualquier nombre de la ficha vale, también el inglés: entonces no se propone nada.
+    if !item.is_wish
+        && let Some(m) = meta.as_mut()
+    {
+        let key = import_excel::normalize_title(&item.title);
+        // La ficha guardada no conserva sus otros nombres: se buscan con el título del usuario.
+        if m.aliases.is_empty()
+            && import_excel::normalize_title(&m.name) != key
+            && let Ok(found) = search_any(state, kind, &item.title, false).await
+            && let Some(same) = found
+                .into_iter()
+                .find(|c| c.igdb_id == m.igdb_id && igdb::is_alias(c, &item.title))
+        {
+            m.aliases = same.aliases;
+        }
+        report.suggested_title = igdb::suggested_title(m, &item.title);
     }
     let date = lookup_item(&state.db, &platform, &external_id)?.release_date;
     if date.is_some() {
