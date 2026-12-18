@@ -589,6 +589,10 @@ export interface AssistantRecommendation {
   owned: { platform: string; externalId: string; title: string } | null;
   /** Nota media de prensa y usuarios (0-100), de IGDB: solo juegos. */
   score?: number | null;
+  /** Portada (IGDB o TMDB, o la de su ficha si ya lo tiene). */
+  coverUrl?: string | null;
+  /** Tráiler en YouTube, si lo hay. */
+  trailerUrl?: string | null;
   /** La opción menos conocida que se añade siempre al final. */
   lesserKnown?: boolean;
   /** Solo en lo que aún no tiene: dónde verlo o jugarlo, si está en curso o terminado y el idioma. */

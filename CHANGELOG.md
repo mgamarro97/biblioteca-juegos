@@ -19,6 +19,8 @@ Lo que ha ido cambiando en Media Tracker, de lo más nuevo a lo más antiguo.
 - **Lo que pides manda**: si corriges («no, quiero rol en primera persona»), todas cumplen lo nuevo, y como mucho una es de tus pendientes.
 - Fechas **equilibradas**: mezcla clásicos, de hace unos años y recientes (como mucho dos de la misma época).
 - Nueva sección **Ajustes → Recomendaciones** para elegir el idioma.
+- Cada recomendación trae su **portada** y, si lo tiene, **▶ Ver tráiler** (de IGDB en juegos y de TMDB en series y pelis).
+- Lo que te recomienda el chat al preguntarle («¿a qué juego esta tarde?») también se puede **apuntar con un clic**. Lo apuntado es tuyo: sincronizar las tiendas no lo borra.
 - **Un Copilot para cada categoría**, con su propia conversación y abierto o cerrado por separado. Si le preguntas algo y te vas a otra, la respuesta te espera al volver.
 
 ### Panel de inicio
