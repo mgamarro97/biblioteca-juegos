@@ -3610,7 +3610,10 @@ fn chat_import(
 pub fn run() {
     let context = tauri::generate_context!();
     // Mientras se instala una versión nueva, la vieja no se abre: el instalador abrirá la nueva al acabar.
-    if update::newer_installer_running(&context.package_info().version.to_string()) {
+    if let Some(version) =
+        update::newer_installer_running(&context.package_info().version.to_string())
+    {
+        update::tell_installing(&version);
         return;
     }
     tauri::Builder::default()

@@ -263,22 +263,41 @@ fn installer_version(name: &str) -> Option<(u64, u64, u64)> {
     re.find(&name).map(|m| parse_version(m.as_str()))
 }
 
-/// ¿Se está instalando ahora una versión más nueva que `current`?
+/// Versión más nueva que `current` que se está instalando ahora, si hay alguna.
 ///
 /// Si se abre la versión vieja a mitad de la actualización, ocupa el programa que el instalador
 /// tiene que sustituir (y este se queda parado) y además habría dos apps al acabar, porque el
 /// instalador abre la nueva. La que abre el instalador es igual o más nueva, así que esa sí arranca.
-pub fn newer_installer_running(current: &str) -> bool {
+pub fn newer_installer_running(current: &str) -> Option<String> {
     use sysinfo::{ProcessRefreshKind, ProcessesToUpdate, System};
-    let Ok(mut sys) = System::new() else {
-        return false;
-    };
+    let mut sys = System::new().ok()?;
     sys.refresh_processes_specifics(ProcessesToUpdate::All, true, ProcessRefreshKind::nothing());
     let current = parse_version(current);
     sys.processes()
         .values()
         .filter_map(|p| installer_version(&p.name().to_string_lossy()))
-        .any(|v| v > current)
+        .filter(|v| *v > current)
+        .max()
+        .map(|(a, b, c)| format!("{a}.{b}.{c}"))
+}
+
+/// Explica por qué no se abre la app, para que no parezca que está rota.
+pub fn tell_installing(version: &str) {
+    let text = format!(
+        "Se está instalando Media Tracker {version}. Se abrirá sola al terminar.\n\n\
+         Si cerraste el instalador, vuelve a abrir la app."
+    );
+    #[cfg(windows)]
+    {
+        let _ = rfd::MessageDialog::new()
+            .set_title("Media Tracker")
+            .set_description(&text)
+            .set_level(rfd::MessageLevel::Info)
+            .set_buttons(rfd::MessageButtons::Ok)
+            .show();
+    }
+    #[cfg(not(windows))]
+    eprintln!("{text}");
 }
 
 #[cfg(test)]

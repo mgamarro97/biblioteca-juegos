@@ -36,6 +36,10 @@ regex-lite = "0.1"
 # Procesos en marcha: saber cuándo se cierra un juego para actualizar sus horas.
 sysinfo = { version = "0.40", default-features = false, features = ["system"] }
 
+# Aviso nativo al arrancar mientras se instala una versión nueva (antes de que exista la app).
+[target.'cfg(windows)'.dependencies]
+rfd = { version = "0.18", default-features = false }
+
 [profile.release]
 codegen-units = 1
 lto = true
