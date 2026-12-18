@@ -1,8 +1,9 @@
 import { useCallback, useEffect, useState } from "react";
 import { listen } from "@tauri-apps/api/event";
-import { api, errorText, formatHours, Game, inBacklog, Kind, KINDS, Played, Tag, Wish } from "./api";
+import { api, errorText, formatHours, Game, Kind, KINDS, Played, Tag, Wish } from "./api";
 import Library from "./components/Library";
 import BacklogChat, { CHAT_TEXT } from "./components/BacklogChat";
+import Copilot from "./components/Copilot";
 import { TopbarSlot } from "./components/Topbar";
 import Wishlist from "./components/Wishlist";
 import SettingsView from "./components/SettingsView";
@@ -13,7 +14,8 @@ import Toasts, { notify } from "./components/Notice";
 import AlertsBell from "./components/AlertsBell";
 import Changelog from "./components/Changelog";
 
-type Tab = "biblioteca" | "backlog" | "deseados";
+// El backlog ya no es una pestaña: es el filtro «Pendientes» de la Biblioteca.
+type Tab = "biblioteca" | "deseados";
 // Inicio y Ajustes son pantallas comunes a toda la app; «categoria» es la de Juegos, Series o Pelis.
 type Screen = "inicio" | "categoria" | "ajustes";
 
@@ -159,11 +161,9 @@ export default function App() {
 
   const items = games.filter((g) => g.kind === kind);
   const wished = wishes.filter((w) => w.kind === kind);
-  const backlog = kind === "juego" ? items.filter(inBacklog) : [];
   // Películas: una sola pestaña, "Mi lista", con todas las películas.
   const hasWishTab = kind !== "pelicula";
-  const activeTab =
-    (tab === "backlog" && kind !== "juego") || (tab === "deseados" && !hasWishTab) ? "biblioteca" : tab;
+  const activeTab = tab === "deseados" && !hasWishTab ? "biblioteca" : tab;
   const libraryLabel = kind === "serie" ? "En curso" : kind === "pelicula" ? "Mi lista" : "Biblioteca";
   const wishLabel = kind === "juego" ? "Deseados" : "Mi lista";
 
@@ -192,11 +192,6 @@ export default function App() {
           <button className={activeTab === "biblioteca" ? "active" : ""} onClick={() => setTab("biblioteca")}>
             {libraryLabel} <span className="count">{items.length}</span>
           </button>
-          {kind === "juego" && (
-            <button className={inKind && activeTab === "backlog" ? "active" : ""} onClick={() => setTab("backlog")}>
-              Backlog <span className="count">{backlog.length}</span>
-            </button>
-          )}
           {hasWishTab && (
             <button className={activeTab === "deseados" ? "active" : ""} onClick={() => setTab("deseados")}>
               {wishLabel} <span className="count">{wished.length}</span>
@@ -250,34 +245,17 @@ export default function App() {
       <main>
         {home && <Dashboard games={games} wishes={wishes} onOpen={openFromHome} onChanged={reload} onError={setError} />}
         {inKind && activeTab === "biblioteca" && (
-          <Library
-            key={kind}
-            kind={kind}
-            games={items}
-            tags={tags}
-            onChanged={reload}
-            onError={setError}
-            initialSelected={openId}
-          />
-        )}
-        {inKind && activeTab === "backlog" && (
-          <div className={`backlog-view ${chatOpen ? "with-chat" : ""}`}>
+          <div className="copilot-view">
             <Library
-              key="backlog"
+              key={kind}
               kind={kind}
-              games={backlog}
+              games={items}
               tags={tags}
               onChanged={reload}
               onError={setError}
-              backlog
+              initialSelected={openId}
             />
-            {chatOpen ? (
-              <BacklogChat onClose={() => setChatOpen(false)} />
-            ) : (
-              <button className="chat-open" onClick={() => setChatOpen(true)}>
-                {CHAT_TEXT.backlog.open}
-              </button>
-            )}
+            <Copilot key={`copilot-${kind}`} kind={kind} onChanged={reload} />
           </div>
         )}
         {inKind && activeTab === "deseados" && kind === "juego" && (

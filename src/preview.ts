@@ -707,6 +707,44 @@ export async function previewInvoke<T>(cmd: string, args: Args = {}): Promise<T>
       // Sin modelo: cada título de la biblioteca que salga en el mensaje se vuelve a buscar.
       await new Promise((ok) => setTimeout(ok, 1200));
       const msg = String(args.message).toLowerCase();
+      const noFields = { status: null, completedYear: null, hours: null, console: null, season: null, episode: null, tagsAdd: [], tagsRemove: [], notes: null };
+      // Preguntas («¿a qué juego?», «tengo dos horas»): respuesta charlada con lo pendiente, nunca lo ya empezado.
+      if (/\?|tengo .*hora|cortito|qué (juego|veo|empiezo)|a qué/.test(msg) && !/recomi|como |parecid/.test(msg)) {
+        const pending = s.games.filter(
+          (g) => g.kind === args.kind && (g.status === "sin_empezar" || (g.status == null && (g.playtimeOverrideMinutes ?? g.playtimeMinutes) === 0)),
+        );
+        const picks = [...pending].sort(() => Math.random() - 0.5).slice(0, 2);
+        const lines = picks.map((g, i) => `${i + 1}. ${g.title}: lo tienes pendiente y encaja con lo que buscas.`);
+        lines.push(`${lines.length + 1}. Tunic: no lo tienes, pero si te gustó lo último que terminaste, te va a encantar.`);
+        return r([
+          {
+            action: "answer",
+            title: "",
+            fields: noFields,
+            target: null,
+            into: null,
+            summary: "Respuesta",
+            error: null,
+            reply: "(Vista previa: respuesta de ejemplo. En la app contesta el modelo que elijas en Ajustes.)\n\nYo empezaría por:\n" + lines.join("\n"),
+          },
+        ]);
+      }
+      // «Borra X»: espera a que se confirme, como en la app.
+      const del = msg.match(/^(?:borra|elimina|quita)\s+(.+)$/);
+      if (del) {
+        const g = s.games.find((x) => x.kind === args.kind && x.title.toLowerCase() === del[1].replace(/[.!]+$/, "").trim());
+        return r([
+          {
+            action: "delete",
+            title: g?.title ?? del[1],
+            fields: noFields,
+            target: g ? { platform: g.platform, externalId: g.externalId, title: g.title } : null,
+            into: null,
+            summary: `Borrar «${g?.title ?? del[1]}»`,
+            error: g ? null : "no está en la biblioteca",
+          },
+        ]);
+      }
       // «Algo como X», «recomiéndame…»: recomendaciones de ejemplo.
       const like = msg.match(/(?:como|parecid[oa]s? a|recomi[ée]ndame(?: algo)?(?: como)?)\s+(.+)$/);
       if (like || msg.includes("recomi")) {

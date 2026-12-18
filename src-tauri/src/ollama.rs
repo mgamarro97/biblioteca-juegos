@@ -647,32 +647,88 @@ fn line(g: &GameView, with_hours: bool) -> String {
     format!("- {}", parts.join(" · "))
 }
 
-/// Instrucciones y contexto que recibe el modelo: el backlog y lo que más ha jugado.
-pub fn system_prompt(games: &[GameView]) -> String {
-    let backlog: Vec<&GameView> = games.iter().filter(|g| in_backlog(g)).collect();
-    let mut played: Vec<&GameView> = games
-        .iter()
-        .filter(|g| g.kind == kinds::GAME && !in_backlog(g) && effective_minutes(g) > 0)
-        .collect();
-    played.sort_by_key(|g| -effective_minutes(g));
-    played.truncate(40);
+/// Ya en marcha, terminado o dejado: no se recomienda (sí lo pendiente y lo que aún no tiene).
+fn started(g: &GameView) -> bool {
+    matches!(
+        g.status.as_deref(),
+        Some(
+            "jugando"
+                | "en_pausa"
+                | "completado"
+                | "completado_100"
+                | "abandonado"
+                | "live_service"
+        )
+    ) || g.completed_year.is_some()
+        || (g.kind == kinds::GAME && g.status.is_none() && effective_minutes(g) > 0)
+}
 
-    let mut out = String::from(
-        "Eres un amigo que ayuda a Mario a elegir a qué jugar de su backlog (juegos que tiene pendientes). \
-         Responde siempre en español, breve y con naturalidad, como hablaría un colega que sabe de juegos. Recomienda solo juegos de la lista BACKLOG, \
-         escribiendo su título tal cual aparece. Para cada recomendación da una razón corta basada en lo que \
-         te pide, en los géneros y en los juegos a los que más ha jugado. Si te pide algo corto o largo, usa \
-         lo que sepas de la duración típica de cada juego. No inventes juegos que no estén en la lista.\n\n",
+/// Instrucciones y contexto del chat de juegos: el backlog y lo que más ha jugado.
+pub fn system_prompt(games: &[GameView]) -> String {
+    copilot_prompt(kinds::GAME, games)
+}
+
+/// Instrucciones y contexto con que el Copilot contesta preguntas: lo pendiente, lo que ya tiene
+/// empezado o terminado (que no se recomienda) y lo que más le ha gustado.
+pub fn copilot_prompt(kind: &str, games: &[GameView]) -> String {
+    let (what, one, pending_word) = match kind {
+        k if k == kinds::SERIES => ("series", "serie", "por ver"),
+        k if k == kinds::MOVIE => ("películas", "película", "por ver"),
+        _ => ("juegos", "juego", "pendientes"),
+    };
+    let mine: Vec<&GameView> = games.iter().filter(|g| g.kind == kind).collect();
+    let pending: Vec<&GameView> = mine.iter().copied().filter(|g| !started(g)).collect();
+    let mut liked: Vec<&GameView> = mine
+        .iter()
+        .copied()
+        .filter(|g| started(g) && g.status.as_deref() != Some("abandonado"))
+        .collect();
+    if kind == kinds::GAME {
+        liked.sort_by_key(|g| -effective_minutes(g));
+    } else {
+        liked.sort_by_key(|g| std::cmp::Reverse(g.completed_year.unwrap_or(0)));
+    }
+    liked.truncate(40);
+    let blocked: Vec<&GameView> = mine.iter().copied().filter(|g| started(g)).collect();
+
+    let mut out = format!(
+        "Eres el Copilot de la biblioteca de {what} de Mario: un amigo que le ayuda a elegir qué {one} empezar. \
+         Responde siempre en español, breve y con naturalidad, como hablaría un colega que sabe del tema. \
+         Recomienda sobre todo de la lista {up} (escribe su título tal cual aparece) y, si encaja mucho mejor, \
+         también {what} que aún no tiene (di que no los tiene). NUNCA recomiendes nada de la lista YA EMPEZADOS O \
+         TERMINADOS: ya los está jugando, los tiene en pausa, los terminó o los dejó. Para cada recomendación da una \
+         razón corta basada en lo que te pide, en los géneros y en lo que más le ha gustado. Si te pide algo corto o \
+         largo, usa lo que sepas de la duración típica. Si pregunta por su biblioteca, contesta con estos datos y no \
+         inventes nada. Si quiere cambiar algo, dile que lo pida tal cual («apunta X como pendiente», «borra Y»).\n\n",
+        up = pending_word.to_uppercase(),
     );
-    out.push_str(&format!("BACKLOG ({} juegos):\n", backlog.len()));
-    for g in &backlog {
+    if kind == kinds::GAME {
+        out.push_str(&format!("BACKLOG ({} juegos):\n", pending.len()));
+    } else {
+        out.push_str(&format!(
+            "{} ({} {what}):\n",
+            pending_word.to_uppercase(),
+            pending.len()
+        ));
+    }
+    for g in pending.iter().take(300) {
         out.push_str(&line(g, false));
         out.push('\n');
     }
-    if !played.is_empty() {
-        out.push_str("\nJUEGOS A LOS QUE MÁS HA JUGADO (para conocer sus gustos):\n");
-        for g in &played {
-            out.push_str(&line(g, true));
+    if !liked.is_empty() {
+        out.push_str("\nLO QUE MÁS LE HA GUSTADO (para conocer sus gustos):\n");
+        for g in &liked {
+            out.push_str(&line(g, kind == kinds::GAME));
+            out.push('\n');
+        }
+    }
+    if !blocked.is_empty() {
+        out.push_str("\nYA EMPEZADOS O TERMINADOS (no recomendar):\n");
+        for g in blocked.iter().take(400) {
+            out.push_str(&format!("- {}", g.title));
+            if let Some(s) = &g.status {
+                out.push_str(&format!(" ({})", s.replace('_', " ")));
+            }
             out.push('\n');
         }
     }
@@ -812,6 +868,29 @@ mod tests {
         assert!(p.contains("BACKLOG (2 juegos)"));
         assert!(p.contains("- Alan Wake 2\n"));
         assert!(p.contains("- Hades · 50 h · completado · etiquetas: roguelike"));
+        // Lo empezado o terminado sale aparte para que no lo recomiende.
+        assert!(p.contains("YA EMPEZADOS O TERMINADOS (no recomendar):\n- Hades (completado)"));
+    }
+
+    #[test]
+    fn copilot_prompt_skips_started_and_other_kinds() {
+        let mut paused = game("Hades II", 600, Some("en_pausa"));
+        paused.kind = kinds::GAME.into();
+        let mut serie = game("Andor", 0, Some("sin_empezar"));
+        serie.kind = kinds::SERIES.into();
+        let p = copilot_prompt(kinds::GAME, &[game("Celeste", 0, None), paused, serie]);
+        assert!(p.contains("BACKLOG (1 juegos):\n- Celeste\n"));
+        assert!(p.contains("- Hades II (en pausa)"));
+        assert!(!p.contains("Andor"));
+        let s = copilot_prompt(
+            kinds::SERIES,
+            &[game("Celeste", 0, None), {
+                let mut a = game("Andor", 0, Some("sin_empezar"));
+                a.kind = kinds::SERIES.into();
+                a
+            }],
+        );
+        assert!(s.contains("POR VER (1 series):\n- Andor\n"));
     }
 
     #[test]

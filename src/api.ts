@@ -566,7 +566,7 @@ export interface AssistantRecommendation {
 }
 
 export interface AssistantAction {
-  action: "add" | "update" | "delete" | "merge" | "recommend";
+  action: "add" | "update" | "delete" | "merge" | "recommend" | "answer";
   title: string;
   fields: AssistantFields;
   target: { platform: string; externalId: string; title: string } | null;
@@ -577,6 +577,8 @@ export interface AssistantAction {
   candidates?: { platform: string; externalId: string; title: string }[];
   /** En recommend: títulos parecidos para apuntar. */
   recommendations?: AssistantRecommendation[];
+  /** En answer: la respuesta del Copilot a una pregunta. */
+  reply?: string | null;
 }
 
 export interface AssistantResult {
@@ -767,7 +769,8 @@ export const api = {
     invoke<void>("set_trailer", { ...k, url, releaseDate }),
   fetchMissingTrailers: (kind: Kind) =>
     invoke<{ found: number; notFound: number }>("fetch_missing_trailers", { kind }),
-  assistantPlan: (kind: Kind, message: string) => invoke<AssistantAction[]>("assistant_plan", { kind, message }),
+  assistantPlan: (kind: Kind, message: string, history: ChatMessage[] = []) =>
+    invoke<AssistantAction[]>("assistant_plan", { kind, message, history }),
   assistantApply: (kind: Kind, actions: AssistantAction[]) =>
     invoke<AssistantResult[]>("assistant_apply", { kind, actions }),
   listAlerts: () => invoke<Alert[]>("list_alerts"),

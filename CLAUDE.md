@@ -34,12 +34,12 @@ src/                       React 19 + TypeScript + Vite
   preview.ts               simulación de los comandos para la vista previa web
   App.tsx                  pestañas de categoría (Ctrl+1/2/3), pestañas de vista, ajustes
   components/
-    Library.tsx            biblioteca, backlog, filtros, orden, secciones por año plegables
+    Library.tsx            biblioteca, filtro «Pendientes» (antes Backlog), filtros, orden, secciones por año
     GameDetail.tsx         ficha por secciones (progreso, duración, dónde ver, tráiler, sobre, notas)
     Wishlist.tsx           deseados con precios de gg.deals
     SettingsView.tsx       Ajustes: Integraciones / Inteligencia artificial / La app, índice lateral
-    LibraryAssistant.tsx   barra ✨: plan → «¿Te refieres a…?» → aplicar
-    BacklogChat.tsx        chat «¿A qué juego?» y «¿Cuál me pillo?»
+    Copilot.tsx            panel ✨ de la Biblioteca: plan → «¿Te refieres a…?» → aplicar, o respuesta (answer)
+    BacklogChat.tsx        chat «¿Cuál me pillo?» de Deseados
   hooks/useIncremental.ts  pinta listas largas por tandas
   hooks/useRemembered.ts   filtros/orden/scroll recordados por categoría y vista
 
@@ -56,7 +56,7 @@ src-tauri/src/             Rust (Tauri 2, rusqlite, reqwest + rustls, tokio)
   episodes.rs              guía de temporadas y capítulos
   ai.rs ollama.rs gemini.rs  modelo de IA (Ollama local o Gemini) y prompts del chat
   gemini_quota.rs          uso del plan gratuito de Gemini (contador local y límites de los 429)
-  assistant.rs             asistente: interpreta el mensaje, localiza títulos (find, similar, similarity)
+  assistant.rs             Copilot: interpreta el mensaje (con historial), localiza títulos (find, similar, similarity)
   update.rs                actualizador propio desde GitHub Releases
 ```
 

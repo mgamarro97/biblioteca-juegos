@@ -13,7 +13,7 @@ de tu ordenador: se guardan en la base de datos local de la app.
 | [3b. Conectar TMDB](#3b-conectar-tmdb) | Pósters y fichas de series y películas | Muy recomendable |
 | [4. Importar tu Excel](#4-importar-tu-excel) | Historial de juegos, series y películas | No |
 | [5. Buscar fichas y portadas](#5-buscar-fichas-y-portadas) | Portadas de los juegos del Excel | No |
-| [6. Chat del backlog con Ollama](#6-chat-del-backlog-con-ollama) | Elegir a qué jugar, asistente, dónde ver, tráileres | No |
+| [6. Chat del backlog con Ollama](#6-chat-del-backlog-con-ollama) | Elegir a qué jugar, Copilot, dónde ver, tráileres | No |
 
 ## 1. Instalar la app
 
@@ -226,15 +226,16 @@ Excel ni en ninguna tienda; lo añadido a mano se puede quitar desde su ficha.
 
 ## 6. Chat del backlog con Ollama
 
-En **Juegos → Backlog** hay un chat que te ayuda a elegir a qué jugar. Lo responde un modelo abierto (Qwen) que corre
-en tu PC con [Ollama](https://ollama.com): es gratis y no envía nada a internet. El modelo recibe la lista de tu
-backlog y los 40 juegos a los que más has jugado, con sus géneros, etiquetas y notas, para conocer tus gustos.
+El **✨ Copilot** de la Biblioteca te ayuda a elegir a qué jugar (o qué ver). Lo responde un modelo abierto (Qwen) que corre
+en tu PC con [Ollama](https://ollama.com): es gratis y no envía nada a internet. El modelo recibe tus pendientes, los 40
+juegos a los que más has jugado, con sus géneros, etiquetas y notas, para conocer tus gustos, y la lista de lo que ya
+tienes en curso, en pausa, completado o abandonado, que nunca te recomienda. También puede proponerte juegos que aún no tienes.
 
 1. Descarga Ollama para Windows desde <https://ollama.com/download> e instálalo. Se queda abierto en la bandeja del
    sistema y escucha en `http://localhost:11434`.
 2. En la app, ve a **Ajustes (⚙) → Inteligencia artificial** y pulsa **Descargar modelo**. Son varios GB, así que
    tarda unos minutos. También puedes hacerlo desde una terminal con `ollama pull qwen3.5:9b`.
-3. Abre **Backlog** y pregunta, por ejemplo, "Tengo un par de horas esta tarde, ¿a qué juego?".
+3. Abre el **Copilot** en la Biblioteca (Ctrl+K) y pregunta, por ejemplo, "Tengo un par de horas esta tarde, ¿a qué juego?".
 
 El modelo por defecto es `qwen3.5:9b`, que va bien con una gráfica de 8 GB o con 16 GB de RAM. Si tu PC va justo,
 escribe `qwen3.5:4b` en **Modelo**, guarda y descárgalo. Puedes usar cualquier otro modelo que tengas en Ollama.
@@ -271,20 +272,23 @@ enlace con **Editar**.
   sobre la de la búsqueda; si solo tiene el año, se usa el año.
 - Las fechas futuras se resaltan ("Sale en marzo de 2027", "Se estrena el …").
 
-### Asistente de la biblioteca
+### Copilot de la biblioteca
 
-En **Biblioteca** (Juegos, Series y Películas) hay un botón ✨ abajo a la izquierda (o **Ctrl+K**) que abre una barra
-flotante para hablar con el modelo local; **Esc** la cierra. Las respuestas salen como avisos encima de la barra, sin
-mover la lista: los que siguen en curso se quedan hasta que terminan y los terminados se van solos a los 8 segundos.
-Escribe lo que quieras y él lo convierte en acciones:
+En **Biblioteca** (Juegos, Series y Películas) hay un panel **✨ Copilot** a la derecha; **Ctrl+K** lo abre y lo cierra
+y **Esc** lo oculta. Guarda la conversación mientras la app está abierta (**Empezar de cero** la borra), así que puedes
+seguir el hilo: «recomiéndame algo como Hades» y luego «apunta el segundo». Escribe lo que quieras y él lo convierte en
+acciones o te contesta:
 
 - **Añadir:** "añade Celeste, terminado en 2024 al 100% en Switch, 30 h". Crea el título con esos datos y busca
   solo la ficha, la portada, dónde verlo, el tráiler y la fecha de salida.
 - **Cambiar:** "pon Hades II en pausa", "voy por el capítulo 5 de Severance", "añade la etiqueta roguelike a Balatro".
 - **Borrar y fusionar**, solo si lo pides expresamente: "borra Tetris", "fusiona Silksong con Hollow Knight:
-  Silksong". Antes de hacerlo enseña qué va a pasar y espera a que pulses **Aplicar**. Solo se borran títulos
+  Silksong". Antes de hacerlo enseña qué va a pasar y espera a que pulses **Sí, hazlo**. Solo se borran títulos
   añadidos a mano o del Excel; los de una tienda volverían al sincronizar. Al fusionar se queda el de la tienda y
   recibe estado, año, notas, horas y etiquetas del otro.
+
+- **Preguntar:** "tengo un par de horas, ¿a qué juego?", "¿qué tengo en pausa?". Contesta con tus pendientes y, si
+  encaja mejor, con títulos que aún no tienes; nunca con lo que ya está en curso, en pausa, completado o abandonado.
 
 Añadir y cambiar se aplican directamente y se ve el resultado de cada acción.
 
@@ -395,7 +399,7 @@ se apaga cada tipo, la notificación de Windows y el segundo plano (entonces la 
 
 ### Corregir datos con el asistente
 
-En la barra ✨ (también en Backlog) puedes decir qué está mal y lo corrige: «El nombre bueno es Hades II», «Silksong
+En el Copilot puedes decir qué está mal y lo corrige: «El nombre bueno es Hades II», «Silksong
 salió el 4 de septiembre de 2025», «Hollow Knight Silksong ya no está en early access», «El tráiler de Hades es
 https://youtu.be/…» o «La portada de Control es de otro juego» (borra la ficha y la busca de nuevo). Si a un título le falta la ficha,
 basta con «Frieren no muestra datos»: la busca con su nombre oficial y te dice cuál ha puesto. Si el nombre que tienes

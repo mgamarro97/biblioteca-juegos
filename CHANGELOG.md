@@ -4,6 +4,12 @@ Lo que ha ido cambiando en Media Tracker, de lo más nuevo a lo más antiguo.
 
 ## Versión 0.3
 
+### Copilot
+- La barra ✨ pasa a ser el **Copilot**: un panel a la derecha de la Biblioteca con su conversación (Ctrl+K), que crea, cambia, borra y fusiona lo que le pidas. Borrar y fusionar siempre te lo confirma antes.
+- Recuerda lo hablado: «recomiéndame algo como Hades» y luego «apunta el segundo».
+- Le puedes preguntar **a qué jugar**: tira de tus pendientes y de juegos que aún no tienes, nunca de lo que ya está en curso, en pausa, completado o abandonado.
+- La pestaña Backlog pasa a ser el filtro **Pendientes** de la Biblioteca.
+
 ### Panel de inicio
 - **Nueva pantalla de inicio** con lo que tienes entre manos: juegos en curso, capítulos por ver, series «Al día» y deseados en su precio más bajo.
 - Caja de **próximos lanzamientos**, ordenada por fecha, con las temporadas nuevas anunciadas de tus series.

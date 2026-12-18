@@ -3,6 +3,8 @@
 //! se convierte, con el modelo local, en acciones concretas que la app muestra y aplica.
 //! También entiende peticiones de recomendación ("quiero ver algo como Backrooms"): en lugar de
 //! tocar la biblioteca, devuelve títulos parecidos que se pueden apuntar como pendientes.
+//! Y las preguntas sueltas («tengo dos horas, ¿a qué juego?») se contestan charlando, con lo
+//! pendiente y sus gustos como contexto: así una sola ventana, el Copilot, lo hace todo.
 
 use serde::{Deserialize, Serialize};
 use serde_json::json;
@@ -11,6 +13,7 @@ use crate::db::GameView;
 use crate::error::AppResult;
 use crate::import_excel::normalize_title;
 use crate::kinds;
+use crate::ollama::ChatMessage;
 
 #[derive(Debug, Clone, Default, Serialize, Deserialize, PartialEq)]
 #[serde(rename_all = "camelCase")]
@@ -60,7 +63,7 @@ pub struct ItemRef {
 #[derive(Debug, Clone, Serialize, Deserialize, PartialEq)]
 #[serde(rename_all = "camelCase")]
 pub struct Action {
-    /// add, update, delete o merge.
+    /// add, update, delete, merge, recommend o answer.
     pub action: String,
     pub title: String,
     pub fields: Fields,
@@ -78,6 +81,9 @@ pub struct Action {
     /// En recommend: títulos parecidos que propone el modelo.
     #[serde(default)]
     pub recommendations: Vec<Recommendation>,
+    /// En answer: la respuesta del Copilot, en texto.
+    #[serde(default)]
+    pub reply: Option<String>,
 }
 
 /// Un título recomendado. Si ya está en la biblioteca (pendiente), `owned` dice cuál.
@@ -194,7 +200,16 @@ pub fn status_label(kind: &str, status: &str) -> String {
         .unwrap_or_else(|| status.to_owned())
 }
 
-fn prompt(kind: &str, message: &str, titles: &[&str], this_year: i32) -> String {
+/// Mensajes anteriores que se pasan al modelo: los últimos bastan para entender «apúntalo» o «el segundo».
+const HISTORY: usize = 8;
+
+fn prompt(
+    kind: &str,
+    message: &str,
+    titles: &[&str],
+    history: &[ChatMessage],
+    this_year: i32,
+) -> String {
     let what = match kind {
         k if k == kinds::SERIES => "series",
         k if k == kinds::MOVIE => "películas",
@@ -212,6 +227,9 @@ fn prompt(kind: &str, message: &str, titles: &[&str], this_year: i32) -> String 
          «recomiéndame algo parecido a X», «¿qué juego después de X?», «algo de miedo para esta noche»). \
          «title» es el título de referencia (\"\" si no da ninguno) y «request» lo que pide además, o \"\". \
          Nunca uses update ni add para esto.\n\
+         - answer: una pregunta o charla que no cambia nada ni pide títulos parecidos a otro («tengo dos horas, \
+         ¿a qué juego?», «algo cortito para esta semana», «¿cuántas horas llevo en Hades?», «¿qué tengo en pausa?»). \
+         «title» \"\" y «request» la pregunta. Úsala sola, sin otras acciones.\n\
          Campos (deja 0, -1 o \"\" en lo que no diga):\n\
          - title: el título tal cual está en la lista si ya existe; si es nuevo, su nombre oficial completo.\n\
          - status: uno de estos valores, o \"\":\n"
@@ -247,16 +265,28 @@ fn prompt(kind: &str, message: &str, titles: &[&str], this_year: i32) -> String 
             p.push('\n');
         }
     }
+    let recent = &history[history.len().saturating_sub(HISTORY)..];
+    if !recent.is_empty() {
+        p.push_str(
+            "\nCONVERSACIÓN ANTERIOR (solo para entender a qué se refiere: «apúntalo», «el segundo», «ese»):\n",
+        );
+        for m in recent {
+            let who = if m.role == "user" { "Mario" } else { "Copilot" };
+            let text: String = m.content.chars().take(600).collect();
+            p.push_str(&format!("{who}: {text}\n"));
+        }
+    }
     p.push_str(&format!("\nMENSAJE DE MARIO:\n{message}\n"));
     p
 }
 
-/// Pide al modelo local las acciones del mensaje.
+/// Pide al modelo local las acciones del mensaje. `history` es la conversación anterior del Copilot.
 pub async fn interpret(
     http: &reqwest::Client,
     engine: &crate::ai::Engine,
     kind: &str,
     message: &str,
+    history: &[ChatMessage],
     library: &[GameView],
     this_year: i32,
 ) -> AppResult<Vec<Action>> {
@@ -275,7 +305,7 @@ pub async fn interpret(
                 "items": {
                     "type": "object",
                     "properties": {
-                        "action": { "type": "string", "enum": ["add", "update", "delete", "merge", "recommend"] },
+                        "action": { "type": "string", "enum": ["add", "update", "delete", "merge", "recommend", "answer"] },
                         "title": { "type": "string" },
                         "into_title": { "type": "string" },
                         "status": { "type": "string", "enum": status_values },
@@ -302,7 +332,11 @@ pub async fn interpret(
         "required": ["actions"],
     });
     let text = engine
-        .complete_json(http, &prompt(kind, message, &titles, this_year), schema)
+        .complete_json(
+            http,
+            &prompt(kind, message, &titles, history, this_year),
+            schema,
+        )
         .await?;
     let raw: RawPlan = serde_json::from_str(text.trim()).unwrap_or(RawPlan {
         actions: Vec::new(),
@@ -311,6 +345,21 @@ pub async fn interpret(
     for a in raw.actions {
         let request = a.request.trim().to_owned();
         let mut action = resolve(kind, a, library);
+        if action.action == "answer" {
+            // Se contesta con la pregunta tal cual y la conversación: el modelo de chat la entiende mejor.
+            let mut chat = history[history.len().saturating_sub(HISTORY)..].to_vec();
+            chat.push(ChatMessage {
+                role: "user".into(),
+                content: message.to_owned(),
+            });
+            match engine
+                .chat(http, &crate::ollama::copilot_prompt(kind, library), &chat)
+                .await
+            {
+                Ok(text) => action.reply = Some(text.trim().to_owned()),
+                Err(e) => action.error = Some(format!("no he podido contestar: {e}")),
+            }
+        }
         if action.action == "recommend" {
             match recommend(http, engine, kind, &action.title, &request, library).await {
                 Ok(list) if list.is_empty() => {
@@ -788,6 +837,7 @@ fn resolve(kind: &str, a: RawAction, library: &[GameView]) -> Action {
         error: None,
         candidates: Vec::new(),
         recommendations: Vec::new(),
+        reply: None,
     };
     let changes = describe(kind, &out.fields);
     let with_changes = |s: String| {
@@ -874,6 +924,10 @@ fn resolve(kind: &str, a: RawAction, library: &[GameView]) -> Action {
             } else {
                 format!("{} {like} a «{title}»", capitalize(what))
             };
+        }
+        "answer" => {
+            out.title = String::new();
+            out.summary = "Respuesta".into();
         }
         "merge" => {
             out.summary = format!("Fusionar «{title}» con «{}»", a.into_title.trim());
@@ -1211,6 +1265,30 @@ mod tests {
     }
 
     #[test]
+    fn answer_does_not_touch_the_library() {
+        let r = resolve(kinds::GAME, raw("answer", "Tetris"), &lib());
+        assert_eq!(r.action, "answer");
+        assert!(r.title.is_empty() && r.target.is_none() && r.error.is_none());
+    }
+
+    #[test]
+    fn prompt_keeps_the_last_messages() {
+        let history: Vec<ChatMessage> = (0..12)
+            .map(|i| ChatMessage {
+                role: if i % 2 == 0 { "user" } else { "assistant" }.into(),
+                content: format!("mensaje {i}"),
+            })
+            .collect();
+        let p = prompt(kinds::GAME, "apúntalo", &["Tetris"], &history, 2026);
+        assert!(p.contains("CONVERSACIÓN ANTERIOR"));
+        assert!(!p.contains("mensaje 3\n"));
+        assert!(p.contains("Mario: mensaje 4\n"));
+        assert!(p.contains("Copilot: mensaje 11\n"));
+        assert!(p.ends_with("MENSAJE DE MARIO:\napúntalo\n"));
+        assert!(!prompt(kinds::GAME, "hola", &[], &[], 2026).contains("CONVERSACIÓN"));
+    }
+
+    #[test]
     fn merge_keeps_the_store_item() {
         let mut a = raw("merge", "Hollow Knight: Silksong");
         a.into_title = "Silksong".into();
@@ -1235,6 +1313,7 @@ mod tests {
             &engine,
             kinds::GAME,
             "añade Celeste al 100% en Switch y borra Tetris",
+            &[],
             &lib(),
             2026,
         )
