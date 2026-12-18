@@ -41,12 +41,52 @@ jobs:
           path: |
             src-tauri/target/release/bundle/nsis/*.exe
             src-tauri/target/release/bundle/msi/*.msi
+      # Firma con SignPath Foundation (gratis para código abierto). Solo en las versiones que se
+      # publican y solo cuando están puestos los datos de SignPath: sin ellos todo sigue como antes.
+      # Cada firma la aprueba Mario a mano en signpath.io; si no llega en una hora, se publica sin firmar.
+      - name: Subir instalador sin firmar para SignPath
+        id: sin-firmar
+        if: env.PUBLISH == 'true' && vars.SIGNPATH_ORGANIZATION_ID != ''
+        uses: actions/upload-artifact@v4
+        with:
+          name: instalador-sin-firmar
+          path: src-tauri/target/release/bundle/nsis/*-setup.exe
+      - name: Firmar instalador con SignPath
+        id: firma
+        if: steps.sin-firmar.outcome == 'success'
+        continue-on-error: true
+        uses: signpath/github-action-submit-signing-request@v3
+        with:
+          api-token: ${{ secrets.SIGNPATH_API_TOKEN }}
+          organization-id: ${{ vars.SIGNPATH_ORGANIZATION_ID }}
+          project-slug: ${{ vars.SIGNPATH_PROJECT_SLUG || 'biblioteca-juegos' }}
+          signing-policy-slug: ${{ vars.SIGNPATH_POLICY_SLUG || 'release-signing' }}
+          artifact-configuration-slug: ${{ vars.SIGNPATH_ARTIFACT_CONFIGURATION_SLUG }}
+          github-artifact-id: ${{ steps.sin-firmar.outputs.artifact-id }}
+          wait-for-completion: true
+          wait-for-completion-timeout-in-seconds: 3600
+          output-artifact-directory: firmado
+      - name: Avisar si no se ha podido firmar
+        if: steps.firma.outcome == 'failure'
+        run: echo "::warning::SignPath no ha firmado el instalador (¿sin aprobar a tiempo?). Se publica sin firmar."
+      - uses: actions/upload-artifact@v4
+        if: steps.firma.outcome == 'success'
+        with:
+          name: instalador-windows-firmado
+          path: firmado/*-setup.exe
       - name: Publicar versión para el botón de actualizar
         if: env.PUBLISH == 'true'
         shell: bash
         env:
           GH_TOKEN: ${{ github.token }}
+          FIRMADO: ${{ steps.firma.outcome == 'success' }}
         run: |
           git log -1 --pretty=%B | grep -v -E '^(Co-Authored-By|Claude-Session):' > notas.txt
-          gh release create "v$APP_VERSION" src-tauri/target/release/bundle/nsis/*-setup.exe \
+          if [ "$FIRMADO" = "true" ]; then
+            instalador=(firmado/*-setup.exe)
+            printf '\n---\nInstalador firmado. Code signing policy: https://github.com/%s#política-de-firma-de-código-code-signing-policy\n' "$GITHUB_REPOSITORY" >> notas.txt
+          else
+            instalador=(src-tauri/target/release/bundle/nsis/*-setup.exe)
+          fi
+          gh release create "v$APP_VERSION" "${instalador[@]}" \
             --title "Versión $APP_VERSION" --notes-file notas.txt --target "$GITHUB_SHA"

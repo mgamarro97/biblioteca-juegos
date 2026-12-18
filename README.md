@@ -94,8 +94,9 @@ Ideas para próximas versiones (móvil, libros, plataformas de streaming): [docs
 ## Instalar
 
 Descarga el instalador (`…-setup.exe`) de la última versión en
-[Releases](https://github.com/mgamarro97/biblioteca-juegos/releases). Después, la app avisa sola cuando hay una versión
-nueva. Cada push también compila un instalador en GitHub Actions (artefacto `instalador-windows`).
+[Releases](https://github.com/mgamarro97/biblioteca-juegos/releases). Las versiones firmadas lo indican en sus notas
+(consulta la [política de firma de código](#política-de-firma-de-código-code-signing-policy)). Después, la app avisa sola
+cuando hay una versión nueva. Cada push también compila un instalador en GitHub Actions (artefacto `instalador-windows`).
 
 Para compilar en tu PC necesitas [Node.js 22](https://nodejs.org), [Rust](https://rustup.rs) y los
 [requisitos de Tauri para Windows](https://tauri.app/start/prerequisites/). Luego:
@@ -184,6 +185,37 @@ notas y etiquetas sin pisar lo que ya tuviera, y las horas del Excel solo si la 
 desaparece.
 
 Volver a importar sobrescribe estado, año y notas con lo que diga el Excel; las etiquetas no se tocan.
+
+## Política de firma de código (Code signing policy)
+
+Los instaladores de Windows de las versiones publicadas se firman con un certificado de
+[SignPath Foundation](https://signpath.org). Free code signing provided by [SignPath.io](https://signpath.io),
+certificate by [SignPath Foundation](https://signpath.org).
+
+El instalador se compila en GitHub Actions a partir del código de este repositorio
+([`.github/workflows/windows.yml`](.github/workflows/windows.yml)) y SignPath lo firma solo después de que una persona
+lo apruebe a mano.
+
+| Papel | Quién |
+| --- | --- |
+| Autores (pueden subir cambios) | [Mario](https://github.com/mgamarro97) |
+| Revisores (revisan los cambios de otras personas) | [Mario](https://github.com/mgamarro97) |
+| Aprobadores (aprueban cada firma) | [Mario](https://github.com/mgamarro97) |
+
+### Privacidad
+
+Media Tracker guarda todo en tu PC (una base SQLite en la carpeta de datos de la app) y no tiene servidor propio ni
+envía estadísticas de uso. Solo se conecta a otros servicios cuando tú los configuras o se lo pides:
+
+- **Tiendas** (Steam, Epic Games, PlayStation, Xbox, Nintendo, EA, Ubisoft): con tu clave o tu inicio de sesión, para
+  leer tus juegos y horas.
+- **Fichas, precios y duración** (IGDB, TMDB, gg.deals, HowLongToBeat, JustWatch): se envía el título que se busca.
+- **Inteligencia artificial**: Ollama funciona en tu PC; si eliges Google Gemini, se le envía tu mensaje y la parte de
+  tu biblioteca que hace falta para responder.
+- **Actualizaciones**: al abrirse, la app consulta las versiones publicadas en GitHub, sin enviar datos tuyos.
+
+Cada servicio tiene su propia política de privacidad. Las claves y tokens se quedan en tu PC. Al desinstalar la app
+desde Windows se borra el programa; tus datos siguen en su carpeta por si la vuelves a instalar.
 
 ## Estructura
 

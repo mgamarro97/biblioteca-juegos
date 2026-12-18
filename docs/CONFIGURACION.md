@@ -21,8 +21,10 @@ de tu ordenador: se guardan en la base de datos local de la app.
 **Opción A: instalador ya compilado (lo más fácil)**
 
 1. Abre las [versiones (Releases)](https://github.com/mgamarro97/biblioteca-juegos/releases) del repositorio.
-2. En la última, descarga el fichero que acaba en `-setup.exe` y ejecútalo. Windows SmartScreen puede avisar
-   porque el instalador no está firmado: pulsa "Más información" y "Ejecutar de todas formas".
+2. En la última, descarga el fichero que acaba en `-setup.exe` y ejecútalo. Si la versión está firmada (lo pone en sus
+   notas), Windows muestra «SignPath Foundation» como editor. Si no lo está, o el certificado aún no tiene reputación,
+   SmartScreen puede avisar: pulsa "Más información" y "Ejecutar de todas formas". Cómo se activa la firma:
+   [FIRMA.md](FIRMA.md).
 
 (También está en [Actions](https://github.com/mgamarro97/biblioteca-juegos/actions), en la última ejecución en
 verde, dentro de `instalador-windows`.)
