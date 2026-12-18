@@ -3,6 +3,7 @@ import {
   announcedSeason,
   newEpisodeDate,
   api,
+  compareRelease,
   effectiveMinutes,
   errorText,
   formatHours,
@@ -109,15 +110,12 @@ function releaseSpan(date: string): { from: Date; to: Date } | null {
   return { from: new Date(y, 0, 1), to: new Date(y, 11, 31, 23, 59) };
 }
 
-/** Cuánto concreta una fecha: 3 con día, 2 solo mes, 1 solo año. */
-const precision = (date: string) => date.split("-").length;
-
 /**
- * Orden de «Próximos lanzamientos»: primero los que tienen día, luego los de solo mes y al final los de
- * solo año; dentro de cada grupo, de la fecha más cercana a la más lejana.
+ * Orden de «Próximos lanzamientos»: por fecha, contando las de solo mes o solo año como el último día de
+ * ese mes o año.
  */
 export function byRelease(a: { date: string }, b: { date: string }): number {
-  return precision(b.date) - precision(a.date) || a.date.localeCompare(b.date);
+  return compareRelease(a.date, b.date);
 }
 
 /** Sale dentro de los próximos `days` días (con fecha parcial, si el periodo se cruza con ese rango). */
