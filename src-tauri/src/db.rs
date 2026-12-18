@@ -24,6 +24,8 @@ pub const STATUSES: &[&str] = &[
     "completado_100",
     "abandonado",
     "live_service",
+    // Solo series: al día con lo emitido, a la espera de capítulos nuevos.
+    "al_dia",
 ];
 
 /// Las series ya no tienen «En emisión»: lo que estaba así (o llega así del Excel) cuenta como
@@ -2368,6 +2370,8 @@ mod tests {
         );
         db.set_status("steam", "1", Some("jugando")).unwrap();
         db.set_status("steam", "1", None).unwrap();
+        // «Al día» es un estado válido (de series).
+        db.set_status("manual_serie", "x", Some("al_dia")).unwrap();
     }
 
     #[test]

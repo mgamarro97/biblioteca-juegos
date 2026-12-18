@@ -217,7 +217,10 @@ export default function Dashboard({ games, wishes, onOpen, onItemChanged, onErro
   const playing = playingAll.filter((g) => !hidden.has(keyOf(g)));
 
   // En pausa no cuenta: pausar una serie es la forma de sacarla del panel.
-  const watching = games.filter((g) => g.kind === "serie" && (g.status === "jugando" || g.status === "live_service"));
+  // «Al día» también: cuando sale un capítulo nuevo, vuelve a tener algo que ver.
+  const watching = games.filter(
+    (g) => g.kind === "serie" && (g.status === "jugando" || g.status === "al_dia" || g.status === "live_service"),
+  );
   // Solo cuentan como «capítulo nuevo» las series con guía: sin ella no sabemos si hay algo emitido.
   const toWatchAll = watching
     .map((g) => ({ g, pending: pendingEpisodes(g) }))
