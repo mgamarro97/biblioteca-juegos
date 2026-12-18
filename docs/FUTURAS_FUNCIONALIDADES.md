@@ -98,3 +98,21 @@ Por definir / investigar:
 - Cómo migrar los elementos que ya son «Excel» sin perder estados, notas ni horas (migración solo aditiva).
 - Si aplica igual a series y películas (hoy `manual_serie` y `manual_pelicula`).
 - Mantener que el Excel no cuente como modificación ni sume horas con las tiendas.
+
+## 6. Filtrar por nota
+
+Añadir a los filtros de la Biblioteca un filtro **por nota** (por ejemplo, «7 o más»). Mientras ese filtro esté
+activo, cada tarjeta de la vista general mostrará **su nota**, para ver de un vistazo por qué aparece.
+
+Nota que se usa: la de la **ficha de IGDB** en juegos y la de **TMDB** en series y películas, la que la app ya
+guarda y muestra sobre 10 con un decimal («8,6», `formatRating`). Los elementos sin nota no pasan el filtro.
+
+## 7. Próximos lanzamientos: estrenos sin fecha completa
+
+En «Próximos lanzamientos» del panel de inicio, un estreno que solo tiene mes o año aparece hoy si **ese mes o
+año se cruza** con el rango elegido (7, 14, 30… días). Así, algo de «2027» sale en «próximos 30 días» aunque lo
+más probable es que no salga tan pronto.
+
+La idea es aplicar el mismo criterio que ya se usa para ordenar: una fecha de solo mes cuenta como el **último
+día de ese mes** y una de solo año como el **31 de diciembre**. Si esa fecha queda fuera del rango, el estreno no
+aparece (`releasesWithin` en `src/components/Dashboard.tsx`).
