@@ -743,6 +743,27 @@ export function formatHours(minutes: number): string {
 
 export type Key = { platform: string; externalId: string };
 
+/** Tras editar un elemento: quita los de `keys` y pon `games` (él y las tiendas con las que se junta). */
+export interface GamesPatch {
+  keys: Key[];
+  games: Game[];
+}
+
+/** Aplica un `GamesPatch` a la lista, en el mismo sitio donde estaba el elemento. */
+export function applyGamesPatch(list: Game[], patch: GamesPatch): Game[] {
+  const id = (k: Key) => `${k.platform}\u001f${k.externalId}`;
+  const gone = new Set(patch.keys.map(id));
+  const out: Game[] = [];
+  let at = -1;
+  for (const g of list) {
+    if (gone.has(id(g)) || g.sources?.some((s) => gone.has(id(s)))) {
+      if (at < 0) at = out.length;
+    } else out.push(g);
+  }
+  out.splice(at < 0 ? out.length : at, 0, ...patch.games);
+  return out;
+}
+
 export const api = {
   getSettings: () => invoke<Settings>("get_settings"),
   saveSteamSettings: (apiKey: string | null, steamUser: string) =>
@@ -777,6 +798,7 @@ export const api = {
   disconnectUbisoft: () => invoke<void>("disconnect_ubisoft"),
   syncUbisoft: () => invoke<SyncResult>("sync_ubisoft"),
   listGames: () => invoke<Game[]>("list_games"),
+  listGamesAround: (k: Key) => invoke<GamesPatch>("list_games_around", { ...k }),
   listWishlist: () => invoke<Wish[]>("list_wishlist"),
   listTags: () => invoke<Tag[]>("list_tags"),
   setStatus: (k: Key, status: Status | null) => invoke<void>("set_status", { ...k, status }),

@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useMemo, useState } from "react";
 import { listen } from "@tauri-apps/api/event";
-import { api, errorText, formatHours, Game, Kind, KINDS, Played, UpdateInfo, Wish } from "./api";
+import { api, applyGamesPatch, errorText, formatHours, Game, Key, Kind, KINDS, Played, UpdateInfo, Wish } from "./api";
 import Library from "./components/Library";
 import BacklogChat, { CHAT_TEXT } from "./components/BacklogChat";
 import Copilot from "./components/Copilot";
@@ -126,6 +126,16 @@ export default function App() {
       const [g, w] = await Promise.all([api.listGames(), api.listWishlist()]);
       setGames(g);
       setWishes(w);
+    } catch (e) {
+      setError(errorText(e));
+    }
+  }, []);
+
+  // Tras editar un elemento (estado, horas, +1 capítulo…) se lee solo ese, no la biblioteca entera.
+  const reloadOne = useCallback(async (k: Key) => {
+    try {
+      const patch = await api.listGamesAround(k);
+      setGames((prev) => applyGamesPatch(prev, patch));
     } catch (e) {
       setError(errorText(e));
     }
@@ -280,7 +290,7 @@ export default function App() {
       )}
       <Toasts />
       <main>
-        {home && <Dashboard games={games} wishes={wishes} onOpen={openFromHome} onChanged={reload} onError={setError} />}
+        {home && <Dashboard games={games} wishes={wishes} onOpen={openFromHome} onItemChanged={reloadOne} onError={setError} />}
         {KINDS.map(({ id: k }) => {
           const here = inKind && kind === k;
           const own = byKind[k];
@@ -294,6 +304,7 @@ export default function App() {
                       kind={k}
                       games={own}
                       onChanged={reload}
+                      onItemChanged={reloadOne}
                       onError={setError}
                       openRequest={openReq[k] ?? null}
                     />

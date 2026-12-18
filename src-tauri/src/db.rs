@@ -649,6 +649,34 @@ impl Db {
     }
 
     pub fn list_games(&self) -> AppResult<Vec<GameView>> {
+        self.list_games_filtered(None)
+    }
+
+    /// Las mismas filas que `list_games`, pero solo de esos elementos: tras editar uno no hace
+    /// falta volver a leer (y mandar a la ventana) la biblioteca entera.
+    pub fn list_games_by_keys(&self, keys: &[(String, String)]) -> AppResult<Vec<GameView>> {
+        let joined: Vec<String> = keys
+            .iter()
+            .map(|(p, id)| format!("{p}\u{1f}{id}"))
+            .collect();
+        self.list_games_filtered(Some(serde_json::to_string(&joined)?))
+    }
+
+    /// Plataforma, id y título visible de toda la biblioteca, para saber qué tiendas se juntan.
+    pub fn list_titles(&self) -> AppResult<Vec<(String, String, String)>> {
+        let conn = self.conn();
+        let mut stmt = conn.prepare(
+            "SELECT g.platform, g.external_id, COALESCE(u.title_override, g.title)
+             FROM games g
+             LEFT JOIN user_data u ON u.platform = g.platform AND u.external_id = g.external_id
+             WHERE NOT EXISTS (SELECT 1 FROM hidden h WHERE h.wish = 0 AND h.platform = g.platform AND h.external_id = g.external_id)",
+        )?;
+        let rows = stmt.query_map([], |r| Ok((r.get(0)?, r.get(1)?, r.get(2)?)))?;
+        Ok(rows.collect::<Result<_, _>>()?)
+    }
+
+    /// `keys`: lista JSON de "plataforma\u{1f}id"; `None`, toda la biblioteca.
+    fn list_games_filtered(&self, keys: Option<String>) -> AppResult<Vec<GameView>> {
         let conn = self.conn();
         let mut stmt = conn.prepare(
             "SELECT g.platform, g.external_id, COALESCE(u.title_override, g.title), g.playtime_minutes, g.last_played, COALESCE(g.cover_url, m.cover_url),
@@ -673,9 +701,10 @@ impl Db {
              LEFT JOIN user_data u ON u.platform = g.platform AND u.external_id = g.external_id
              LEFT JOIN game_meta m ON m.platform = g.platform AND m.external_id = g.external_id
              WHERE NOT EXISTS (SELECT 1 FROM hidden h WHERE h.wish = 0 AND h.platform = g.platform AND h.external_id = g.external_id)
+               AND (?1 IS NULL OR g.platform || char(31) || g.external_id IN (SELECT value FROM json_each(?1)))
              ORDER BY g.title COLLATE NOCASE",
         )?;
-        let rows = stmt.query_map([], |r| {
+        let rows = stmt.query_map([keys], |r| {
             let tags: Option<String> = r.get(10)?;
             let mut tags: Vec<String> = tags
                 .map(|s| s.split('\u{1f}').map(str::to_owned).collect())
