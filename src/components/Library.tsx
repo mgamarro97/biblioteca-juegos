@@ -39,6 +39,7 @@ import Cover from "./Cover";
 import { ReleaseLabel } from "./Trailer";
 import GameDetail from "./GameDetail";
 import { InTopbar, PlusButton } from "./Topbar";
+import { useViewActiveRef } from "./KeepAlive";
 import MultiFilter, { CheckFilter, passes } from "./MultiFilter";
 import { useIncremental } from "../hooks/useIncremental";
 import { playGame, useInstalled } from "../hooks/useInstalled";
@@ -56,7 +57,8 @@ interface Props {
   onChanged: () => Promise<void>;
   onError: (e: string) => void;
   /** Ficha abierta al entrar (desde el panel de inicio). */
-  initialSelected?: string | null;
+  /** Ficha que abrir al llegar desde el panel de inicio (un objeto nuevo por cada vez). */
+  openRequest?: { id: string } | null;
 }
 
 /** Clave de la sección de películas pendientes (los años usan su número o «sin»). */
@@ -110,7 +112,7 @@ export default function Library({
   tags,
   onChanged,
   onError,
-  initialSelected = null,
+  openRequest = null,
 }: Props) {
   const isGame = kind === "juego";
   // Sección de cada tarjeta: series con temporada anunciada y títulos sin año aún por estrenar,
@@ -214,7 +216,12 @@ export default function Library({
     }
   };
   const [sort, setSort] = useRemembered<Sort>(mem("sort"), kind === "juego" ? "reciente" : "titulo");
-  const [selected, setSelected] = useState<string | null>(initialSelected);
+  const viewActive = useViewActiveRef();
+  const [selected, setSelected] = useState<string | null>(openRequest?.id ?? null);
+  // La biblioteca ya no se desmonta al cambiar de categoría: abrir desde el inicio llega como petición.
+  useEffect(() => {
+    if (openRequest) setSelected(openRequest.id);
+  }, [openRequest]);
   // Selección múltiple para quitar varios de golpe: null = modo normal (un clic abre la ficha).
   const [picked, setPicked] = useState<Set<string> | null>(null);
   const [confirmBulk, setConfirmBulk] = useState(false);
@@ -457,7 +464,7 @@ export default function Library({
   useEffect(() => {
     if (picked == null) return;
     const onKey = (e: KeyboardEvent) => {
-      if (e.key === "Escape") stopPicking();
+      if (e.key === "Escape" && viewActive.current) stopPicking();
     };
     window.addEventListener("keydown", onKey);
     return () => window.removeEventListener("keydown", onKey);

@@ -51,7 +51,7 @@ function takeOldHistory(mode: ChatMode): ChatMessage[] {
 
 /**
  * Preguntas que siguen esperando respuesta. Viven fuera del componente porque el chat se desmonta al
- * cambiar de pestaña: al volver se sigue mostrando «Dándole una vuelta…» y luego la respuesta.
+ * cerrarlo: al abrirlo otra vez se sigue mostrando «Dándole una vuelta…» y luego la respuesta.
  */
 const pending: Partial<Record<ChatMode, Promise<unknown>>> = {};
 

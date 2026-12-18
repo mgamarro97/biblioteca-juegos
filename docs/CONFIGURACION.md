@@ -157,7 +157,8 @@ Si pasa mucho tiempo sin sincronizar, la sesión caduca y la app te pide conecta
 ## 3. Conectar IGDB
 
 IGDB es la base de datos de juegos de Twitch. De ahí salen las portadas, el año, los géneros y las consolas, también de
-PS2, PS3, GBA, NDS, 3DS, Wii y Switch. Es gratis.
+PS2, PS3, GBA, NDS, 3DS, Wii y Switch. Es gratis. También da la nota media de prensa y usuarios con la que el
+Copilot ordena sus recomendaciones de juegos.
 
 1. Necesitas una cuenta de Twitch con la verificación en dos pasos activada
    (<https://www.twitch.tv/settings/security>).
