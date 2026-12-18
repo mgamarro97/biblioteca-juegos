@@ -16,6 +16,7 @@ use crate::gemini_quota::{self, Call, QuotaHit};
 use crate::kinds;
 use crate::ollama::{self, ChatMessage, Providers, Trailer};
 use crate::tmdb::WatchInfo;
+use crate::trailers;
 
 /// El Flash-Lite estable más reciente: el más ligero y con más cupo gratuito.
 pub const DEFAULT_MODEL: &str = "gemini-3.5-flash-lite";
@@ -646,19 +647,19 @@ pub async fn find_watch(
     })
 }
 
-/// Comprueba que un vídeo de YouTube existe (oEmbed responde 200 solo si es público).
-async fn youtube_exists(http: &reqwest::Client, oembed: &str, id: &str) -> bool {
-    let video = ollama::youtube_url(id);
-    match http
-        .get(oembed)
-        .query(&[("url", video.as_str()), ("format", "json")])
-        .timeout(Duration::from_secs(15))
-        .send()
+/// Qué tiene que cumplir un vídeo para quedarse como tráiler.
+struct Wanted<'a> {
+    kind: &'a str,
+    names: &'a [String],
+    year: Option<i64>,
+}
+
+/// El vídeo existe en YouTube y su título corresponde al elemento (no basta con que exista:
+/// el modelo a veces da un vídeo real de otro juego o película).
+async fn is_trailer_of(http: &reqwest::Client, oembed: &str, id: &str, want: &Wanted<'_>) -> bool {
+    trailers::youtube_title(http, oembed, id)
         .await
-    {
-        Ok(r) => r.status().is_success(),
-        Err(_) => false,
-    }
+        .is_some_and(|t| trailers::matches_any(want.kind, want.names, want.year, &t))
 }
 
 /// Vídeos de YouTube que aparecen en el texto de la respuesta, en orden y sin repetir.
@@ -696,6 +697,7 @@ async fn resolve_redirect(uri: &str) -> Option<String> {
 async fn pick_trailer(
     http: &reqwest::Client,
     oembed: &str,
+    want: &Wanted<'_>,
     from_json: Option<String>,
     answer: &Answer,
 ) -> Option<String> {
@@ -706,7 +708,7 @@ async fn pick_trailer(
         }
     }
     for id in ids.iter().take(3) {
-        if youtube_exists(http, oembed, id).await {
+        if is_trailer_of(http, oembed, id, want).await {
             return Some(ollama::youtube_url(id));
         }
     }
@@ -726,7 +728,7 @@ async fn pick_trailer(
         let Some(id) = target.as_deref().and_then(ollama::youtube_id) else {
             continue;
         };
-        if !ids.contains(&id) && youtube_exists(http, oembed, &id).await {
+        if !ids.contains(&id) && is_trailer_of(http, oembed, &id, want).await {
             return Some(ollama::youtube_url(&id));
         }
     }
@@ -734,15 +736,17 @@ async fn pick_trailer(
 }
 
 /// Tráiler de YouTube y fecha de salida, buscando en Google. El enlace se comprueba en
-/// YouTube antes de guardarlo, para no quedarse con un vídeo inventado.
+/// YouTube antes de guardarlo, para no quedarse con un vídeo inventado o de otro título.
+/// `names`: el nombre con el que se busca (el oficial de la ficha si lo hay) y los demás que vale.
 pub async fn find_trailer(
     http: &reqwest::Client,
     key: &str,
     model: &str,
     kind: &str,
-    title: &str,
+    names: &[String],
     year: Option<i64>,
 ) -> AppResult<Trailer> {
+    let title = names.first().map(String::as_str).unwrap_or_default();
     let (what, of_what, launch) = ollama::kind_words(kind);
     let year_txt = year.map(|y| format!(" ({y})")).unwrap_or_default();
     let prompt = format!(
@@ -776,10 +780,8 @@ pub async fn find_trailer(
         .get("youtube_url")
         .and_then(|u| u.as_str())
         .and_then(ollama::youtube_id);
-    // Para probar contra un servidor simulado.
-    let oembed = std::env::var("YOUTUBE_OEMBED_URL")
-        .unwrap_or_else(|_| "https://www.youtube.com/oembed".into());
-    let url = pick_trailer(http, &oembed, id, &answer).await;
+    let want = Wanted { kind, names, year };
+    let url = pick_trailer(http, &trailers::oembed_url(), &want, id, &answer).await;
     let release_date = v
         .get("release_date")
         .and_then(|d| d.as_str())
@@ -911,7 +913,18 @@ mod tests {
                 let resp = if line.contains("/redirect") {
                     "HTTP/1.1 302 Found\r\nLocation: https://www.youtube.com/watch?v=RealTrailer\r\nContent-Length: 0\r\nConnection: close\r\n\r\n".to_owned()
                 } else if line.contains("/oembed") && line.contains("RealTrailer") {
-                    "HTTP/1.1 200 OK\r\nContent-Length: 2\r\nConnection: close\r\n\r\n{}".to_owned()
+                    let body = r#"{"title":"Celeste - Launch Trailer"}"#;
+                    format!(
+                        "HTTP/1.1 200 OK\r\nContent-Length: {}\r\nConnection: close\r\n\r\n{body}",
+                        body.len()
+                    )
+                } else if line.contains("/oembed") && line.contains("OtroJuego0") {
+                    // Existe en YouTube, pero es de otro juego.
+                    let body = r#"{"title":"Hollow Knight - Official Trailer"}"#;
+                    format!(
+                        "HTTP/1.1 200 OK\r\nContent-Length: {}\r\nConnection: close\r\n\r\n{body}",
+                        body.len()
+                    )
                 } else {
                     "HTTP/1.1 404 Not Found\r\nContent-Length: 0\r\nConnection: close\r\n\r\n"
                         .to_owned()
@@ -934,7 +947,24 @@ mod tests {
                 ("youtube.com".into(), format!("{base}/redirect")),
             ],
         };
-        let url = pick_trailer(&http, &oembed, Some("Inventado01".into()), &answer).await;
+        let names = vec!["Celeste".to_owned()];
+        let want = Wanted {
+            kind: kinds::GAME,
+            names: &names,
+            year: Some(2018),
+        };
+        // El modelo da uno inventado y otro real pero de otro juego: ninguno vale.
+        let url = pick_trailer(
+            &http,
+            &oembed,
+            &want,
+            Some("Inventado01".into()),
+            &Answer {
+                text: "https://youtu.be/OtroJuego01".into(),
+                ..answer
+            },
+        )
+        .await;
         assert_eq!(
             url.as_deref(),
             Some("https://www.youtube.com/watch?v=RealTrailer")
@@ -945,7 +975,7 @@ mod tests {
             sources: vec![],
         };
         assert_eq!(
-            pick_trailer(&http, &oembed, Some("Inventado01".into()), &none).await,
+            pick_trailer(&http, &oembed, &want, Some("Inventado01".into()), &none).await,
             None
         );
     }
@@ -1047,9 +1077,16 @@ mod tests {
         );
         println!(
             "trailer: {:?}",
-            find_trailer(&http, "k", DEFAULT_MODEL, "juego", "Celeste", Some(2018))
-                .await
-                .unwrap()
+            find_trailer(
+                &http,
+                "k",
+                DEFAULT_MODEL,
+                "juego",
+                &["Celeste".into()],
+                Some(2018)
+            )
+            .await
+            .unwrap()
         );
         assert!(
             list_models(&http, "mala")

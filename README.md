@@ -24,7 +24,8 @@ No lanza ni instala juegos. Todo se guarda en local, en una base SQLite dentro d
 - Portadas y fichas de IGDB (juegos) y TMDB (series y películas), con dónde verlas en streaming. Las series y
   películas cuyo nombre no coincide exactamente (por ejemplo, escrito en inglés) se proponen con las 3 fichas más
   parecidas para elegir con un clic.
-- Tráileres de YouTube y fecha de salida; los early access cuentan como no salidos hasta la 1.0. En deseados, la fecha
+- Tráileres de YouTube (primero el oficial de IGDB o TMDB; si se busca en la web, se comprueba que el vídeo sea de ese
+  título) y fecha de salida; los early access cuentan como no salidos hasta la 1.0. En deseados, la fecha
   de salida y la de la 1.0 de los early access se rellenan solas al sincronizar. En los juegos con ficha de IGDB,
   sus tráileres y vídeos se muestran en un carrusel en la ficha.
 - Filtros con casillas por plataforma, consola, servicio, estado y etiqueta: empiezan con todo marcado, se

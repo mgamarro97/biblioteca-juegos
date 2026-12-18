@@ -471,6 +471,7 @@ fn migrate(conn: &Connection) -> AppResult<()> {
         ("user_data", "excel_year", "INTEGER"),
         ("user_data", "title_override", "TEXT"),
         ("game_meta", "videos", "TEXT"),
+        ("trailer", "manual", "INTEGER"),
     ];
     for (table, col, ty) in wanted {
         let exists: bool = conn.query_row(
@@ -1061,7 +1062,7 @@ impl Db {
             tx.execute(
                 &format!(
                     "INSERT OR IGNORE INTO {table} (platform, external_id, {cols}) SELECT ?3, ?4, {cols} FROM {table} WHERE platform = ?1 AND external_id = ?2",
-                    cols = if table == "trailer" { "url, release_date, updated_at, early_access" } else { "data" }
+                    cols = if table == "trailer" { "url, release_date, updated_at, early_access, manual" } else { "data" }
                 ),
                 params![from.0, from.1, to.0, to.1],
             )?;
@@ -1338,6 +1339,33 @@ impl Db {
             params![platform, external_id, clean(url), clean(release_date), now()],
         )?;
         Ok(())
+    }
+
+    /// Apunta si el tráiler lo puso el usuario: entonces «Actualizar todo» ya no lo cambia.
+    pub fn set_trailer_manual(
+        &self,
+        platform: &str,
+        external_id: &str,
+        manual: bool,
+    ) -> AppResult<()> {
+        self.conn().execute(
+            "INSERT INTO trailer (platform, external_id, updated_at, manual) VALUES (?1, ?2, ?3, ?4)
+             ON CONFLICT(platform, external_id) DO UPDATE SET manual = excluded.manual",
+            params![platform, external_id, now(), manual],
+        )?;
+        Ok(())
+    }
+
+    pub fn trailer_is_manual(&self, platform: &str, external_id: &str) -> AppResult<bool> {
+        let manual: Option<Option<bool>> = self
+            .conn()
+            .query_row(
+                "SELECT manual FROM trailer WHERE platform = ?1 AND external_id = ?2",
+                params![platform, external_id],
+                |r| r.get(0),
+            )
+            .optional()?;
+        Ok(manual.flatten().unwrap_or(false))
     }
 
     /// Quita un elemento de las vistas. Sigue en la base para que una sincronización no lo traiga de vuelta.
@@ -1938,6 +1966,31 @@ mod tests {
             last_played: None,
             cover_url: None,
         }
+    }
+
+    #[test]
+    fn manual_trailer_survives_a_new_search() {
+        let db = Db::open_in_memory().unwrap();
+        assert!(!db.trailer_is_manual("steam", "1").unwrap());
+        db.set_trailer(
+            "steam",
+            "1",
+            Some("https://www.youtube.com/watch?v=aaaaaaaaaaa"),
+            None,
+        )
+        .unwrap();
+        db.set_trailer_manual("steam", "1", true).unwrap();
+        // Guardar otra vez (por ejemplo la fecha) no le quita la marca.
+        db.set_trailer(
+            "steam",
+            "1",
+            Some("https://www.youtube.com/watch?v=aaaaaaaaaaa"),
+            Some("2024"),
+        )
+        .unwrap();
+        assert!(db.trailer_is_manual("steam", "1").unwrap());
+        db.set_trailer_manual("steam", "1", false).unwrap();
+        assert!(!db.trailer_is_manual("steam", "1").unwrap());
     }
 
     #[test]

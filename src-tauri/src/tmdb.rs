@@ -211,6 +211,52 @@ fn path_for(kind: &str) -> AppResult<&'static str> {
     }
 }
 
+#[derive(Deserialize)]
+struct VideoList {
+    #[serde(default)]
+    results: Vec<TmdbVideo>,
+}
+
+#[derive(Deserialize)]
+struct TmdbVideo {
+    key: Option<String>,
+    site: Option<String>,
+    #[serde(rename = "type")]
+    kind: Option<String>,
+    #[serde(default)]
+    official: bool,
+    iso_639_1: Option<String>,
+}
+
+/// El tráiler de YouTube de entre los vídeos de TMDB: mejor tráiler que teaser, oficial y en
+/// español (si no, en inglés). Nunca clips, escenas o entrevistas.
+pub fn parse_videos(body: &str) -> AppResult<Option<String>> {
+    let list: VideoList = serde_json::from_str(body)?;
+    let best = list
+        .results
+        .into_iter()
+        .enumerate()
+        .filter_map(|(i, v)| {
+            let id = v
+                .key
+                .filter(|_| v.site.as_deref() == Some("YouTube"))
+                .and_then(|k| crate::ollama::youtube_id(&format!("https://youtu.be/{k}")))?;
+            let kind = match v.kind.as_deref() {
+                Some("Trailer") => 2,
+                Some("Teaser") => 1,
+                _ => return None,
+            };
+            let lang = match v.iso_639_1.as_deref() {
+                Some("es") => 2,
+                Some("en") => 1,
+                _ => 0,
+            };
+            Some(((kind, u8::from(v.official), lang, std::cmp::Reverse(i)), id))
+        })
+        .max_by_key(|(score, _)| *score);
+    Ok(best.map(|(_, id)| crate::ollama::youtube_url(&id)))
+}
+
 impl Tmdb {
     pub fn new() -> Self {
         Self {
@@ -279,6 +325,27 @@ impl Tmdb {
         )
     }
 
+    /// Tráiler oficial de una serie o película, si TMDB tiene alguno en YouTube.
+    pub async fn trailer(
+        &self,
+        http: &reqwest::Client,
+        key: &str,
+        kind: &str,
+        tmdb_id: i64,
+    ) -> AppResult<Option<String>> {
+        let path = path_for(kind)?;
+        let res = with_auth(http.get(format!("{API}/{path}/{tmdb_id}/videos")), key)
+            .query(&[("language", "es-ES"), ("include_video_language", "es,en")])
+            .send()
+            .await?;
+        if res.status().as_u16() == 401 {
+            return Err(AppError::Invalid(
+                "TMDB rechazó la clave. Revísala en Ajustes.".into(),
+            ));
+        }
+        parse_videos(&res.error_for_status()?.text().await?)
+    }
+
     /// Temporadas y capítulos de una serie.
     pub async fn episodes(
         &self,
@@ -333,6 +400,23 @@ impl Tmdb {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn picks_the_official_spanish_trailer() {
+        let body = r#"{"id":438631,"results":[
+          {"iso_639_1":"en","name":"Behind the scenes","key":"bts11111111","site":"YouTube","type":"Featurette","official":true},
+          {"iso_639_1":"en","name":"Official Trailer","key":"en111111111","site":"YouTube","type":"Trailer","official":true},
+          {"iso_639_1":"es","name":"Teaser oficial","key":"tes11111111","site":"YouTube","type":"Teaser","official":true},
+          {"iso_639_1":"es","name":"Tráiler oficial","key":"es111111111","site":"YouTube","type":"Trailer","official":true},
+          {"iso_639_1":"es","name":"Tráiler","key":"vim1","site":"Vimeo","type":"Trailer","official":true}]}"#;
+        assert_eq!(
+            parse_videos(body).unwrap().as_deref(),
+            Some("https://www.youtube.com/watch?v=es111111111")
+        );
+        let only_clips = r#"{"results":[{"iso_639_1":"en","key":"clip1111111","site":"YouTube","type":"Clip","official":true}]}"#;
+        assert_eq!(parse_videos(only_clips).unwrap(), None);
+        assert_eq!(parse_videos(r#"{"id":1}"#).unwrap(), None);
+    }
 
     #[test]
     fn english_names_help_to_match() {
