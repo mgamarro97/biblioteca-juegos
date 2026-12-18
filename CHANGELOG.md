@@ -21,6 +21,7 @@ Lo que ha ido cambiando en Media Tracker, de lo más nuevo a lo más antiguo.
 - **Novedades**: este registro de cambios, en un icono nuevo al lado de Ajustes.
 
 ### Biblioteca
+- **Selección múltiple**: con «Seleccionar» (o Ctrl+clic) marca varias tarjetas y **cámbiales el estado** o **quítalas** de golpe.
 - **Jugar** a los juegos instalados de Steam y Epic desde la tarjeta o la ficha, con un filtro «Instalados».
 - Los juegos de Steam con todos los logros pasan solos a **«Completado al 100%»**.
 - Las películas pendientes salen en una sección **«Por ver»**, antes de los años.
@@ -54,6 +55,7 @@ Lo que ha ido cambiando en Media Tracker, de lo más nuevo a lo más antiguo.
 - El asistente arregla fichas incompletas («no muestra datos», «busca el nombre correcto»).
 - **Recomendaciones de títulos parecidos**, comparando con lo que ya has visto y buscando en la web.
 - Ajustes muestra cuánto llevas usado del plan gratuito de Gemini.
+- Los chats **guardan sus conversaciones**: no se pierden al cerrar la app ni al cambiar de pestaña, y «Empezar de cero» las deja en **Anteriores** para volver a ellas.
 
 ### Ajustes y arreglos
 - Ajustes es una sola pantalla común para toda la app.

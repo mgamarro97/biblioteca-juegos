@@ -1,4 +1,4 @@
-import { FormEvent, memo, useCallback, useLayoutEffect, useMemo, useRef, useState } from "react";
+import { FormEvent, memo, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 import { memory, useRemembered } from "../hooks/useRemembered";
 import {
   api,
@@ -25,6 +25,8 @@ import {
   PLATFORM_LABELS,
   platformsOf,
   sourceLabel,
+  isOwn,
+  storeKeys,
   statusesFor,
   statusLabel,
   type Status,
@@ -212,6 +214,11 @@ export default function Library({
   };
   const [sort, setSort] = useRemembered<Sort>(mem("sort"), kind === "juego" ? "reciente" : "titulo");
   const [selected, setSelected] = useState<string | null>(initialSelected);
+  // Selección múltiple para quitar varios de golpe: null = modo normal (un clic abre la ficha).
+  const [picked, setPicked] = useState<Set<string> | null>(null);
+  const [confirmBulk, setConfirmBulk] = useState(false);
+  const [removing, setRemoving] = useState(false);
+  const lastPicked = useRef<string | null>(null);
 
   const platforms = useMemo(
     () => [...new Set(games.flatMap(platformsOf))].sort(),
@@ -364,6 +371,98 @@ export default function Library({
   const current =
     games.find((g) => `${g.platform}:${g.externalId}` === selected) ?? null;
 
+  const keyOf = (g: Game) => `${g.platform}:${g.externalId}`;
+  const stopPicking = useCallback(() => {
+    setPicked(null);
+    setConfirmBulk(false);
+    lastPicked.current = null;
+  }, []);
+  // Las claves de lo visible, para que Mayús+clic marque un tramo en el orden de la pantalla.
+  // Las secciones plegadas no cuentan: ni Mayús+clic ni «Marcar todo» deben tocar tarjetas que no se ven.
+  const onScreen = useMemo(
+    () => (sections && collapsed.size > 0 ? shown.filter((g) => !collapsed.has(sectionOf(g))) : shown),
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+    [shown, sections, collapsed],
+  );
+  const shownKeys = useRef<string[]>([]);
+  shownKeys.current = onScreen.map(keyOf);
+  const pickingRef = useRef(false);
+  pickingRef.current = picked != null;
+  // Clic en una tarjeta: abre la ficha; en modo selección (o con Ctrl/Mayús) la marca o desmarca.
+  const onCardClick = useCallback((id: string, e: React.MouseEvent) => {
+    const multi = e.ctrlKey || e.metaKey || e.shiftKey;
+    if (!pickingRef.current && !multi) return setSelected(id);
+    if (!pickingRef.current) setSelected(null);
+    setConfirmBulk(false);
+    // Se lee ya: el actualizador de setPicked corre después, cuando lastPicked ya apunta a esta tarjeta.
+    const from = lastPicked.current;
+    setPicked((prev) => {
+      const next = new Set(prev ?? []);
+      if (e.shiftKey && from) {
+        const keys = shownKeys.current;
+        const [a, b] = [keys.indexOf(from), keys.indexOf(id)].sort((x, y) => x - y);
+        if (a >= 0) keys.slice(a, b + 1).forEach((k) => next.add(k));
+        else next.add(id);
+      } else if (next.has(id)) next.delete(id);
+      else next.add(id);
+      return next;
+    });
+    lastPicked.current = id;
+  }, []);
+  // Si un filtro esconde tarjetas marcadas, dejan de contar: se quita solo lo que se ve.
+  const pickedShown = useMemo(
+    () => (picked ? shown.filter((g) => picked.has(keyOf(g))) : []),
+    [picked, shown],
+  );
+  const allPicked = picked != null && onScreen.length > 0 && onScreen.every((g) => picked.has(keyOf(g)));
+  const removePicked = async () => {
+    setRemoving(true);
+    try {
+      // Un juego que está en varias tiendas sale como una tarjeta: se quitan todas sus copias.
+      await api.deleteItems(pickedShown.flatMap(storeKeys));
+      const n = pickedShown.length;
+      stopPicking();
+      await onChanged();
+      notify("ok", n === 1 ? "Quitado 1 elemento." : `Quitados ${n} elementos.`);
+    } catch (e) {
+      onError(errorText(e));
+    } finally {
+      setRemoving(false);
+    }
+  };
+  // Mismo comportamiento que la ficha: al darlo por completado, pone el año actual si no tenía.
+  const statusPicked = async (value: string) => {
+    const s = (value || null) as Status | null;
+    const list = pickedShown;
+    setRemoving(true);
+    try {
+      const year = new Date().getFullYear();
+      for (const g of list) {
+        const k = { platform: g.platform, externalId: g.externalId };
+        await api.setStatus(k, s);
+        if ((s === "completado" || s === "completado_100") && !g.completedYear) await api.setCompletedYear(k, year);
+      }
+      await onChanged();
+      const what = list.length === 1 ? "1 elemento" : `${list.length} elementos`;
+      notify("ok", s ? `${what}: ahora «${statusLabel(kind, s)}».` : `${what}: ahora sin estado.`);
+    } catch (e) {
+      onError(errorText(e));
+      await onChanged();
+    } finally {
+      setRemoving(false);
+    }
+  };
+  useEffect(() => {
+    if (picked == null) return;
+    const onKey = (e: KeyboardEvent) => {
+      if (e.key === "Escape") stopPicking();
+    };
+    window.addEventListener("keydown", onKey);
+    return () => window.removeEventListener("keydown", onKey);
+  }, [picked, stopPicking]);
+  const willHide = pickedShown.some((g) => !isOwn(g.platform));
+  const willDelete = pickedShown.some((g) => isOwn(g.platform));
+
   if (games.length === 0 && backlog) {
     return (
       <div className="empty">
@@ -461,6 +560,13 @@ export default function Library({
                 {syncing ? "Actualizando…" : "Actualizar dónde verlo"}
               </button>
             )}
+            <button
+              className={picked ? "active" : ""}
+              onClick={() => (picked ? stopPicking() : (setSelected(null), setPicked(new Set())))}
+              title="Marca varios y quítalos de golpe. También vale Ctrl+clic o Mayús+clic en las tarjetas."
+            >
+              {picked ? "Terminar selección" : "Seleccionar"}
+            </button>
             {!backlog && addForm}
           </div>
           <LibraryAssistant kind={kind} onChanged={onChanged} raised={backlog} />
@@ -475,7 +581,12 @@ export default function Library({
         <p className="summary">
           {shown.length} {KINDS.find((k) => k.id === kind)!.label.toLowerCase()}
         </p>
-        <div className="grid">
+        {picked && (
+          <p className="hint">
+            Pulsa las tarjetas para marcarlas. Mayús+clic marca todo lo que hay entre dos; Esc termina.
+          </p>
+        )}
+        <div className={`grid ${picked ? "picking" : ""}`}>
           {visible.map((g, i) => {
             const key = `${g.platform}:${g.externalId}`;
             const section = sections ? sectionOf(g) : "";
@@ -497,14 +608,74 @@ export default function Library({
                 game={g}
                 kind={kind}
                 selected={key === selected}
-                onSelect={setSelected}
-                onPlay={isGame && launchTarget(g, installed) ? play : undefined}
-                onNextEpisode={kind === "serie" ? nextEpisode : undefined}
+                picked={picked?.has(key)}
+                onSelect={onCardClick}
+                onPlay={!picked && isGame && launchTarget(g, installed) ? play : undefined}
+                onNextEpisode={!picked && kind === "serie" ? nextEpisode : undefined}
               />,
             ];
           })}
         </div>
         <div ref={sentinel} className="grid-sentinel" />
+        {picked && (
+          <div className="bulk-bar" role="toolbar" aria-label="Acciones con lo seleccionado">
+            <strong>
+              {pickedShown.length === 1 ? "1 seleccionado" : `${pickedShown.length} seleccionados`}
+            </strong>
+            <button
+              onClick={() => {
+                setConfirmBulk(false);
+                setPicked(allPicked ? new Set() : new Set(onScreen.map(keyOf)));
+              }}
+              disabled={onScreen.length === 0}
+            >
+              {allPicked ? "Desmarcar todo" : `Marcar todo lo que se ve (${onScreen.length})`}
+            </button>
+            {!confirmBulk && (
+              <select
+                aria-label="Cambiar el estado de lo seleccionado"
+                value=""
+                disabled={pickedShown.length === 0 || removing}
+                onChange={(e) => statusPicked(e.target.value === "_none" ? "" : e.target.value)}
+              >
+                <option value="" disabled hidden>
+                  Cambiar estado…
+                </option>
+                {statusesFor(kind).map((st) => (
+                  <option key={st} value={st}>
+                    {statusLabel(kind, st)}
+                  </option>
+                ))}
+                <option value="_none">Sin estado</option>
+              </select>
+            )}
+            {confirmBulk ? (
+              <>
+                <span className="bulk-warn">
+                  {willHide && "Los de tiendas o del Excel se ocultan y puedes recuperarlos en Ajustes. "}
+                  {willDelete && "Los añadidos a mano se borran con su estado, notas y etiquetas."}
+                </span>
+                <button className="danger" onClick={removePicked} disabled={removing}>
+                  {removing ? "Quitando…" : `Sí, quitar ${pickedShown.length}`}
+                </button>
+                <button onClick={() => setConfirmBulk(false)} disabled={removing}>
+                  No
+                </button>
+              </>
+            ) : (
+              <button
+                className="danger"
+                onClick={() => setConfirmBulk(true)}
+                disabled={pickedShown.length === 0}
+              >
+                Quitar de la biblioteca
+              </button>
+            )}
+            <button className="link" onClick={stopPicking} disabled={removing}>
+              Cancelar
+            </button>
+          </div>
+        )}
       </section>
       {current && (
         <GameDetail
@@ -526,7 +697,9 @@ interface CardProps {
   game: Game;
   kind: Kind;
   selected: boolean;
-  onSelect: (id: string) => void;
+  /** Marcada en el modo de selección múltiple (undefined = no se está seleccionando). */
+  picked?: boolean;
+  onSelect: (id: string, e: React.MouseEvent) => void;
   /** Juego instalado: botón ▶ Jugar al pasar el ratón. */
   onPlay?: (g: Game) => void;
   /** Solo series: suma un capítulo. */
@@ -539,6 +712,7 @@ const GameCard = memo(function GameCard({
   game: g,
   kind,
   selected,
+  picked,
   onSelect,
   onPlay,
   onNextEpisode,
@@ -584,9 +758,15 @@ const GameCard = memo(function GameCard({
         </button>
       )}
       <button
-        className={`card ${selected ? "selected" : ""} ${g.status === "completado_100" ? "gold" : ""}`}
-        onClick={() => onSelect(id)}
+        className={`card ${selected ? "selected" : ""} ${picked ? "picked" : ""} ${g.status === "completado_100" ? "gold" : ""}`}
+        onClick={(e) => onSelect(id, e)}
+        aria-pressed={picked}
       >
+        {picked != null && (
+          <span className={`pick-mark ${picked ? "on" : ""}`} aria-hidden="true">
+            {picked ? "✓" : ""}
+          </span>
+        )}
         <div className="cover-box">
           <Cover url={g.coverUrl} title={g.title} fallback={g.meta?.coverUrl} />
           {/* Sobre la portada, para que la tarjeta no crezca. */}
