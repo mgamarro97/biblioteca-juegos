@@ -316,7 +316,8 @@ de juegos, series y películas. El tráiler se elige en este orden:
 - Para varias a la vez: en la biblioteca, **Seleccionar**, marca las tarjetas y pulsa **Actualizar** en la barra de
   abajo. Hace lo mismo con cada una (de 3 en 3) y al final avisa de las que no encontraron ficha clara. La app no
   pasa de 4 peticiones por segundo a IGDB (unos 100 juegos en un minuto o dos) ni de 20 a TMDB. En masa no se busca
-  el tráiler en la web, que gastaría la cuota diaria de Gemini: se usa el oficial de la ficha. **Parar** deja
+  el tráiler en la web, que gastaría la cuota diaria de Gemini: se usa el oficial de la ficha. Por lo mismo, en
+  series y películas sin ficha de TMDB no se buscan dónde verlo ni los capítulos (búscalos desde su ficha). **Parar** deja
   guardado lo que ya se haya actualizado.
 - La miniatura del tráiler abre el visor (Esc para cerrar); **Abrir en YouTube** lo abre en el navegador.
 - En los juegos con ficha de IGDB salen también los vídeos de esa ficha (tráileres primero, luego gameplays y

@@ -3316,7 +3316,16 @@ async fn refresh_with(
     }
 
     // 3. Dónde verlo (series y películas).
-    if kind != kinds::GAME {
+    // Sin clave o sin ficha de TMDB, dónde verlo y los capítulos salen de la búsqueda web de la IA:
+    // en masa no se hace, por la cuota diaria de Gemini (dos búsquedas por serie).
+    let tmdb_ready =
+        state.db.get_setting(KEY_TMDB)?.is_some() && meta.as_ref().is_some_and(|m| m.igdb_id > 0);
+    let skip_ai = !web && !tmdb_ready && search_available(&state.db)?;
+    if kind != kinds::GAME && skip_ai {
+        report
+            .missing
+            .push("dónde verlo (sin ficha de TMDB: búscalo desde su ficha)".into());
+    } else if kind != kinds::GAME {
         let tmdb_id = meta.as_ref().map(|m| m.igdb_id);
         let year = meta.as_ref().and_then(|m| m.release_year);
         match update_watch(
@@ -3351,7 +3360,11 @@ async fn refresh_with(
             Err(e) => report.missing.push(format!("duración ({e})")),
         }
     }
-    if kind == kinds::SERIES && !item.is_wish {
+    if kind == kinds::SERIES && !item.is_wish && skip_ai {
+        report
+            .missing
+            .push("temporadas y capítulos (sin ficha de TMDB: búscalos desde su ficha)".into());
+    } else if kind == kinds::SERIES && !item.is_wish {
         let tmdb_id = meta.as_ref().map(|m| m.igdb_id);
         let year = meta.as_ref().and_then(|m| m.release_year);
         match update_episodes(state, &platform, &external_id, tmdb_id, &item.title, year).await {
