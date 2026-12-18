@@ -1,6 +1,6 @@
 import { useEffect, useState } from "react";
 
-type Kind = "ok" | "error";
+type Kind = "ok" | "warn" | "error";
 interface Toast {
   id: number;
   kind: Kind;

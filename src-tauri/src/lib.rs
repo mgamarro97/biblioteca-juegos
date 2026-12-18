@@ -33,7 +33,7 @@ use std::fs::File;
 use std::io::BufReader;
 use std::time::Duration;
 
-use serde::Serialize;
+use serde::{Deserialize, Serialize};
 use tauri::{Manager, State};
 
 use db::{Db, GameMeta, GameView, TagView, WishView};
@@ -1823,6 +1823,39 @@ fn delete_item(state: State<'_, AppState>, platform: String, external_id: String
     state.db.hide(&platform, &external_id, &title, false)
 }
 
+#[derive(Debug, Deserialize)]
+#[serde(rename_all = "camelCase")]
+struct ItemKey {
+    platform: String,
+    external_id: String,
+}
+
+/// Quita varios elementos de golpe, con las mismas reglas que `delete_item`. Devuelve cuántos se quitaron.
+#[tauri::command]
+fn delete_items(state: State<'_, AppState>, items: Vec<ItemKey>) -> AppResult<usize> {
+    remove_items(&state.db, &items)
+}
+
+/// Lee la biblioteca una sola vez (no una por elemento) para sacar los títulos de los que se ocultan.
+fn remove_items(db: &Db, items: &[ItemKey]) -> AppResult<usize> {
+    let titles: std::collections::HashMap<(String, String), String> = db
+        .list_games()?
+        .into_iter()
+        .map(|g| ((g.platform, g.external_id), g.title))
+        .collect();
+    let mut removed = 0;
+    for k in items {
+        if k.platform.starts_with("propio_") {
+            db.delete_game(&k.platform, &k.external_id)?;
+            removed += 1;
+        } else if let Some(title) = titles.get(&(k.platform.clone(), k.external_id.clone())) {
+            db.hide(&k.platform, &k.external_id, title, false)?;
+            removed += 1;
+        }
+    }
+    Ok(removed)
+}
+
 /// Busca la mejor ficha para un título: IGDB para juegos, TMDB para series y películas.
 /// Devuelve Ok(None) si el servicio no está configurado o no hay coincidencia exacta.
 async fn find_meta(
@@ -2248,7 +2281,7 @@ fn setup_tray(app: &tauri::App) -> tauri::Result<()> {
         .show_menu_on_left_click(false)
         .on_menu_event(|app, e| match e.id.as_ref() {
             "abrir" => show_main(app),
-            "salir" => app.exit(0),
+            "salir" => quit_now(app),
             _ => {}
         })
         .on_tray_icon_event(|tray, e| {
@@ -2266,6 +2299,15 @@ fn setup_tray(app: &tauri::App) -> tauri::Result<()> {
     }
     tray.build(app)?;
     Ok(())
+}
+
+/// Cierra la app al momento, como hace el actualizador oficial de Tauri. El cierre normal
+/// (`app.exit`) desmonta la ventana, WebView2 y la bandeja poco a poco y a veces se quedaba
+/// colgado en Windows. SQLite ya tiene todo guardado; solo se quita antes el icono de la
+/// bandeja para que no quede uno fantasma junto al reloj.
+fn quit_now(app: &tauri::AppHandle) -> ! {
+    let _ = app.remove_tray_by_id("principal");
+    std::process::exit(0)
 }
 
 /// La primera vez que la X deja la app en segundo plano se explica, para que no parezca que no se cierra.
@@ -2384,6 +2426,33 @@ async fn run_alert_check(state: &AppState) -> AppResult<Vec<alerts::NewAlert>> {
             .buffer_unordered(3)
             .for_each(|_| async {})
             .await;
+    }
+    // Guías sacadas de una búsqueda web cuyo capítulo o temporada anunciada ya debería haber salido:
+    // se vuelven a buscar (TMDB primero, si ya hay ficha), de una en una para no gastar cuota.
+    if search_available(&state.db)? {
+        let stale: Vec<GameView> = state
+            .db
+            .list_games()?
+            .into_iter()
+            .filter(|g| g.kind == kinds::SERIES && wants_episodes(g.status.as_deref()))
+            .filter(|g| {
+                g.episodes
+                    .as_ref()
+                    .is_some_and(|e| episodes::search_guide_is_stale(e, &today, now))
+            })
+            .collect();
+        for g in stale {
+            let tmdb_id = g.meta.as_ref().map(|m| m.igdb_id);
+            let year = g.meta.as_ref().and_then(|m| m.release_year);
+            let ok = update_episodes(state, &g.platform, &g.external_id, tmdb_id, &g.title, year)
+                .await
+                .unwrap_or(false);
+            // Si falla, se apunta igualmente para no repetir la búsqueda en cada comprobación.
+            if let (false, Some(mut old)) = (ok, g.episodes) {
+                old.updated_at = now;
+                let _ = state.db.set_episodes(&g.platform, &g.external_id, &old);
+            }
+        }
     }
     if config.prices && state.db.get_setting(KEY_GGDEALS)?.is_some() {
         let last = state
@@ -3321,31 +3390,132 @@ async fn install_update(app: tauri::AppHandle, state: State<'_, AppState>) -> Ap
     };
     let path = update::download(&state.http, &url, &info.latest).await?;
     update::launch_installer(&path)?;
-    // Se sale en seco, como el actualizador oficial de Tauri. Con `app.exit` la app se cerraba
-    // poco a poco (ventana, WebView2, icono de la bandeja) y a veces seguía viva cuando el
-    // instalador iba a sustituirla: el instalador se quedaba esperando y no volvía a abrirla.
-    // SQLite ya tiene todo guardado; solo se quita antes el icono para que no quede uno fantasma.
-    let _ = app.remove_tray_by_id("principal");
-    std::process::exit(0)
+    // Si la app siguiera viva, el instalador se quedaría esperando a que se cerrara.
+    quit_now(&app)
 }
 
-/// Una vuelta del chat del backlog: recibe la conversación y devuelve la respuesta.
+/// Mensajes que se mandan al modelo: los últimos, para no gastar de más (el cupo de Gemini
+/// cuenta tokens) ni pasarse del contexto de un modelo local. En pantalla se ve todo.
+const CHAT_CONTEXT_MESSAGES: usize = 20;
+
+fn chat_context(history: &[ollama::ChatMessage]) -> &[ollama::ChatMessage] {
+    let mut from = history.len().saturating_sub(CHAT_CONTEXT_MESSAGES);
+    // Gemini quiere que la conversación empiece por el usuario.
+    while from < history.len() && history[from].role != "user" {
+        from += 1;
+    }
+    &history[from..]
+}
+
+fn chat_mode(mode: Option<String>) -> String {
+    match mode.as_deref() {
+        Some("deseados") => "deseados".into(),
+        _ => "backlog".into(),
+    }
+}
+
+#[derive(Serialize)]
+#[serde(rename_all = "camelCase")]
+struct ChatReply {
+    chat_id: i64,
+    reply: String,
+}
+
+/// Una vuelta del chat: guarda la pregunta, pide la respuesta y la guarda también. Se guarda aquí y
+/// no en la ventana para que la respuesta no se pierda si se cambia de pestaña mientras piensa.
 #[tauri::command]
 async fn backlog_chat(
     state: State<'_, AppState>,
-    messages: Vec<ollama::ChatMessage>,
     mode: Option<String>,
-) -> AppResult<String> {
+    chat_id: Option<i64>,
+    content: String,
+) -> AppResult<ChatReply> {
+    let mode = chat_mode(mode);
+    let question = ollama::ChatMessage {
+        role: "user".into(),
+        content: content.trim().to_owned(),
+    };
+    let chat_id = state
+        .db
+        .append_chat_message(&mode, chat_id, &question, db::now())?;
+    let history = state.db.chat_messages(chat_id)?;
     let engine = engine(&state.db)?;
     let games = state.db.list_games()?;
     // "deseados": ayuda a elegir qué comprar; si no, qué jugar del backlog.
-    let system = if mode.as_deref() == Some("deseados") {
+    let system = if mode == "deseados" {
         let today = igdb::date_from_unix(db::now());
         ollama::wishlist_prompt(&games, &state.db.list_wishlist()?, &today)
     } else {
         ollama::system_prompt(&games)
     };
-    engine.chat(&state.http, &system, &messages).await
+    let reply = engine
+        .chat(&state.http, &system, chat_context(&history))
+        .await?;
+    let answer = ollama::ChatMessage {
+        role: "assistant".into(),
+        content: reply.clone(),
+    };
+    state
+        .db
+        .append_chat_message(&mode, Some(chat_id), &answer, db::now())?;
+    Ok(ChatReply { chat_id, reply })
+}
+
+/// Conversación de un chat: la indicada (y pasa a ser la de en curso) o, sin indicar, la de en curso.
+#[tauri::command]
+fn chat_load(
+    state: State<'_, AppState>,
+    mode: Option<String>,
+    chat_id: Option<i64>,
+) -> AppResult<db::ChatThread> {
+    let mode = chat_mode(mode);
+    if let Some(id) = chat_id {
+        state.db.set_current_chat(&mode, Some(id))?;
+    }
+    let id = state.db.current_chat(&mode)?;
+    let messages = match id {
+        Some(id) => state.db.chat_messages(id)?,
+        None => Vec::new(),
+    };
+    Ok(db::ChatThread { id, messages })
+}
+
+#[tauri::command]
+fn chat_list(state: State<'_, AppState>, mode: Option<String>) -> AppResult<Vec<db::ChatSummary>> {
+    state.db.list_chats(&chat_mode(mode))
+}
+
+/// «Empezar de cero»: la conversación actual se queda entre las anteriores.
+#[tauri::command]
+fn chat_new(state: State<'_, AppState>, mode: Option<String>) -> AppResult<()> {
+    state.db.set_current_chat(&chat_mode(mode), None)
+}
+
+#[tauri::command]
+fn chat_delete(state: State<'_, AppState>, mode: Option<String>, chat_id: i64) -> AppResult<()> {
+    let mode = chat_mode(mode);
+    if state.db.current_chat(&mode)? == Some(chat_id) {
+        state.db.set_current_chat(&mode, None)?;
+    }
+    state.db.delete_chat(chat_id)
+}
+
+/// Pasa a la base la conversación que guardaban versiones anteriores solo en la ventana.
+#[tauri::command]
+fn chat_import(
+    state: State<'_, AppState>,
+    mode: Option<String>,
+    messages: Vec<ollama::ChatMessage>,
+) -> AppResult<db::ChatThread> {
+    let mode = chat_mode(mode);
+    if state.db.current_chat(&mode)?.is_none() {
+        let now = db::now();
+        let mut id = None;
+        for m in messages.iter().filter(|m| !m.content.trim().is_empty()) {
+            id = Some(state.db.append_chat_message(&mode, id, m, now)?);
+        }
+    }
+    chat_load(state, Some(mode), None)
 }
 
 #[cfg_attr(mobile, tauri::mobile_entry_point)]
@@ -3395,14 +3565,24 @@ pub fn run() {
                 let background = alerts_config(&state.db)
                     .map(|c| c.background)
                     .unwrap_or(true);
-                if window.label() == "main" && background {
-                    api.prevent_close();
-                    let _ = window.hide();
-                    tray_hint(window.app_handle(), &state.db);
+                if window.label() == "main" {
+                    if background {
+                        api.prevent_close();
+                        let _ = window.hide();
+                        tray_hint(window.app_handle(), &state.db);
+                    } else {
+                        // Sin segundo plano la X cierra la app del todo, también al momento.
+                        quit_now(window.app_handle());
+                    }
                 }
             }
         })
         .invoke_handler(tauri::generate_handler![
+            chat_load,
+            chat_list,
+            chat_new,
+            chat_delete,
+            chat_import,
             get_settings,
             get_home_hidden,
             set_home_hidden,
@@ -3460,6 +3640,7 @@ pub fn run() {
             save_tmdb_settings,
             add_item,
             delete_item,
+            delete_items,
             search_metadata,
             list_meta_candidates,
             dismiss_meta_candidates,
@@ -3499,6 +3680,22 @@ pub fn run() {
 
 #[cfg(test)]
 mod tests {
+    use super::*;
+
+    #[test]
+    fn chat_context_keeps_last_messages_starting_with_user() {
+        let msgs: Vec<ollama::ChatMessage> = (0..25)
+            .map(|i| ollama::ChatMessage {
+                role: if i % 2 == 0 { "user" } else { "assistant" }.into(),
+                content: i.to_string(),
+            })
+            .collect();
+        let ctx = chat_context(&msgs);
+        // 25 - 20 = 5, que es del modelo: empieza en el 6, del usuario.
+        assert_eq!(ctx.len(), 19);
+        assert_eq!(ctx[0].content, "6");
+        assert_eq!(chat_context(&msgs[..3]).len(), 3);
+    }
 
     #[test]
     fn home_hidden_tolera_lista_vacia_o_danada() {
@@ -3510,7 +3707,56 @@ mod tests {
         );
     }
 
-    use super::*;
+    #[test]
+    fn quitar_varios_borra_los_propios_y_oculta_los_demas() {
+        let db = Db::open_in_memory().unwrap();
+        db.replace_games(
+            "steam",
+            &[
+                db::SyncedGame {
+                    external_id: "1".into(),
+                    title: "Alfa".into(),
+                    playtime_minutes: 10,
+                    last_played: None,
+                    cover_url: None,
+                },
+                db::SyncedGame {
+                    external_id: "2".into(),
+                    title: "Beta".into(),
+                    playtime_minutes: 0,
+                    last_played: None,
+                    cover_url: None,
+                },
+            ],
+        )
+        .unwrap();
+        let (own_p, own_id) = db.add_own_item(kinds::MOVIE, "Akira").unwrap();
+        let key = |p: &str, id: &str| ItemKey {
+            platform: p.into(),
+            external_id: id.into(),
+        };
+        let removed = remove_items(
+            &db,
+            &[
+                key("steam", "1"),
+                key(&own_p, &own_id),
+                key("steam", "no-existe"),
+            ],
+        )
+        .unwrap();
+        assert_eq!(removed, 2);
+        let left: Vec<String> = db
+            .list_games()
+            .unwrap()
+            .into_iter()
+            .map(|g| g.title)
+            .collect();
+        assert_eq!(left, vec!["Beta"]);
+        // El de Steam queda oculto (recuperable); el añadido a mano se borra del todo.
+        let hidden = db.list_hidden().unwrap();
+        assert_eq!(hidden.len(), 1);
+        assert_eq!(hidden[0].title, "Alfa");
+    }
 
     #[test]
     fn only_auth_errors_forget_the_session() {

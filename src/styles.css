@@ -67,6 +67,7 @@ main { flex: 1; overflow: hidden; }
 }
 .toast > span { flex: 1; }
 .toast.ok { background: #1f3a26; }
+.toast.warn { background: #3a3320; }
 .toast.error { background: #4a2222; }
 .toast-close {
   background: none; border: none; color: var(--muted); font-size: 20px; line-height: 1; padding: 0 2px; cursor: pointer;
@@ -127,6 +128,31 @@ main { flex: 1; overflow: hidden; }
   display: flex; flex-direction: column; gap: 12px;
 }
 .detail .cover { border-radius: 6px; }
+/* Mientras se actualiza la ficha: barra animada arriba, fija aunque hagas scroll. */
+.refresh-bar {
+  position: sticky; top: -16px; margin: -16px -16px 0; height: 3px; flex: none; z-index: 2; overflow: hidden;
+  background: color-mix(in srgb, var(--kind, #2dd4bf) 20%, transparent);
+}
+.refresh-bar::after {
+  content: ""; position: absolute; inset: 0; width: 40%; background: var(--kind, #2dd4bf);
+  animation: refresh-slide 1.1s ease-in-out infinite;
+}
+@keyframes refresh-slide { from { transform: translateX(-100%); } to { transform: translateX(250%); } }
+.detail.refreshing .cover { opacity: 0.6; transition: opacity 0.2s; }
+.refresh-btn { display: inline-flex; align-items: center; justify-content: center; gap: 8px; }
+.spinner {
+  width: 14px; height: 14px; border-radius: 50%; border: 2px solid currentColor; border-right-color: transparent;
+  animation: spin 0.8s linear infinite; flex: none;
+}
+@keyframes spin { to { transform: rotate(360deg); } }
+.refresh-result {
+  display: flex; gap: 8px; align-items: flex-start; margin: 0; padding: 8px 10px; border-radius: 8px; font-size: 13px;
+  animation: toast-in 0.15s ease-out;
+}
+.refresh-result > span { font-weight: 700; }
+.refresh-result.ok { background: #1f3a26; }
+.refresh-result.warn { background: #3a3320; }
+.refresh-result.error { background: #4a2222; }
 .detail h2 { margin: 0; font-size: 18px; }
 .detail label, .settings label { display: flex; flex-direction: column; gap: 4px; color: var(--muted); }
 .detail label > *, .settings label > input { color: var(--text); }
@@ -213,11 +239,21 @@ button.danger { border-color: #7a3a3a; color: #f0a0a0; align-self: flex-start; }
 .chat-head { display: flex; justify-content: space-between; align-items: center; padding: 12px 14px; border-bottom: 1px solid var(--line); }
 .chat-head > div:first-child { display: flex; flex-direction: column; gap: 2px; }
 .chat-actions { display: flex; gap: 6px; }
-.chat-actions button { padding: 2px 8px; font-size: 12px; }
+.chat-actions button { padding: 2px 8px; font-size: 12px; white-space: nowrap; }
+.chat-actions button.active { background: var(--panel-2); border-color: var(--accent); }
 .chat-setup { margin: 12px 14px 0; padding: 10px; border: 1px solid var(--warn); border-radius: 6px; display: flex; flex-direction: column; gap: 8px; font-size: 13px; }
 .chat-setup p { margin: 0; }
 .chat-log { flex: 1; overflow-y: auto; padding: 12px 14px; display: flex; flex-direction: column; gap: 10px; }
 .chat-empty { display: flex; flex-direction: column; gap: 8px; }
+/* Conversaciones anteriores: lista bajo la cabecera, encima del chat. */
+.chat-past { max-height: 45%; overflow-y: auto; border-bottom: 1px solid var(--line); background: var(--panel-2); padding: 6px; display: flex; flex-direction: column; gap: 2px; }
+.chat-past-row { display: flex; align-items: stretch; gap: 4px; border-radius: 6px; }
+.chat-past-row.current { outline: 1px solid var(--accent); }
+.chat-past-open { flex: 1; min-width: 0; display: flex; flex-direction: column; align-items: flex-start; gap: 2px; text-align: left; border: none; background: transparent; padding: 6px 8px; }
+.chat-past-open:hover { background: var(--panel); }
+.chat-past-title { font-size: 13px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; max-width: 100%; }
+.chat-past-del { border: none; background: transparent; padding: 0 8px; opacity: .6; }
+.chat-past-del:hover { opacity: 1; }
 .chip { text-align: left; font-size: 13px; border-radius: 14px; padding: 6px 12px; }
 .bubble { padding: 8px 12px; border-radius: 10px; white-space: pre-wrap; line-height: 1.45; font-size: 13px; max-width: 92%; }
 .bubble.user { align-self: flex-end; background: #24406b; }
@@ -579,6 +615,25 @@ details.section { padding: 12px 16px; margin-bottom: 10px; }
 .dash-level { font-size: 11px; font-weight: 700; }
 .dash-level.low { color: #4ade80; }
 .dash-level.near { color: #facc15; }
+
+/* Selección múltiple: marca en la esquina y barra fija abajo para quitar varios de golpe. */
+.filters button.active { background: var(--panel-2); border-color: var(--kind); color: var(--text); }
+.pick-mark {
+  position: absolute; top: 8px; left: 8px; z-index: 3; width: 22px; height: 22px; border-radius: 6px;
+  border: 2px solid rgba(255, 255, 255, 0.85); background: rgba(0, 0, 0, 0.45); color: #111;
+  display: flex; align-items: center; justify-content: center; font-weight: 800; font-size: 14px;
+}
+.pick-mark.on { background: var(--kind); border-color: var(--kind); }
+.grid.picking .card { cursor: pointer; }
+.card.picked { border-color: var(--kind); box-shadow: 0 0 0 2px var(--kind); }
+.bulk-bar {
+  position: sticky; bottom: -16px; z-index: 6; margin: 12px -20px -16px; padding: 10px 20px;
+  display: flex; flex-wrap: wrap; align-items: center; gap: 10px;
+  background: var(--panel); border-top: 1px solid var(--line); box-shadow: 0 -6px 18px rgba(0, 0, 0, 0.35);
+}
+.bulk-bar button.danger { align-self: center; }
+.bulk-bar .bulk-warn { color: var(--muted); font-size: 13px; flex: 1 1 260px; }
+.bulk-bar button.link { background: none; border: none; color: var(--accent); margin-left: auto; }
 
 /* Candidatos de ficha para series y películas sin coincidencia exacta. */
 .pending-meta-title { margin: 14px 0 4px; font-size: 13px; color: var(--muted); font-weight: 600; }

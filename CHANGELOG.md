@@ -16,18 +16,24 @@ Lo que ha ido cambiando en Media Tracker, de lo más nuevo a lo más antiguo.
 - Los avisos llegan también como **notificación de Windows**, aunque la app esté minimizada junto al reloj.
 - Bajadas de precio solo a partir de un 75 % de descuento (lo puedes cambiar en Ajustes).
 - Aviso en las tarjetas de series cuando se anuncia una **temporada nueva**.
+- La campana avisa de **temporada nueva** (cuando se anuncia y cuando empieza) en vez de «capítulo nuevo».
 - **Novedades**: este registro de cambios, en un icono nuevo al lado de Ajustes.
 
 ### Biblioteca
+- **Selección múltiple**: con «Seleccionar» (o Ctrl+clic) marca varias tarjetas y **cámbiales el estado** o **quítalas** de golpe.
 - **Jugar** a los juegos instalados de Steam y Epic desde la tarjeta o la ficha, con un filtro «Instalados».
 - Los juegos de Steam con todos los logros pasan solos a **«Completado al 100%»**.
 - Las películas pendientes salen en una sección **«Por ver»**, antes de los años.
+- Las series se agrupan **por estado** en vez de por año: Viendo, Pendiente, Terminada y el resto.
+- Las series ya no tienen el estado «En emisión»: las que lo tenían pasan a **Viendo**.
 - Las series y películas que aún no se han estrenado tienen su propia sección **«Próximamente»**.
+- «Próximamente» va siempre **por fecha de estreno** e incluye las series con temporada anunciada y las que llevas al día o terminaste y tienen capítulo nuevo anunciado.
 - «Dónde ver» también en las tarjetas de series y películas ya vistas.
 - Filtro **«Aún no disponible»** para lo que todavía no ha salido.
 - Los filtros de casillas empiezan con todo marcado.
 - Para sumar horas basta con una sola casilla.
 - Años plegables en la biblioteca y pestañas de categoría (Ctrl+1, Ctrl+2, Ctrl+3).
+- **Wii** en la lista de consolas, también al leer las fichas de IGDB.
 
 ### Fichas
 - Ficha ordenada por secciones: progreso, duración, dónde ver, tráiler, sobre el juego y notas.
@@ -35,6 +41,7 @@ Lo que ha ido cambiando en Media Tracker, de lo más nuevo a lo más antiguo.
 - **Tráileres y vídeos de IGDB** en un carrusel dentro de la ficha.
 - Si una serie o película no aparece con su nombre exacto, se busca también en inglés y te propone las fichas más parecidas para elegir.
 - Portadas de Steam más fiables, con IGDB como respaldo.
+- Al pulsar **Actualizar todo** en una ficha ves una barra de progreso mientras trabaja y, al terminar, lo que se ha actualizado (o el error); si ya la habías cerrado, te llega en un aviso.
 
 ### Deseados
 - La tarjeta abre la tienda con un clic.
@@ -47,6 +54,7 @@ Lo que ha ido cambiando en Media Tracker, de lo más nuevo a lo más antiguo.
 - El asistente arregla fichas incompletas («no muestra datos», «busca el nombre correcto»).
 - **Recomendaciones de títulos parecidos**, comparando con lo que ya has visto y buscando en la web.
 - Ajustes muestra cuánto llevas usado del plan gratuito de Gemini.
+- Los chats **guardan sus conversaciones**: no se pierden al cerrar la app ni al cambiar de pestaña, y «Empezar de cero» las deja en **Anteriores** para volver a ellas.
 
 ### Ajustes y arreglos
 - Nuevas tiendas: **EA App** (juegos y horas) y **Ubisoft Connect** (juegos, y horas en los que las guardan).
@@ -56,6 +64,7 @@ Lo que ha ido cambiando en Media Tracker, de lo más nuevo a lo más antiguo.
 - Los tráileres encontrados no se pierden al pulsar «Actualizar todo».
 - Gemini ya no confunde un rechazo sin detalles con el cupo agotado.
 - En Ajustes → Actualizaciones ves cuántas **consultas a GitHub** te quedan esta hora y cuándo se renuevan.
+- Las series ya no pierden su **última temporada**: se cuentan bien las que salen por partes (como Lupin) y se vuelve a mirar la guía cuando sale una temporada nueva.
 
 ## Versión 0.2
 

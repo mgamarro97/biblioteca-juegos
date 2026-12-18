@@ -13,6 +13,7 @@ use serde::{Deserialize, Serialize};
 
 use crate::error::{AppError, AppResult};
 use crate::gemini_quota::{self, Call, QuotaHit};
+use crate::ollama::ChatMessage;
 pub use crate::tmdb::WatchInfo;
 
 pub const STATUSES: &[&str] = &[
@@ -24,6 +25,19 @@ pub const STATUSES: &[&str] = &[
     "abandonado",
     "live_service",
 ];
+
+/// Las series ya no tienen «En emisión»: lo que estaba así (o llega así del Excel) cuenta como
+/// «Viendo». Se corrige al leer y al guardar, sin tocar lo ya guardado.
+fn status_for(platform: &str, status: Option<String>) -> Option<String> {
+    match status {
+        Some(s)
+            if s == "live_service" && crate::kinds::kind_of(platform) == crate::kinds::SERIES =>
+        {
+            Some("jugando".to_owned())
+        }
+        other => other,
+    }
+}
 
 const SCHEMA: &str = r#"
 CREATE TABLE IF NOT EXISTS games (
@@ -243,6 +257,22 @@ CREATE TABLE IF NOT EXISTS gemini_usage (
     retry_secs   INTEGER
 );
 CREATE INDEX IF NOT EXISTS gemini_usage_at ON gemini_usage (at);
+-- Conversaciones del chat (qué jugar, qué comprar), para no perderlas al cerrar la app.
+CREATE TABLE IF NOT EXISTS chats (
+    id         INTEGER PRIMARY KEY AUTOINCREMENT,
+    mode       TEXT NOT NULL,
+    title      TEXT NOT NULL,
+    created_at INTEGER NOT NULL,
+    updated_at INTEGER NOT NULL
+);
+CREATE TABLE IF NOT EXISTS chat_messages (
+    id      INTEGER PRIMARY KEY AUTOINCREMENT,
+    chat_id INTEGER NOT NULL REFERENCES chats(id) ON DELETE CASCADE,
+    role    TEXT NOT NULL,
+    content TEXT NOT NULL,
+    at      INTEGER NOT NULL
+);
+CREATE INDEX IF NOT EXISTS chat_messages_chat ON chat_messages (chat_id, id);
 "#;
 
 /// Juego tal como lo entrega un conector.
@@ -617,6 +647,7 @@ impl Db {
                 .unwrap_or_default();
             tags.sort_by_key(|t| t.to_lowercase());
             let platform: String = r.get(0)?;
+            let status = status_for(&platform, r.get(6)?);
             Ok(GameView {
                 kind: crate::kinds::kind_of(&platform).to_owned(),
                 platform,
@@ -625,7 +656,7 @@ impl Db {
                 playtime_minutes: r.get(3)?,
                 last_played: r.get(4)?,
                 cover_url: r.get(5)?,
-                status: r.get(6)?,
+                status,
                 completed_year: r.get(7)?,
                 playtime_override_minutes: r.get(8)?,
                 notes: r.get(9)?,
@@ -1414,6 +1445,7 @@ impl Db {
         {
             return Err(AppError::Invalid(format!("Estado desconocido: {s}")));
         }
+        let status = status_for(platform, status.map(str::to_owned));
         self.conn().execute(
             "INSERT INTO user_data (platform, external_id, status) VALUES (?1, ?2, ?3)
              ON CONFLICT(platform, external_id) DO UPDATE SET status = excluded.status",
@@ -1605,6 +1637,150 @@ impl Db {
     pub fn delete_setting(&self, key: &str) -> AppResult<()> {
         self.conn()
             .execute("DELETE FROM settings WHERE key = ?1", params![key])?;
+        Ok(())
+    }
+}
+
+/// Una conversación guardada, para el menú de anteriores.
+#[derive(Debug, Clone, Serialize, PartialEq)]
+#[serde(rename_all = "camelCase")]
+pub struct ChatSummary {
+    pub id: i64,
+    pub title: String,
+    pub updated_at: i64,
+    pub messages: i64,
+}
+
+/// Mensajes de una conversación; `id` vacío si todavía no hay ninguna.
+#[derive(Debug, Clone, Serialize, PartialEq)]
+#[serde(rename_all = "camelCase")]
+pub struct ChatThread {
+    pub id: Option<i64>,
+    pub messages: Vec<ChatMessage>,
+}
+
+fn current_chat_key(mode: &str) -> String {
+    format!("chat_actual.{mode}")
+}
+
+/// Título de la conversación: el principio del primer mensaje, sin cortar palabras a medias.
+fn chat_title(first: &str) -> String {
+    let line = first.split_whitespace().collect::<Vec<_>>().join(" ");
+    if line.chars().count() <= 60 {
+        return line;
+    }
+    let cut: String = line.chars().take(60).collect();
+    let cut = cut.rsplit_once(' ').map(|(a, _)| a).unwrap_or(&cut);
+    format!("{}…", cut.trim_end_matches([',', '.', ';', ':']))
+}
+
+impl Db {
+    /// Conversación en curso del chat indicado (la última abierta, salvo tras «Empezar de cero»).
+    pub fn current_chat(&self, mode: &str) -> AppResult<Option<i64>> {
+        let id = self
+            .get_setting(&current_chat_key(mode))?
+            .and_then(|v| v.parse::<i64>().ok());
+        // Si se borró, no hay conversación en curso.
+        Ok(match id {
+            Some(id) if self.chat_mode(id)?.as_deref() == Some(mode) => Some(id),
+            _ => None,
+        })
+    }
+
+    pub fn set_current_chat(&self, mode: &str, id: Option<i64>) -> AppResult<()> {
+        match id {
+            Some(id) => self.set_setting(&current_chat_key(mode), &id.to_string()),
+            None => self.delete_setting(&current_chat_key(mode)),
+        }
+    }
+
+    fn chat_mode(&self, id: i64) -> AppResult<Option<String>> {
+        Ok(self
+            .conn()
+            .query_row("SELECT mode FROM chats WHERE id = ?1", params![id], |r| {
+                r.get(0)
+            })
+            .optional()?)
+    }
+
+    pub fn chat_messages(&self, id: i64) -> AppResult<Vec<ChatMessage>> {
+        let conn = self.conn();
+        let mut stmt =
+            conn.prepare("SELECT role, content FROM chat_messages WHERE chat_id = ?1 ORDER BY id")?;
+        let rows = stmt
+            .query_map(params![id], |r| {
+                Ok(ChatMessage {
+                    role: r.get(0)?,
+                    content: r.get(1)?,
+                })
+            })?
+            .collect::<Result<_, _>>()?;
+        Ok(rows)
+    }
+
+    /// Añade un mensaje; sin conversación, empieza una nueva y la deja en curso.
+    pub fn append_chat_message(
+        &self,
+        mode: &str,
+        chat: Option<i64>,
+        msg: &ChatMessage,
+        at: i64,
+    ) -> AppResult<i64> {
+        let existing = match chat {
+            Some(id) if self.chat_mode(id)?.as_deref() == Some(mode) => Some(id),
+            _ => None,
+        };
+        let id = match existing {
+            Some(id) => id,
+            None => {
+                let conn = self.conn();
+                conn.execute(
+                    "INSERT INTO chats (mode, title, created_at, updated_at) VALUES (?1, ?2, ?3, ?3)",
+                    params![mode, chat_title(&msg.content), at],
+                )?;
+                let id = conn.last_insert_rowid();
+                drop(conn);
+                self.set_current_chat(mode, Some(id))?;
+                id
+            }
+        };
+        let conn = self.conn();
+        conn.execute(
+            "INSERT INTO chat_messages (chat_id, role, content, at) VALUES (?1, ?2, ?3, ?4)",
+            params![id, msg.role, msg.content, at],
+        )?;
+        conn.execute(
+            "UPDATE chats SET updated_at = ?2 WHERE id = ?1",
+            params![id, at],
+        )?;
+        Ok(id)
+    }
+
+    /// Conversaciones del chat indicado, de la más reciente a la más antigua.
+    pub fn list_chats(&self, mode: &str) -> AppResult<Vec<ChatSummary>> {
+        let conn = self.conn();
+        let mut stmt = conn.prepare(
+            "SELECT c.id, c.title, c.updated_at,
+                    (SELECT COUNT(*) FROM chat_messages m WHERE m.chat_id = c.id)
+             FROM chats c WHERE c.mode = ?1 ORDER BY c.updated_at DESC, c.id DESC",
+        )?;
+        let rows = stmt
+            .query_map(params![mode], |r| {
+                Ok(ChatSummary {
+                    id: r.get(0)?,
+                    title: r.get(1)?,
+                    updated_at: r.get(2)?,
+                    messages: r.get(3)?,
+                })
+            })?
+            .collect::<Result<_, _>>()?;
+        Ok(rows)
+    }
+
+    /// Borra una conversación porque el usuario lo pide desde el menú de anteriores.
+    pub fn delete_chat(&self, id: i64) -> AppResult<()> {
+        self.conn()
+            .execute("DELETE FROM chats WHERE id = ?1", params![id])?;
         Ok(())
     }
 }
@@ -1932,6 +2108,15 @@ mod tests {
     fn status_is_validated() {
         let db = Db::open_in_memory().unwrap();
         assert!(db.set_status("steam", "1", Some("inventado")).is_err());
+        // En emisión ya no existe para series: pasa a «Viendo». En juegos sigue siendo «como servicio».
+        assert_eq!(
+            status_for("manual_serie", Some("live_service".into())).as_deref(),
+            Some("jugando")
+        );
+        assert_eq!(
+            status_for("steam", Some("live_service".into())).as_deref(),
+            Some("live_service")
+        );
         db.set_status("steam", "1", Some("jugando")).unwrap();
         db.set_status("steam", "1", None).unwrap();
     }
@@ -2191,6 +2376,60 @@ mod tests {
         let other = db.gemini_usage("nuevo", now).unwrap();
         assert_eq!(other.models[0].model, "nuevo");
         assert_eq!(other.models[0].requests, 0);
+    }
+
+    #[test]
+    fn chat_history_survives_and_keeps_old_conversations() {
+        let db = Db::open_in_memory().unwrap();
+        let msg = |role: &str, content: &str| ChatMessage {
+            role: role.into(),
+            content: content.into(),
+        };
+        assert_eq!(db.current_chat("backlog").unwrap(), None);
+
+        let id = db
+            .append_chat_message("backlog", None, &msg("user", "Tengo un par de horas"), 10)
+            .unwrap();
+        db.append_chat_message("backlog", Some(id), &msg("assistant", "Prueba Celeste"), 11)
+            .unwrap();
+        assert_eq!(db.current_chat("backlog").unwrap(), Some(id));
+        assert_eq!(db.chat_messages(id).unwrap().len(), 2);
+        // Cada chat lleva su propia conversación en curso.
+        assert_eq!(db.current_chat("deseados").unwrap(), None);
+
+        // «Empezar de cero» no borra: la anterior sigue en la lista.
+        db.set_current_chat("backlog", None).unwrap();
+        let other = db
+            .append_chat_message("backlog", None, &msg("user", "Algo tranquilo"), 20)
+            .unwrap();
+        assert_ne!(other, id);
+        let list = db.list_chats("backlog").unwrap();
+        assert_eq!(
+            list.iter().map(|c| (c.id, c.messages)).collect::<Vec<_>>(),
+            vec![(other, 1), (id, 2)]
+        );
+        assert_eq!(list[1].title, "Tengo un par de horas");
+
+        // Una conversación de otro chat no se mezcla.
+        let wish = db
+            .append_chat_message("deseados", Some(id), &msg("user", "¿Cuál me pillo?"), 30)
+            .unwrap();
+        assert_ne!(wish, id);
+
+        db.delete_chat(other).unwrap();
+        assert_eq!(db.current_chat("backlog").unwrap(), None);
+        assert!(db.chat_messages(other).unwrap().is_empty());
+        assert_eq!(db.list_chats("backlog").unwrap().len(), 1);
+    }
+
+    #[test]
+    fn chat_titles_are_short() {
+        assert_eq!(chat_title("  Hola\n  qué tal "), "Hola qué tal");
+        let long = "Tengo un par de horas esta tarde y me apetece algo tranquilo, sin mucha acción, para desconectar";
+        let t = chat_title(long);
+        assert!(t.ends_with('…'));
+        assert!(t.chars().count() <= 61);
+        assert!(long.starts_with(t.trim_end_matches('…')));
     }
 
     #[test]

@@ -16,8 +16,10 @@ No lanza ni instala juegos. Todo se guarda en local, en una base SQLite dentro d
 - Estado, año de completado, notas, etiquetas, consola y horas manuales en cada ficha.
 - Series con temporada y capítulo (selectores con solo los valores válidos) y un botón **+1** en la tarjeta que salta de temporada, avisa cuando vas al día y da la serie por terminada en el último capítulo. Los capítulos de cada temporada salen de TMDB o de una búsqueda web. Si hay una **temporada nueva anunciada**, la tarjeta lo dice («✦ T4 anunciada · mar 2027»), también en series terminadas o pendientes (no en las abandonadas); con TMDB se revisa una vez por semana.
 - Nombre editable a mano desde la ficha (✎).
-- Series y películas agrupadas en secciones por año (plegables). Arriba del todo, en «Próximamente» y ordenadas por
-  fecha de estreno, las series con temporada nueva anunciada (sea cual sea su estado, salvo abandonadas) y lo que aún no
+- Series agrupadas en secciones por estado (Viendo, Pendiente, Terminada, En pausa, Abandonada) y películas por año,
+  todas plegables. Las series no tienen estado «En emisión» (lo antiguo cuenta como Viendo). Arriba del todo, en «Próximamente» y ordenadas por
+  fecha de estreno, las series con temporada nueva anunciada (sea cual sea su estado, salvo abandonadas), las que llevas al día o
+  tienes terminadas y tienen capítulo nuevo anunciado, y lo que aún no
   se ha estrenado y no tiene año; en películas, después van las pendientes en «Por ver».
 - Portadas y fichas de IGDB (juegos) y TMDB (series y películas), con dónde verlas en streaming. Las series y
   películas cuyo nombre no coincide exactamente (por ejemplo, escrito en inglés) se proponen con las 3 fichas más
@@ -36,11 +38,13 @@ No lanza ni instala juegos. Todo se guarda en local, en una base SQLite dentro d
 - Orden por título, horas, año, **última vez jugado** (por defecto en juegos) o **última modificación**, que la app guarda sola.
 - **Actualizar todo** en cada ficha: busca de nuevo portada, tráiler, fecha y early access, y propone el nombre oficial si el tuyo no coincide.
 - Quitar elementos de las vistas sin que vuelvan al sincronizar (se recuperan en Ajustes).
+- **Quitar varios de golpe**: en la biblioteca y el backlog, «Seleccionar» (o Ctrl+clic en una tarjeta) marca tarjetas; Mayús+clic marca un tramo y «Marcar todo lo que se ve» toma lo filtrado. Una barra abajo permite **cambiarles el estado** a la vez (al darlos por completados se pone el año actual a los que no tenían) o quitarlos tras confirmar, con las mismas reglas que de uno en uno.
 
 **Backlog y deseados**
 - **Backlog** con los juegos pendientes y un chat, "¿Qué juego hoy?", que te recomienda por cuál empezar.
 - **Deseados** de Steam y propios, con los precios más bajos de **gg.deals** en tienda oficial y en keyshop, el mínimo histórico, y un **!** en los juegos de PC que no están en Steam.
 - Un chat en Deseados, "¿Cuál me pillo?", que te ayuda a decidir qué comprar.
+- Los chats guardan sus conversaciones en la base local: no se pierden al cerrar la app y puedes volver a las anteriores.
 
 **Asistente**
 - Un botón ✨ abajo a la izquierda (Ctrl+K) que abre una barra flotante donde escribes en lenguaje normal para añadir, actualizar, corregir, quitar o fusionar elementos ("Me pasé Celeste al 100 %", "La portada de Hades es de otro juego", "Frieren no muestra datos").
@@ -147,7 +151,7 @@ suma de horas, la última vez jugado más reciente y el desglose por tienda en l
 ## Fichas y portadas (IGDB)
 
 Las portadas, el año, los géneros y las consolas salen de [IGDB](https://www.igdb.com), que cubre PC y consolas
-(PS2, PS3, GBA, NDS, 3DS, Switch…). Hace falta una aplicación de desarrollador de Twitch, gratuita:
+(PS2, PS3, GBA, NDS, 3DS, Wii, Switch…). Hace falta una aplicación de desarrollador de Twitch, gratuita:
 
 1. Entra en <https://dev.twitch.tv/console/apps/create> (necesita una cuenta de Twitch con verificación en dos pasos).
 2. Nombre cualquiera, URL de redirección `http://localhost`, categoría "Application Integration", tipo "Confidential".

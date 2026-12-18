@@ -28,14 +28,13 @@ const KIND_STATUS: Record<Kind, Partial<Record<Status, string>>> = {
     jugando: "Viendo",
     completado: "Terminada",
     abandonado: "Abandonada",
-    live_service: "En emisión",
   },
   pelicula: { completado: "Vista", abandonado: "Abandonada" },
 };
 
 const KIND_STATUSES: Record<Kind, Status[]> = {
   juego: ["sin_empezar", "jugando", "en_pausa", "completado", "completado_100", "abandonado", "live_service"],
-  serie: ["sin_empezar", "jugando", "en_pausa", "live_service", "completado", "abandonado"],
+  serie: ["sin_empezar", "jugando", "en_pausa", "completado", "abandonado"],
   pelicula: ["sin_empezar", "completado", "abandonado"],
 };
 
@@ -508,6 +507,24 @@ export interface ChatMessage {
   content: string;
 }
 
+/** Conversación guardada en la base; `id` vacío si todavía no hay ninguna. */
+export interface ChatThread {
+  id: number | null;
+  messages: ChatMessage[];
+}
+
+export interface ChatSummary {
+  id: number;
+  title: string;
+  updatedAt: number;
+  messages: number;
+}
+
+export interface ChatReply {
+  chatId: number;
+  reply: string;
+}
+
 export interface MatchRef {
   platform: string;
   externalId: string;
@@ -649,7 +666,7 @@ export const platformsOf = (g: Game): string[] =>
 const LAUNCHERS = ["steam", "epic"];
 
 /** Claves de tienda de un juego (todas si está en varias), para cruzarlas con los instalados. */
-const storeKeys = (g: Game): Key[] =>
+export const storeKeys = (g: Game): Key[] =>
   g.sources && g.sources.length > 1
     ? g.sources.map((s) => ({ platform: s.platform, externalId: s.externalId }))
     : [{ platform: g.platform, externalId: g.externalId }];
@@ -665,7 +682,7 @@ export function launchTarget(g: Game, installed: Set<string>): Key | null {
 /** Copia de Steam que se puede instalar desde la app. */
 export const installTarget = (g: Game): Key | null => storeKeys(g).find((k) => k.platform === "steam") ?? null;
 
-export const DEFAULT_CONSOLES = ["PC", "PS2", "PS3", "GBA", "NDS", "3DS", "Switch"];
+export const DEFAULT_CONSOLES = ["PC", "PS2", "PS3", "GBA", "NDS", "3DS", "Wii", "Switch"];
 
 /** Backlog: pendientes (del Excel o marcados así) y juegos de tienda sin estado ni horas. */
 export const inBacklog = (g: Game) =>
@@ -750,6 +767,8 @@ export const api = {
     invoke<void>("restore_item", { platform, externalId, wish }),
   addItem: (kind: Kind, title: string) => invoke<void>("add_item", { kind, title }),
   deleteItem: (k: Key) => invoke<void>("delete_item", { ...k }),
+  /** Quita varios de golpe (mismas reglas que deleteItem). Devuelve cuántos se quitaron. */
+  deleteItems: (items: Key[]) => invoke<number>("delete_items", { items }),
   saveTmdbSettings: (key: string) => invoke<void>("save_tmdb_settings", { key }),
   saveIgdbSettings: (clientId: string, clientSecret: string) =>
     invoke<void>("save_igdb_settings", { clientId, clientSecret }),
@@ -795,7 +814,13 @@ export const api = {
   installedGames: () => invoke<Key[]>("installed_games"),
   launchGame: (k: Key) => invoke<void>("launch_game", { ...k }),
   installGame: (k: Key) => invoke<void>("install_game", { ...k }),
-  backlogChat: (messages: ChatMessage[], mode: ChatMode = "backlog") => invoke<string>("backlog_chat", { messages, mode }),
+  backlogChat: (mode: ChatMode, chatId: number | null, content: string) =>
+    invoke<ChatReply>("backlog_chat", { mode, chatId, content }),
+  chatLoad: (mode: ChatMode, chatId: number | null = null) => invoke<ChatThread>("chat_load", { mode, chatId }),
+  chatList: (mode: ChatMode) => invoke<ChatSummary[]>("chat_list", { mode }),
+  chatNew: (mode: ChatMode) => invoke<void>("chat_new", { mode }),
+  chatDelete: (mode: ChatMode, chatId: number) => invoke<void>("chat_delete", { mode, chatId }),
+  chatImport: (mode: ChatMode, messages: ChatMessage[]) => invoke<ChatThread>("chat_import", { mode, messages }),
 };
 
 export function importText(r: ImportSummary): string {

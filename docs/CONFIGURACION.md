@@ -157,7 +157,7 @@ Si pasa mucho tiempo sin sincronizar, la sesión caduca y la app te pide conecta
 ## 3. Conectar IGDB
 
 IGDB es la base de datos de juegos de Twitch. De ahí salen las portadas, el año, los géneros y las consolas, también de
-PS2, PS3, GBA, NDS, 3DS y Switch. Es gratis.
+PS2, PS3, GBA, NDS, 3DS, Wii y Switch. Es gratis.
 
 1. Necesitas una cuenta de Twitch con la verificación en dos pasos activada
    (<https://www.twitch.tv/settings/security>).
@@ -263,6 +263,11 @@ backlog y los 40 juegos a los que más has jugado, con sus géneros, etiquetas y
 2. En la app, ve a **Ajustes (⚙) → Inteligencia artificial** y pulsa **Descargar modelo**. Son varios GB, así que
    tarda unos minutos. También puedes hacerlo desde una terminal con `ollama pull qwen3.5:9b`.
 3. Abre **Backlog** y pregunta, por ejemplo, "Tengo un par de horas esta tarde, ¿a qué juego?".
+
+Las conversaciones se guardan en la base de datos de la app, en tu PC: siguen ahí al cerrar y volver a abrir, y la
+respuesta no se pierde aunque cambies de pestaña mientras piensa. **Empezar de cero** abre una conversación nueva y
+deja la anterior en **Anteriores**, desde donde puedes volver a ella o borrarla (🗑). Al modelo solo se le mandan los
+últimos 20 mensajes, para no gastar de más; en pantalla ves la conversación entera.
 
 El modelo por defecto es `qwen3.5:9b`, que va bien con una gráfica de 8 GB o con 16 GB de RAM. Si tu PC va justo,
 escribe `qwen3.5:4b` en **Modelo**, guarda y descárgalo. Puedes usar cualquier otro modelo que tengas en Ollama.
