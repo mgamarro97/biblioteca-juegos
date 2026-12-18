@@ -11,6 +11,8 @@ import {
   errorText,
   GeminiModel,
   HiddenItem,
+  BackupInfo,
+  backupReason,
   ImportPreview,
   importText,
   UpdateInfo,
@@ -64,6 +66,7 @@ export default function SettingsView({ onChanged, onError, knownUpdate = null, f
   const [geminiModels, setGeminiModels] = useState<GeminiModel[]>([]);
   const [geminiModel, setGeminiModel] = useState("");
   const [hidden, setHidden] = useState<HiddenItem[]>([]);
+  const [backups, setBackups] = useState<BackupInfo[]>([]);
   const [update, setUpdate] = useState<UpdateInfo | null>(knownUpdate);
   // La búsqueda del arranque puede llegar con Ajustes ya abierto.
   useEffect(() => {
@@ -87,6 +90,7 @@ export default function SettingsView({ onChanged, onError, knownUpdate = null, f
     setSteamUser((u) => u || s.steamId || "");
     setGeminiModel((m) => m || s.geminiModel);
     api.listHidden().then(setHidden).catch(() => undefined);
+    api.listBackups().then(setBackups).catch(() => undefined);
     return s;
   };
 
@@ -214,6 +218,26 @@ export default function SettingsView({ onChanged, onError, knownUpdate = null, f
       await api.saveGgdealsKey("");
       return "Clave de gg.deals borrada.";
     });
+
+  const makeBackup = () =>
+    task("backup-create", async () => {
+      await api.createBackup();
+      return "Copia hecha. La tienes en la lista de abajo.";
+    });
+  const restoreBackup = (b: BackupInfo) => {
+    const when = new Date(b.at * 1000).toLocaleString("es-ES", { dateStyle: "long", timeStyle: "short" });
+    if (
+      !window.confirm(
+        `¿Volver a la copia del ${when}? Tu biblioteca quedará como estaba entonces. Antes se guarda una copia de cómo está ahora, por si quieres deshacerlo.`,
+      )
+    )
+      return;
+    task(`backup-restore-${b.file}`, async () => {
+      await api.restoreBackup(b.file);
+      return `Biblioteca restaurada a la copia del ${when}.`;
+    });
+  };
+  const openBackups = () => api.openBackupsFolder().catch((e) => onError(errorText(e)));
 
   const restore = (h: HiddenItem) =>
     task(`restore-${h.platform}:${h.externalId}`, async () => {
@@ -484,6 +508,7 @@ export default function SettingsView({ onChanged, onError, knownUpdate = null, f
         ["horas", "Horas al día", null],
         ["avisos", "Avisos", null],
         ["actualizaciones", update?.available ? `Actualizaciones · nueva ${update.latest}` : "Actualizaciones", null],
+        ["copias", "Copias de seguridad", null],
         ["quitados", "Elementos quitados", null],
         ["portadas", "Portadas sin IGDB", null],
       ],
@@ -1451,6 +1476,38 @@ export default function SettingsView({ onChanged, onError, knownUpdate = null, f
         </div>
         {update?.available && <UpdateChanges update={update} />}
         <GitHubQuota refresh={ghRefresh} />
+      </Section>
+
+      <Section id="copias" title="Copias de seguridad" open={openSet.has("copias")} onToggle={toggle}>
+        <p className="hint">
+          La app guarda una copia de tu biblioteca antes de cada actualización y otra cada semana. De cada tipo se
+          quedan las 5 más recientes. Si algo sale mal, vuelve a una de ellas con <strong>Restaurar</strong>.
+        </p>
+        <div className="actions">
+          <button onClick={makeBackup} disabled={!!busy}>
+            {busy === "backup-create" ? "Copiando…" : "Hacer una copia ahora"}
+          </button>
+          <button onClick={openBackups}>Abrir la carpeta</button>
+        </div>
+        {backups.length === 0 ? (
+          <p className="hint">Sin copias todavía. La primera se hace sola al abrir la app.</p>
+        ) : (
+          <ul className="hidden-list">
+            {backups.map((b) => (
+              <li key={b.file}>
+                <span>
+                  {new Date(b.at * 1000).toLocaleString("es-ES", { dateStyle: "medium", timeStyle: "short" })}{" "}
+                  <span className="hint small">
+                    · {backupReason(b)} · {(b.bytes / 1_048_576).toLocaleString("es-ES", { maximumFractionDigits: 1 })} MB
+                  </span>
+                </span>
+                <button onClick={() => restoreBackup(b)} disabled={!!busy}>
+                  {busy === `backup-restore-${b.file}` ? "Restaurando…" : "Restaurar"}
+                </button>
+              </li>
+            ))}
+          </ul>
+        )}
       </Section>
 
       <Section id="quitados" title="Elementos quitados" open={openSet.has("quitados")} onToggle={toggle}>

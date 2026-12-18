@@ -35,7 +35,7 @@ import {
   watchSummary,
 } from "../api";
 import Cover from "./Cover";
-import { ReleaseLabel } from "./Trailer";
+import { EarlyAccessBadge, ReleaseLabel } from "./Trailer";
 import GameDetail from "./GameDetail";
 import { InTopbar, PlusButton } from "./Topbar";
 import { useViewActiveRef } from "./KeepAlive";
@@ -339,6 +339,14 @@ export default function Library({
     };
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
+  // Abrir o cerrar la ficha estrecha la cuadrícula y la recoloca: la tarjeta pulsada debe quedarse donde estaba.
+  const anchor = useRef<{ id: string; top: number } | null>(null);
+  const cardEl = (id: string) =>
+    listRef.current?.querySelector<HTMLElement>(`[data-card="${CSS.escape(id)}"]`) ?? null;
+  const keepInPlace = useCallback((id: string | null) => {
+    const el = id ? cardEl(id) : null;
+    anchor.current = el && id ? { id, top: el.getBoundingClientRect().top } : null;
+  }, []);
   const yearCounts = useMemo(() => {
     const m = new Map<string, number>();
     if (sections) shown.forEach((g) => m.set(sectionOf(g), (m.get(sectionOf(g)) ?? 0) + 1));
@@ -370,6 +378,21 @@ export default function Library({
   );
   const current =
     games.find((g) => `${g.platform}:${g.externalId}` === selected) ?? null;
+  const selectedRef = useRef(selected);
+  selectedRef.current = selected;
+  const hasDetail = current != null;
+  useLayoutEffect(() => {
+    const a = anchor.current;
+    anchor.current = null;
+    const el = a && cardEl(a.id);
+    const list = listRef.current;
+    if (a && el && list) list.scrollTop += el.getBoundingClientRect().top - a.top;
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [hasDetail, selected]);
+  const closeDetail = useCallback(() => {
+    keepInPlace(selectedRef.current);
+    setSelected(null);
+  }, [keepInPlace]);
 
   const keyOf = (g: Game) => `${g.platform}:${g.externalId}`;
   const stopPicking = useCallback(() => {
@@ -391,8 +414,14 @@ export default function Library({
   // Clic en una tarjeta: abre la ficha; en modo selección (o con Ctrl/Mayús) la marca o desmarca.
   const onCardClick = useCallback((id: string, e: React.MouseEvent) => {
     const multi = e.ctrlKey || e.metaKey || e.shiftKey;
-    if (!pickingRef.current && !multi) return setSelected(id);
-    if (!pickingRef.current) setSelected(null);
+    if (!pickingRef.current && !multi) {
+      keepInPlace(id);
+      return setSelected(id);
+    }
+    if (!pickingRef.current) {
+      keepInPlace(selectedRef.current);
+      setSelected(null);
+    }
     setConfirmBulk(false);
     // Se lee ya: el actualizador de setPicked corre después, cuando lastPicked ya apunta a esta tarjeta.
     const from = lastPicked.current;
@@ -408,7 +437,7 @@ export default function Library({
       return next;
     });
     lastPicked.current = id;
-  }, []);
+  }, [keepInPlace]);
   // Si un filtro esconde tarjetas marcadas, dejan de contar: se quita solo lo que se ve.
   const pickedShown = useMemo(
     () => (picked ? shown.filter((g) => picked.has(keyOf(g))) : []),
@@ -549,7 +578,7 @@ export default function Library({
             )}
             <button
               className={picked ? "active" : ""}
-              onClick={() => (picked ? stopPicking() : (setSelected(null), setPicked(new Set())))}
+              onClick={() => (picked ? stopPicking() : (closeDetail(), setPicked(new Set())))}
               title="Marca varios y quítalos de golpe. También vale Ctrl+clic o Mayús+clic en las tarjetas."
             >
               {picked ? "Terminar selección" : "Seleccionar"}
@@ -668,7 +697,7 @@ export default function Library({
           key={selected}
           kind={kind}
           game={current}
-          onClose={() => setSelected(null)}
+          onClose={closeDetail}
           onChanged={onChanged}
           onError={onError}
         />
@@ -746,6 +775,7 @@ const GameCard = memo(function GameCard({
         className={`card ${selected ? "selected" : ""} ${picked ? "picked" : ""} ${g.status === "completado_100" ? "gold" : ""}`}
         onClick={(e) => onSelect(id, e)}
         aria-pressed={picked}
+        data-card={id}
       >
         {picked != null && (
           <span className={`pick-mark ${picked ? "on" : ""}`} aria-hidden="true">
@@ -755,6 +785,7 @@ const GameCard = memo(function GameCard({
         <div className="cover-box">
           <Cover url={g.coverUrl} title={g.title} fallback={g.meta?.coverUrl} />
           {/* Sobre la portada, para que la tarjeta no crezca. */}
+          <EarlyAccessBadge kind={kind} earlyAccess={g.earlyAccess} />
           {announced && (
             <span className="season-band" title={`Nueva temporada anunciada: temporada ${announced.number}`}>
               <small>Nueva temporada</small>
