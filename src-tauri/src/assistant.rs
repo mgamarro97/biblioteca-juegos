@@ -291,7 +291,7 @@ fn statuses(kind: &str) -> &'static [(&'static str, &'static str)] {
             ("abandonado", "abandonado, dejado"),
             (
                 "live_service",
-                "juego como servicio, sin final (online, multijugador)",
+                "pozo de horas, juego como servicio, sin final (online, multijugador)",
             ),
         ],
     }

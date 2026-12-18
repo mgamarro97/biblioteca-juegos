@@ -50,7 +50,7 @@ export const STATUS_LABELS: Record<Status, string> = {
   completado: "Completado",
   completado_100: "Completado al 100%",
   abandonado: "Abandonado",
-  live_service: "Juego como servicio",
+  live_service: "Pozo de horas",
   al_dia: "Al día",
 };
 
@@ -731,9 +731,13 @@ export const installTarget = (g: Game): Key | null => storeKeys(g).find((k) => k
 
 export const DEFAULT_CONSOLES = ["PC", "PS2", "PS3", "GBA", "NDS", "3DS", "Wii", "Switch"];
 
-/** Backlog: pendientes (del Excel o marcados así) y juegos de tienda sin estado ni horas. */
+/** Pestaña «Pendientes» de juegos: pendientes o en pausa (del Excel o marcados así) y juegos de tienda
+ * sin estado ni horas. */
 export const inBacklog = (g: Game) =>
-  g.status === "sin_empezar" || (g.status == null && effectiveMinutes(g) === 0);
+  g.status === "sin_empezar" || g.status === "en_pausa" || (g.status == null && effectiveMinutes(g) === 0);
+
+/** Estados de juego que llevan a la pestaña «Pendientes». */
+export const PENDING_STATUSES: Status[] = ["sin_empezar", "en_pausa"];
 
 /**
  * Mostrar en la tarjeta dónde verlo: películas pendientes, y series pendientes o en curso

@@ -322,7 +322,7 @@ export default function Dashboard({ games, wishes, onOpen, onItemChanged, onErro
           <span className="count">{playing.length}</span>
         </header>
         {playing.length === 0 ? (
-          <p className="dash-empty">No tienes ningún juego en curso. Elige uno del Backlog y márcalo como «En curso».</p>
+          <p className="dash-empty">No tienes ningún juego en curso. Elige uno de Pendientes y márcalo como «En curso».</p>
         ) : (
           <div className="dash-row wide">
             {playing.map((g) => (
