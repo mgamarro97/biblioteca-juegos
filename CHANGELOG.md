@@ -83,6 +83,7 @@ Lo que ha ido cambiando en Media Tracker, de lo más nuevo a lo más antiguo.
 ### Ajustes y arreglos
 - Nuevas tiendas: **EA App** (juegos y horas) y **Ubisoft Connect** (juegos, y horas en los que las guardan).
 - Conectar **Ubisoft** ya no se queda en una página de error al terminar de iniciar sesión, y si EA no devuelve tus juegos la app te dice por qué.
+- Ubisoft vuelve a traer tu biblioteca y, si falla, el aviso dice qué ha respondido Ubisoft. Puede que tengas que conectarla otra vez.
 - Ajustes es una sola pantalla común para toda la app.
 - Nintendo vuelve a leer el historial desde su dirección nueva y explica mejor los fallos de conexión.
 - Actualizar la app ya no deja el instalador esperando.
