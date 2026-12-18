@@ -231,10 +231,11 @@ button.danger { border-color: #7a3a3a; color: #f0a0a0; align-self: flex-start; }
 /* Series y películas: pósters verticales, como en TMDB. */
 .kind-serie .grid, .kind-pelicula .grid { grid-template-columns: repeat(auto-fill, minmax(160px, 1fr)); }
 .kind-serie .card .cover, .kind-pelicula .card .cover { aspect-ratio: 2 / 3; }
-/* Cabecera de la ficha: portada pequeña a la izquierda y título, nota y fecha a la derecha. */
-.detail-head { display: flex; gap: 14px; align-items: flex-start; padding-right: 28px; }
-.detail-head > .cover { flex: none; width: 150px; aspect-ratio: 460 / 215; object-fit: cover; }
-.kind-serie .detail-head > .cover, .kind-pelicula .detail-head > .cover { width: 96px; aspect-ratio: 2 / 3; }
+/* Cabecera de la ficha: portada en banda arriba y debajo título, nota y fecha. */
+.detail-head { display: flex; flex-direction: column; gap: 10px; }
+/* Banda de ancho completo y poco alto: los pósters se recortan por arriba y por abajo. */
+.detail-head > .cover { width: 100%; aspect-ratio: auto; height: 110px; object-fit: cover; object-position: center 30%; }
+.detail > .close { z-index: 3; background: rgba(0, 0, 0, .55); border-radius: 50%; }
 .detail-head-text { display: flex; flex-direction: column; gap: 6px; min-width: 0; }
 .detail-head-text .meta { margin: 0; }
 .detail-head-text .rename-form { flex-wrap: wrap; }

@@ -62,6 +62,7 @@ Lo que ha ido cambiando en Media Tracker, de lo más nuevo a lo más antiguo.
 
 ### Fichas
 - **Ficha más compacta**: portada pequeña junto al título y la descripción justo debajo.
+- La portada de la ficha pasa a ser una **banda horizontal** arriba, de poco alto.
 - **Nota de IGDB o TMDB** en cada ficha («★ 8,8 / 10»). En las fichas que ya tenías aparece al pulsar Actualizar todo o «Buscar fichas» en Ajustes.
 - El tráiler es ahora un **botón ▶ Tráiler** junto a Jugar y Actualizar todo; se abre en grande y pasa de un vídeo a otro con las flechas.
 - Fuera de la ficha: las etiquetas, el botón «+1 cap.» de las series y los botones «Cambiar ficha» y «Quitar ficha».
