@@ -456,6 +456,9 @@ details.section { padding: 12px 16px; margin-bottom: 10px; }
 .assistant-recs .rec-text { flex: 1; min-width: 0; }
 .assistant-recs .rec-title { font-weight: 600; }
 .assistant-recs .rec-score { margin-left: 6px; padding: 0 6px; border-radius: 6px; font-size: 12px; font-weight: 700; background: var(--panel-2); border: 1px solid var(--line); }
+.assistant-recs .rec-cover { width: 46px; min-width: 46px; max-width: 46px; height: 64px; padding: 0; flex: none; border-radius: 6px; object-fit: cover; background: var(--panel-2); border: 1px solid var(--line); display: flex; align-items: center; justify-content: center; font-size: 18px; }
+.assistant-recs .rec-trailer { display: block; margin-top: 3px; padding: 0; font-size: 12px; color: var(--kind); background: none; border: none; cursor: pointer; }
+.assistant-recs .rec-trailer:hover { text-decoration: underline; }
 .assistant-recs .rec-details { display: flex; flex-wrap: wrap; gap: 4px 10px; margin-top: 3px; font-size: 12px; color: var(--muted); }
 .assistant-recs .rec-gem { display: block; font-size: 11px; font-weight: 700; color: var(--kind); text-transform: uppercase; letter-spacing: .04em; }
 .assistant-recs button { font-size: 12px; padding: 3px 10px; flex-shrink: 0; }
@@ -570,6 +573,11 @@ details.section { padding: 12px 16px; margin-bottom: 10px; }
 .changelog-group h4 { margin: 10px 0 4px; font-size: 12px; text-transform: uppercase; letter-spacing: 0.04em; color: var(--muted); }
 .changelog-group ul { margin: 4px 0 0; padding-left: 18px; display: flex; flex-direction: column; gap: 4px; font-size: 13px; }
 .changelog-group strong { color: var(--text); }
+.update-changes { margin-top: 12px; padding: 12px 14px; border: 1px solid var(--line); border-left: 3px solid #60a5fa; border-radius: 8px; background: rgba(96, 165, 250, 0.06); }
+.update-changes > strong { font-size: 15px; }
+.update-changes .muted { color: var(--muted); font-weight: 400; font-size: 13px; }
+.update-changes .update-version { margin: 12px 0 0; font-size: 14px; }
+.update-notes { white-space: pre-line; font-size: 13px; margin: 8px 0 0; }
 .alert-when { color: var(--muted); font-size: 12px; white-space: nowrap; }
 .settings label.check { flex-direction: row; align-items: center; gap: 8px; }
 .at-home .topbar nav, .at-home .topbar-actions { visibility: hidden; }
@@ -654,3 +662,16 @@ details.section { padding: 12px 16px; margin-bottom: 10px; }
 .pending-item .results { max-height: none; }
 .meta-candidates { border: 1px dashed var(--kind); border-radius: 8px; padding: 8px; margin-bottom: 8px; }
 .meta-candidates .results { max-height: none; }
+/* «Próximos lanzamientos»: filtro por tipo y color de cada tipo en sus tarjetas. */
+.dash-kinds { display: flex; flex-wrap: wrap; gap: 6px; margin: -2px 0 10px 13px; flex: none; }
+.dash-kinds button { --kc: var(--text); display: flex; align-items: center; gap: 5px; padding: 3px 10px; border-radius: 999px; font-size: 12px; font-weight: 600; color: var(--muted); background: var(--panel-2); border: 1px solid var(--line); }
+.dash-kinds button small { font-size: 11px; opacity: .75; }
+.dash-kinds button:hover { color: var(--kc); border-color: var(--kc); }
+.dash-kinds button.on { background: var(--kc); border-color: var(--kc); color: #0f1115; }
+.dash-kinds .k-juego, .card-wrap.by-kind.k-juego { --kc: #2dd4bf; }
+.dash-kinds .k-serie, .card-wrap.by-kind.k-serie { --kc: #facc15; }
+.dash-kinds .k-pelicula, .card-wrap.by-kind.k-pelicula { --kc: #f472b6; }
+.card-wrap.by-kind .dash-card { box-shadow: inset 4px 0 0 var(--kc); }
+.card-wrap.by-kind .dash-card .cover { margin-left: 4px; }
+.card-wrap.by-kind .dash-card:hover:not(:disabled) { border-color: var(--kc); }
+.dash-kind { align-self: flex-start; padding: 0 6px; border-radius: 4px; font-size: 11px; font-weight: 700; line-height: 16px; color: var(--kc); border: 1px solid color-mix(in srgb, var(--kc) 55%, transparent); background: color-mix(in srgb, var(--kc) 14%, transparent); }

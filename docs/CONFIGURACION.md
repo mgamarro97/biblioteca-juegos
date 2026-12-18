@@ -32,7 +32,8 @@ verde, dentro de `instalador-windows`.)
 Solo hace falta instalar a mano la primera vez. Después, al abrir la app aparece un aviso cuando hay una versión
 nueva, y en **Ajustes (⚙) → Actualizaciones** está **Buscar actualización**. **Instalar y reiniciar**
 descarga el instalador, lo instala encima y vuelve a abrir la app. Tus datos están aparte (en `%APPDATA%`) y no se
-tocan. Cada cambio subido a `main` o a `fase-1-steam-excel` publica una versión nueva (`0.1.N`) automáticamente.
+tocan. Antes de instalar, **Ver qué cambia** (en el aviso) o la propia sección de Actualizaciones te enseñan las
+novedades de la versión nueva que aún no tienes. Cada cambio subido a `main` o a `fase-1-steam-excel` publica una versión nueva (`0.1.N`) automáticamente.
 
 GitHub deja **60 consultas por hora** a cada conexión a internet sin clave. Buscar una actualización gasta una e
 instalarla, dos. En **Ajustes → Actualizaciones** verás cuántas llevas, cuántas quedan y a qué hora se renuevan; si
@@ -338,7 +339,10 @@ acciones o te contesta:
   usuarios, dos con más de 78 y, al final, una 💎 menos conocida con más de 68 (en juegos, con la nota real de IGDB).
   Lo que pides manda: "no, quiero rol en primera persona" cambia la búsqueda entera, y como mucho una es de tus
   pendientes. Mezcla épocas: como mucho dos de antes de 2010, dos de 2010 a 2018 o dos de 2019 en adelante. De lo que aún no tienes te dice siempre dónde verlo o jugarlo, si está en curso o terminado y si está en
-  tu idioma o con subtítulos; el idioma se elige en **Ajustes → Recomendaciones**.
+  tu idioma o con subtítulos; el idioma se elige en **Ajustes → Recomendaciones**. Cada una lleva su portada y, si lo
+  tiene, un enlace **▶ Ver tráiler** (hace falta IGDB para los juegos y TMDB para series y películas). Con **＋ Apuntar**
+  lo añades como pendiente, también desde las respuestas del chat; es un elemento tuyo y sincronizar las tiendas no lo
+  borra (si luego lo compras, se junta con el de la tienda conservando tu estado).
 
 Añadir y cambiar se aplican directamente y se ve el resultado de cada acción.
 

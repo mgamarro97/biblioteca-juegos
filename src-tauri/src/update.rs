@@ -33,6 +33,9 @@ struct Asset {
     name: String,
     /// URL de la API: con "Accept: application/octet-stream" descarga el fichero (también en repos privados).
     url: String,
+    /// Descarga directa desde github.com: no gasta consultas de la API.
+    #[serde(default)]
+    browser_download_url: Option<String>,
 }
 
 #[derive(Debug, Serialize)]
@@ -45,6 +48,11 @@ pub struct UpdateInfo {
     pub published_at: Option<String>,
     /// URL de la API del instalador .exe.
     pub installer_url: Option<String>,
+    /// CHANGELOG.md de la versión nueva: la app lo compara con el suyo para enseñar qué cambia.
+    pub changelog: Option<String>,
+    /// De dónde leerlo: el adjunto de la release (ya repartido por versiones) o el del repositorio.
+    #[serde(skip)]
+    changelog_url: String,
 }
 
 /// "v0.1.12" o "0.1.12" → (0, 1, 12). Lo que no sea número cuenta como 0.
@@ -166,7 +174,29 @@ pub async fn check(http: &reqwest::Client, current: &str) -> AppResult<UpdateInf
         return Err(status_error(&resp));
     }
     let r: Release = resp.json().await?;
-    Ok(info_from(current, r))
+    let mut info = info_from(current, r);
+    if info.available {
+        // Si no se puede leer, se enseñan solo las notas de la versión: no impide actualizar.
+        info.changelog = changelog(http, &info.changelog_url).await.ok();
+    }
+    Ok(info)
+}
+
+/// CHANGELOG.md de la versión publicada. Las descargas directas (github.com y
+/// raw.githubusercontent.com) no gastan consultas del límite de la API (60 por hora).
+async fn changelog(http: &reqwest::Client, url: &str) -> AppResult<String> {
+    let resp = http
+        .get(url)
+        .timeout(Duration::from_secs(20))
+        .send()
+        .await?;
+    if !resp.status().is_success() {
+        return Err(AppError::Invalid(format!(
+            "GitHub respondió {} al leer las novedades.",
+            resp.status()
+        )));
+    }
+    Ok(resp.text().await?)
 }
 
 fn info_from(current: &str, r: Release) -> UpdateInfo {
@@ -180,6 +210,18 @@ fn info_from(current: &str, r: Release) -> UpdateInfo {
                 .find(|a| a.name.to_lowercase().ends_with(".exe"))
         });
     let latest = r.tag_name.trim_start_matches('v').to_owned();
+    // Las versiones antiguas no lo llevan adjunto: entonces, el del repositorio en esa etiqueta.
+    let changelog_url = r
+        .assets
+        .iter()
+        .find(|a| a.name == "CHANGELOG.md")
+        .and_then(|a| a.browser_download_url.clone())
+        .unwrap_or_else(|| {
+            format!(
+                "https://raw.githubusercontent.com/{REPO}/{}/CHANGELOG.md",
+                r.tag_name
+            )
+        });
     UpdateInfo {
         current: current.to_owned(),
         available: parse_version(&latest) > parse_version(current) && installer.is_some(),
@@ -187,6 +229,8 @@ fn info_from(current: &str, r: Release) -> UpdateInfo {
         notes: r.body.or(r.name).filter(|n| !n.trim().is_empty()),
         published_at: r.published_at,
         installer_url: installer.map(|a| a.url.clone()),
+        changelog: None,
+        changelog_url,
     }
 }
 
@@ -339,6 +383,29 @@ mod tests {
         assert_eq!(i.latest, "0.1.5");
         assert_eq!(i.installer_url.as_deref(), Some("https://api/2"));
         assert_eq!(i.notes.as_deref(), Some("Asistente"));
+        // Sin CHANGELOG.md adjunto, el del repositorio en esa etiqueta.
+        assert_eq!(
+            i.changelog_url,
+            "https://raw.githubusercontent.com/mgamarro97/biblioteca-juegos/v0.1.5/CHANGELOG.md"
+        );
+    }
+
+    #[test]
+    fn prefers_the_attached_changelog() {
+        let r: Release = serde_json::from_str(
+            r#"{"tag_name":"v0.3.200","assets":[
+                {"name":"Media.Tracker_0.3.200_x64-setup.exe","url":"https://api/1",
+                 "browser_download_url":"https://github.com/x/setup.exe"},
+                {"name":"CHANGELOG.md","url":"https://api/2",
+                 "browser_download_url":"https://github.com/x/releases/download/v0.3.200/CHANGELOG.md"}]}"#,
+        )
+        .unwrap();
+        let i = info_from("0.3.190", r);
+        assert_eq!(
+            i.changelog_url,
+            "https://github.com/x/releases/download/v0.3.200/CHANGELOG.md"
+        );
+        assert_eq!(i.installer_url.as_deref(), Some("https://api/1"));
     }
 
     #[test]

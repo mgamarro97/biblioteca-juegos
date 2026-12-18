@@ -3269,11 +3269,21 @@ async fn assistant_plan(
     let engine = engine(&state.db)?;
     let year = import_excel::current_year();
     // Con IGDB configurado, las recomendaciones de juegos se ordenan por su nota de verdad.
-    let igdb = igdb_credentials(&state.db)?.map(|(client_id, secret)| assistant::IgdbAccess {
-        igdb: &state.igdb,
-        client_id,
-        secret,
-    });
+    // TMDB pone portada y tráiler a las de series y películas.
+    let sources = assistant::Sources {
+        igdb: igdb_credentials(&state.db)?.map(|(client_id, secret)| assistant::IgdbAccess {
+            igdb: &state.igdb,
+            client_id,
+            secret,
+        }),
+        tmdb: state
+            .db
+            .get_setting(KEY_TMDB)?
+            .map(|key| assistant::TmdbAccess {
+                tmdb: &state.tmdb,
+                key,
+            }),
+    };
     let mut actions = assistant::interpret(
         &state.http,
         &engine,
@@ -3282,7 +3292,7 @@ async fn assistant_plan(
         &history.unwrap_or_default(),
         &state.db.list_games()?,
         year,
-        igdb.as_ref(),
+        &sources,
         &recommend_prefs(&state.db)?,
     )
     .await?;
