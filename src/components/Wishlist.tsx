@@ -4,6 +4,7 @@ import Cover from "./Cover";
 import { ReleaseLabel, TrailerPlayer } from "./Trailer";
 import { InTopbar, PlusButton } from "./Topbar";
 import MultiFilter, { CheckFilter, passes } from "./MultiFilter";
+import { SearchBox } from "./SearchBox";
 import { useIncremental } from "../hooks/useIncremental";
 import { notify } from "./Notice";
 
@@ -169,7 +170,7 @@ export default function Wishlist({ kind, wishes, games, onChanged, onError }: Pr
   return (
     <section className={`list kind-${kind}`}>
       <div className="filters">
-        <input type="search" placeholder="Buscar…" value={query} onChange={(e) => setQuery(e.target.value)} />
+        <SearchBox value={query} onChange={setQuery} />
         {platforms.length > 1 && (
           <CheckFilter
             label="Fuentes"

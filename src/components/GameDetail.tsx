@@ -190,7 +190,7 @@ export default function GameDetail({ kind, game, allTags, onClose, onChanged, on
       </button>
       <Cover url={game.coverUrl} title={game.title} fallback={game.meta?.coverUrl} />
       {editingName == null ? (
-        <h2 className="editable-title">
+        <h2 className="editable-title" onDoubleClick={() => setEditingName(game.title)} title="Doble clic para cambiar el nombre">
           {game.title}
           <button className="icon-btn small" onClick={() => setEditingName(game.title)} title="Cambiar el nombre" aria-label="Cambiar el nombre">
             ✎
