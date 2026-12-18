@@ -2,6 +2,7 @@ mod ai;
 mod alerts;
 mod assistant;
 mod autosync;
+mod backup;
 mod covers;
 mod db;
 mod ea;
@@ -3645,6 +3646,40 @@ fn chat_import(
     chat_load(state, Some(mode), None)
 }
 
+#[tauri::command]
+fn list_backups(app: tauri::AppHandle) -> AppResult<Vec<backup::BackupInfo>> {
+    backup::list(&backup::dir_of(&app)?)
+}
+
+#[tauri::command]
+async fn create_backup(
+    app: tauri::AppHandle,
+    state: State<'_, AppState>,
+) -> AppResult<backup::BackupInfo> {
+    let _sync = state.sync_lock.lock().await;
+    backup::create(&state.db, &backup::dir_of(&app)?, "manual")
+}
+
+/// Vuelve a una copia. Se espera a que acabe cualquier sincronización para no mezclar datos.
+#[tauri::command]
+async fn restore_backup(
+    app: tauri::AppHandle,
+    state: State<'_, AppState>,
+    file: String,
+) -> AppResult<()> {
+    let _sync = state.sync_lock.lock().await;
+    backup::restore(&state.db, &backup::dir_of(&app)?, &file)
+}
+
+#[tauri::command]
+fn open_backups_folder(app: tauri::AppHandle) -> AppResult<()> {
+    let dir = backup::dir_of(&app)?;
+    std::fs::create_dir_all(&dir)
+        .map_err(|e| AppError::Invalid(format!("No se pudo crear la carpeta de copias: {e}")))?;
+    tauri_plugin_opener::open_path(&dir, None::<&str>)
+        .map_err(|e| AppError::Invalid(format!("No se pudo abrir la carpeta de copias: {e}")))
+}
+
 #[cfg_attr(mobile, tauri::mobile_entry_point)]
 pub fn run() {
     let context = tauri::generate_context!();
@@ -3666,7 +3701,14 @@ pub fn run() {
         .setup(|app| {
             let dir = app.path().app_data_dir()?;
             std::fs::create_dir_all(&dir)?;
-            let db = Db::open(&dir.join("biblioteca.sqlite3"))?;
+            let db_path = dir.join("biblioteca.sqlite3");
+            // Antes de que una versión nueva migre la base, una copia tal y como estaba. Si falla
+            // (disco lleno…), la app abre igual: no copiar es mejor que no poder entrar.
+            let version = app.package_info().version.to_string();
+            if let Err(e) = backup::before_version(&db_path, &dir.join(backup::DIR), &version) {
+                eprintln!("Copia antes de la versión {version}: {e}");
+            }
+            let db = Db::open(&db_path)?;
             let http = reqwest::Client::builder()
                 .user_agent("media-tracker/0.1")
                 .timeout(Duration::from_secs(30))
@@ -3692,6 +3734,7 @@ pub fn run() {
             setup_tray(app)?;
             spawn_alert_loop(app.handle().clone());
             autosync::spawn(app.handle().clone());
+            backup::spawn_weekly(app.handle().clone());
             Ok(())
         })
         .on_window_event(|window, event| {
@@ -3713,6 +3756,10 @@ pub fn run() {
             }
         })
         .invoke_handler(tauri::generate_handler![
+            list_backups,
+            create_backup,
+            restore_backup,
+            open_backups_folder,
             chat_load,
             chat_list,
             chat_new,

@@ -468,7 +468,19 @@ En la biblioteca de juegos, **Orden: última vez jugado**:
 ## Dónde se guardan tus datos
 
 Todo está en `%APPDATA%\com.mgamarro.bibliotecajuegos\biblioteca.sqlite3`, con tus claves de Steam e IGDB. Para
-hacer una copia de seguridad, cierra la app y copia ese fichero. Para empezar de cero, cierra la app y bórralo.
+empezar de cero, cierra la app y bórralo.
+
+### Copias de seguridad
+
+La app guarda copias sola en la carpeta `copias`, junto a la base:
+
+- **Antes de cada actualización**, la primera vez que se abre la versión nueva y antes de que toque tus datos.
+- **Una vez por semana**, mientras la app está abierta.
+
+De cada tipo (actualización, semanal, a mano) se quedan las 5 más recientes. En **Ajustes → Copias de seguridad**
+puedes hacer una copia al momento, abrir la carpeta o **Restaurar** cualquiera. Antes de restaurar, la app guarda
+otra copia de cómo está todo ahora, por si te equivocas de copia. Las copias llevan tus claves, igual que la base:
+no las compartas.
 
 ## Problemas frecuentes
 
