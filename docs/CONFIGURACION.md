@@ -32,7 +32,8 @@ verde, dentro de `instalador-windows`.)
 Solo hace falta instalar a mano la primera vez. Después, al abrir la app aparece un aviso cuando hay una versión
 nueva, y en **Ajustes (⚙) → Actualizaciones** está **Buscar actualización**. **Instalar y reiniciar**
 descarga el instalador, lo instala encima y vuelve a abrir la app. Tus datos están aparte (en `%APPDATA%`) y no se
-tocan. Cada cambio subido a `main` o a `fase-1-steam-excel` publica una versión nueva (`0.1.N`) automáticamente.
+tocan. Antes de instalar, **Ver qué cambia** (en el aviso) o la propia sección de Actualizaciones te enseñan las
+novedades de la versión nueva que aún no tienes. Cada cambio subido a `main` o a `fase-1-steam-excel` publica una versión nueva (`0.1.N`) automáticamente.
 
 GitHub deja **60 consultas por hora** a cada conexión a internet sin clave. Buscar una actualización gasta una e
 instalarla, dos. En **Ajustes → Actualizaciones** verás cuántas llevas, cuántas quedan y a qué hora se renuevan; si

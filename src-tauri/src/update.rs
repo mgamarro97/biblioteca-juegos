@@ -45,6 +45,8 @@ pub struct UpdateInfo {
     pub published_at: Option<String>,
     /// URL de la API del instalador .exe.
     pub installer_url: Option<String>,
+    /// CHANGELOG.md de la versión nueva: la app lo compara con el suyo para enseñar qué cambia.
+    pub changelog: Option<String>,
 }
 
 /// "v0.1.12" o "0.1.12" → (0, 1, 12). Lo que no sea número cuenta como 0.
@@ -166,7 +168,30 @@ pub async fn check(http: &reqwest::Client, current: &str) -> AppResult<UpdateInf
         return Err(status_error(&resp));
     }
     let r: Release = resp.json().await?;
-    Ok(info_from(current, r))
+    let mut info = info_from(current, r);
+    if info.available {
+        // Si no se puede leer, se enseñan solo las notas de la versión: no impide actualizar.
+        info.changelog = changelog(http, &format!("v{}", info.latest)).await.ok();
+    }
+    Ok(info)
+}
+
+/// CHANGELOG.md tal como está en la versión publicada. Se lee de raw.githubusercontent.com,
+/// que no gasta consultas del límite de la API (60 por hora).
+async fn changelog(http: &reqwest::Client, tag: &str) -> AppResult<String> {
+    let url = format!("https://raw.githubusercontent.com/{REPO}/{tag}/CHANGELOG.md");
+    let resp = http
+        .get(&url)
+        .timeout(Duration::from_secs(20))
+        .send()
+        .await?;
+    if !resp.status().is_success() {
+        return Err(AppError::Invalid(format!(
+            "GitHub respondió {} al leer las novedades.",
+            resp.status()
+        )));
+    }
+    Ok(resp.text().await?)
 }
 
 fn info_from(current: &str, r: Release) -> UpdateInfo {
@@ -187,6 +212,7 @@ fn info_from(current: &str, r: Release) -> UpdateInfo {
         notes: r.body.or(r.name).filter(|n| !n.trim().is_empty()),
         published_at: r.published_at,
         installer_url: installer.map(|a| a.url.clone()),
+        changelog: None,
     }
 }
 

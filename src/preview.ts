@@ -1,7 +1,8 @@
 // Modo vista previa: cuando la interfaz se abre en un navegador normal (fuera de la app),
 // los comandos se resuelven aquí con datos de ejemplo guardados en localStorage.
 // Sirve para enseñar y revisar la UI sin instalar nada.
-import type { Alert, AlertsConfig, Game, GameMeta, GeminiUsage, ImportPreview, ImportSummary, Kind, MetaCandidates, OllamaStatus, PriceSync, Settings, SyncResult, Tag, Wish } from "./api";
+import type { Alert, AlertsConfig, Game, GameMeta, GeminiUsage, ImportPreview, ImportSummary, Kind, MetaCandidates, OllamaStatus, PriceSync, Settings, SyncResult, Tag, UpdateInfo, Wish } from "./api";
+import changelog from "../CHANGELOG.md?raw";
 
 const kindOf = (platform: string): Kind =>
   platform.endsWith("_serie") ? "serie" : platform.endsWith("_pelicula") ? "pelicula" : "juego";
@@ -348,6 +349,21 @@ let previewCandidates: MetaCandidates[] = [
     ],
   },
 ];
+
+/** Versión nueva simulada: el CHANGELOG.md de la app con un par de novedades más. */
+function previewUpdate(): UpdateInfo {
+  const extra = "### Ajustes\n- **Qué cambia** en cada versión nueva, en Ajustes → Actualizaciones.\n- Botón «Ver qué cambia» en el aviso de versión nueva.\n\n";
+  const at = changelog.indexOf("### ");
+  return {
+    current: "0.3.187",
+    latest: "0.3.190",
+    available: true,
+    notes: "Qué cambia en cada versión nueva",
+    publishedAt: new Date(Date.now() - 2 * 3600_000).toISOString(),
+    installerUrl: null,
+    changelog: changelog.slice(0, at) + extra + changelog.slice(at),
+  };
+}
 
 const onlyInApp = (what: string) => Promise.reject(`${what} solo funciona en la app instalada. Esto es una vista previa.`);
 
@@ -795,8 +811,9 @@ export async function previewInvoke<T>(cmd: string, args: Args = {}): Promise<T>
     case "github_rate_limit":
       return r({ limit: 60, remaining: 57, used: 3, reset: Math.floor(Date.now() / 1000) + 41 * 60 });
     case "check_update":
+      return r(previewUpdate());
     case "install_update":
-      return onlyInApp("Buscar actualizaciones");
+      return onlyInApp("Instalar actualizaciones");
     case "assistant_plan": {
       // Sin modelo: cada título de la biblioteca que salga en el mensaje se vuelve a buscar.
       await new Promise((ok) => setTimeout(ok, 1200));
