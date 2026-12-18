@@ -103,9 +103,38 @@ pub struct Recommendation {
     /// La opción menos conocida que se añade siempre a las recomendaciones.
     #[serde(default)]
     pub lesser_known: bool,
+    /// Lo nuevo (lo que aún no tiene) trae siempre dónde verlo o jugarlo, si está en curso o
+    /// terminado y si está en español: la regla de `NEW_TITLE_DETAILS`.
+    #[serde(default)]
+    pub platforms: Option<String>,
+    #[serde(default)]
+    pub status: Option<String>,
+    #[serde(default)]
+    pub language: Option<String>,
     /// Nota que el modelo cree que tiene: solo para ordenar, no se enseña (puede equivocarse).
     #[serde(skip)]
     pub estimate: f64,
+}
+
+/// Regla fija del recomendador (tarjetas y chat): de lo que aún no tiene, dice siempre dónde
+/// verlo o jugarlo, si está en curso o terminado y si está en español.
+pub fn new_title_details(kind: &str, language: &str) -> String {
+    let l = language;
+    match kind {
+        k if k == kinds::SERIES => format!(
+            "REGLA FIJA: de cada serie que aún no tenga en sus listas, di siempre en qué plataformas se puede ver en \
+             España, si sigue en emisión o ya terminó, y si tiene audio en {l} o solo subtítulos en {l}."
+        ),
+        k if k == kinds::MOVIE => format!(
+            "REGLA FIJA: de cada película que aún no tenga en sus listas, di siempre en qué plataformas se puede ver \
+             en España, si ya se ha estrenado o sigue en cines o por estrenar, y si tiene audio en {l} o solo \
+             subtítulos en {l}."
+        ),
+        _ => format!(
+            "REGLA FIJA: de cada juego que aún no tenga, di siempre en qué plataformas se puede jugar, si está \
+             terminado o sigue en acceso anticipado o en desarrollo, y si tiene voces en {l} o solo textos en {l}."
+        ),
+    }
 }
 
 /// Acceso a IGDB para leer las notas de los juegos recomendados.
@@ -115,8 +144,43 @@ pub struct IgdbAccess<'a> {
     pub secret: String,
 }
 
-/// Cuántos títulos se recomiendan de cada vez.
-const RECOMMENDATIONS: usize = 6;
+/// Ajustes del recomendador (sección «Recomendaciones» de Ajustes).
+#[derive(Debug, Clone)]
+pub struct RecommendPrefs {
+    /// Idioma en el que quiere ver o jugar lo recomendado («español», «inglés»…).
+    pub language: String,
+    /// Cuántos títulos se recomiendan de cada vez, contando la opción menos conocida.
+    pub count: usize,
+}
+
+pub const DEFAULT_LANGUAGE: &str = "español";
+pub const DEFAULT_RECOMMENDATIONS: usize = 6;
+pub const MIN_RECOMMENDATIONS: usize = 3;
+pub const MAX_RECOMMENDATIONS: usize = 10;
+
+impl Default for RecommendPrefs {
+    fn default() -> Self {
+        Self {
+            language: DEFAULT_LANGUAGE.into(),
+            count: DEFAULT_RECOMMENDATIONS,
+        }
+    }
+}
+
+impl RecommendPrefs {
+    /// Lo guardado en Ajustes, con los valores por defecto si falta o no vale.
+    pub fn from_saved(language: Option<String>, count: Option<String>) -> Self {
+        let language = language
+            .map(|l| l.trim().to_lowercase())
+            .filter(|l| !l.is_empty())
+            .unwrap_or_else(|| DEFAULT_LANGUAGE.into());
+        let count = count
+            .and_then(|c| c.trim().parse::<usize>().ok())
+            .unwrap_or(DEFAULT_RECOMMENDATIONS)
+            .clamp(MIN_RECOMMENDATIONS, MAX_RECOMMENDATIONS);
+        Self { language, count }
+    }
+}
 
 #[derive(Deserialize)]
 struct RawPlan {
@@ -306,6 +370,7 @@ pub async fn interpret(
     library: &[GameView],
     this_year: i32,
     igdb: Option<&IgdbAccess<'_>>,
+    prefs: &RecommendPrefs,
 ) -> AppResult<Vec<Action>> {
     let titles: Vec<&str> = library
         .iter()
@@ -370,7 +435,11 @@ pub async fn interpret(
                 content: message.to_owned(),
             });
             match engine
-                .chat(http, &crate::ollama::copilot_prompt(kind, library), &chat)
+                .chat(
+                    http,
+                    &crate::ollama::copilot_prompt(kind, library, prefs),
+                    &chat,
+                )
                 .await
             {
                 Ok(text) => action.reply = Some(text.trim().to_owned()),
@@ -378,7 +447,18 @@ pub async fn interpret(
             }
         }
         if action.action == "recommend" {
-            match recommend(http, engine, kind, &action.title, &request, library, igdb).await {
+            match recommend(
+                http,
+                engine,
+                kind,
+                &action.title,
+                &request,
+                library,
+                igdb,
+                prefs,
+            )
+            .await
+            {
                 Ok(list) if list.is_empty() => {
                     action.error = Some("no se me ocurre nada que no hayas visto ya".into())
                 }
@@ -440,11 +520,18 @@ fn seen_line(g: &GameView) -> String {
     out
 }
 
-fn recommend_prompt(kind: &str, reference: &str, request: &str, library: &[GameView]) -> String {
+fn recommend_prompt(
+    kind: &str,
+    reference: &str,
+    request: &str,
+    library: &[GameView],
+    prefs: &RecommendPrefs,
+) -> String {
+    let count = prefs.count;
     let (what, seen_word) = kind_words(kind);
     let mine: Vec<&GameView> = library.iter().filter(|g| g.kind == kind).collect();
     let mut p = format!(
-        "Eres un amigo que sabe mucho de {what} y recomienda a Mario {RECOMMENDATIONS} {what} que existan de verdad. \
+        "Eres un amigo que sabe mucho de {what} y recomienda a Mario {count} {what} (contando la menos conocida) que existan de verdad. \
          Responde en español.\n"
     );
     if !reference.is_empty() {
@@ -478,12 +565,17 @@ fn recommend_prompt(kind: &str, reference: &str, request: &str, library: &[GameV
          Para cada recomendación: title (nombre oficial con el que se conoce en España), year (año de estreno o \
          salida, 0 si no lo sabes), reason (por qué encaja, en una frase corta de menos de 15 palabras), because \
          (el título de YA VISTOS que terminó y al que más se parece, escrito tal cual aparece en la lista, o \"\" si \
-         ninguno se parece), score (nota media entre prensa y usuarios de 0 a 100, 0 si no la sabes) y lesserKnown \
-         (true solo en la opción menos conocida). \
+         ninguno se parece), score (nota media entre prensa y usuarios de 0 a 100, 0 si no la sabes), lesserKnown \
+         (true solo en la opción menos conocida) y, en lo que no está en PENDIENTES: platforms (dónde verlo o \
+         jugarlo), status (en curso o terminado) y language (si está en {} o con subtítulos en {}), cada \
+         uno en pocas palabras. {} \
          Ordénalas de mayor a menor nota media entre prensa y usuarios. Añade siempre, además, UNA opción menos \
          conocida: poco famosa pero muy bien valorada y que encaje de verdad, con lesserKnown a true. \
          No repitas el título de referencia ni recomiendes nada de la lista YA VISTOS. \
          {}\n\n",
+        prefs.language,
+        prefs.language,
+        new_title_details(kind, &prefs.language),
         if kind == kinds::GAME {
             "Puedes recomendar títulos de la lista PENDIENTES si encajan bien."
         } else {
@@ -517,6 +609,7 @@ fn recommend_prompt(kind: &str, reference: &str, request: &str, library: &[GameV
 }
 
 /// Pide al modelo títulos parecidos a `reference` y los cruza con la biblioteca.
+#[allow(clippy::too_many_arguments)]
 async fn recommend(
     http: &reqwest::Client,
     engine: &crate::ai::Engine,
@@ -525,6 +618,7 @@ async fn recommend(
     request: &str,
     library: &[GameView],
     igdb: Option<&IgdbAccess<'_>>,
+    prefs: &RecommendPrefs,
 ) -> AppResult<Vec<Recommendation>> {
     let schema = json!({
         "type": "object",
@@ -540,6 +634,9 @@ async fn recommend(
                         "because": { "type": "string" },
                         "score": { "type": "integer" },
                         "lesserKnown": { "type": "boolean" },
+                        "platforms": { "type": "string" },
+                        "status": { "type": "string" },
+                        "language": { "type": "string" },
                     },
                     "required": ["title", "reason"],
                 }
@@ -553,11 +650,11 @@ async fn recommend(
     } else {
         format!("{what} parecidas a {reference} {request}")
     };
-    let shape = r#"{"recommendations": [{"title": "", "year": 0, "reason": "", "because": "", "score": 0, "lesserKnown": false}]}"#;
+    let shape = r#"{"recommendations": [{"title": "", "year": 0, "reason": "", "because": "", "score": 0, "lesserKnown": false, "platforms": "", "status": "", "language": ""}]}"#;
     let text = engine
         .complete_json_searching(
             http,
-            &recommend_prompt(kind, reference, request, library),
+            &recommend_prompt(kind, reference, request, library, prefs),
             query.trim(),
             shape,
             schema,
@@ -583,11 +680,16 @@ async fn recommend(
             r.score = s;
         }
     }
-    Ok(rank(list))
+    Ok(rank(list, prefs.count))
+}
+
+fn detail(owned: Option<&GameView>, text: &str) -> Option<String> {
+    let t = text.trim();
+    (owned.is_none() && !t.is_empty()).then(|| t.to_owned())
 }
 
 /// Las mejor valoradas primero y, al final, la opción menos conocida.
-fn rank(mut list: Vec<Recommendation>) -> Vec<Recommendation> {
+fn rank(mut list: Vec<Recommendation>, count: usize) -> Vec<Recommendation> {
     let note = |r: &Recommendation| r.score.unwrap_or(r.estimate);
     // Estable: a igual nota (o sin ninguna), el orden del modelo.
     list.sort_by(|a, b| {
@@ -601,7 +703,7 @@ fn rank(mut list: Vec<Recommendation>) -> Vec<Recommendation> {
     for (i, r) in list.into_iter().enumerate() {
         if Some(i) == gem {
             gem_item = Some(r);
-        } else if !r.lesser_known && out.len() < RECOMMENDATIONS - usize::from(gem.is_some()) {
+        } else if !r.lesser_known && out.len() < count.saturating_sub(usize::from(gem.is_some())) {
             out.push(r);
         }
     }
@@ -629,6 +731,12 @@ struct RawRecommendation {
     score: f64,
     #[serde(default, rename = "lesserKnown", alias = "lesser_known")]
     lesser_known: bool,
+    #[serde(default)]
+    platforms: String,
+    #[serde(default)]
+    status: String,
+    #[serde(default)]
+    language: String,
 }
 
 /// Limpia la respuesta del modelo: fuera la referencia, lo ya visto y lo repetido; marca lo que ya
@@ -677,6 +785,10 @@ fn parse_recommendations(
             owned: owned.map(item_ref),
             score: None,
             lesser_known: r.lesser_known,
+            // Solo de lo nuevo: lo que ya tiene pendiente se ve en su ficha.
+            platforms: detail(owned, &r.platforms),
+            status: detail(owned, &r.status),
+            language: detail(owned, &r.language),
             estimate: r.score.clamp(0.0, 100.0),
         });
     }
@@ -1330,7 +1442,13 @@ mod tests {
         let mut dropped = g("propio_pelicula", "Smile");
         dropped.status = Some("abandonado".into());
         let l = vec![seen, dropped, g("propio_pelicula", "Nope")];
-        let p = recommend_prompt(kinds::MOVIE, "Backrooms", "de miedo", &l);
+        let p = recommend_prompt(
+            kinds::MOVIE,
+            "Backrooms",
+            "de miedo",
+            &l,
+            &RecommendPrefs::default(),
+        );
         assert!(p.contains("parecido a «Backrooms»"));
         assert!(p.contains("Lo que pide: de miedo"));
         let (seen_part, pending_part) = p.split_once("\nPENDIENTES:").unwrap();
@@ -1354,25 +1472,87 @@ mod tests {
         let mut list = parse_recommendations(kinds::GAME, "", text, &[]);
         // La nota real de IGDB manda sobre la que cree el modelo.
         list.iter_mut().find(|r| r.title == "Media").unwrap().score = Some(99.0);
-        let r = rank(list);
+        let r = rank(list, DEFAULT_RECOMMENDATIONS);
         let titles: Vec<&str> = r.iter().map(|x| x.title.as_str()).collect();
         assert_eq!(titles, ["Media", "Top", "Buena", "Otra", "Sobra", "Joya"]);
         assert!(r.last().unwrap().lesser_known);
-        assert_eq!(r.len(), RECOMMENDATIONS);
+        assert_eq!(r.len(), DEFAULT_RECOMMENDATIONS);
         // Sin opción menos conocida, seis de las de siempre.
         let plain = r#"{"recommendations": [{"title": "A", "reason": "", "score": 70}, {"title": "B", "reason": "", "score": 90}]}"#;
-        let r = rank(parse_recommendations(kinds::MOVIE, "", plain, &[]));
+        let r = rank(parse_recommendations(kinds::MOVIE, "", plain, &[]), 4);
         assert_eq!(r[0].title, "B");
         assert!(r.iter().all(|x| !x.lesser_known && x.score.is_none()));
     }
 
     #[test]
+    fn new_titles_say_where_status_and_language() {
+        let text = r#"{"recommendations": [
+            {"title": "Dark", "reason": "a", "platforms": "Netflix", "status": "Terminada (3 temporadas)",
+             "language": "Audio en español"},
+            {"title": "Nope", "reason": "b", "platforms": "Prime Video", "status": "Estrenada", "language": "Sí"}
+        ]}"#;
+        let l = vec![g("propio_serie", "Nope")];
+        let r = parse_recommendations(kinds::SERIES, "", text, &l);
+        assert_eq!(r[0].platforms.as_deref(), Some("Netflix"));
+        assert_eq!(r[0].status.as_deref(), Some("Terminada (3 temporadas)"));
+        assert_eq!(r[0].language.as_deref(), Some("Audio en español"));
+        // Lo que ya tiene no lo repite.
+        assert!(r[1].owned.is_some() && r[1].platforms.is_none() && r[1].language.is_none());
+        // Es una regla fija en las tarjetas y en el chat de cada categoría.
+        for k in [kinds::GAME, kinds::SERIES, kinds::MOVIE] {
+            assert!(
+                recommend_prompt(k, "", "", &[], &RecommendPrefs::default()).contains("REGLA FIJA")
+            );
+            assert!(
+                crate::ollama::copilot_prompt(k, &[], &RecommendPrefs::default())
+                    .contains(&new_title_details(k, DEFAULT_LANGUAGE))
+            );
+        }
+        assert!(
+            new_title_details(kinds::MOVIE, DEFAULT_LANGUAGE).contains("subtítulos en español")
+        );
+        assert!(new_title_details(kinds::SERIES, "inglés").contains("audio en inglés"));
+    }
+
+    #[test]
+    fn recommend_settings_fall_back_to_defaults() {
+        let d = RecommendPrefs::from_saved(None, None);
+        assert_eq!(
+            (d.language.as_str(), d.count),
+            (DEFAULT_LANGUAGE, DEFAULT_RECOMMENDATIONS)
+        );
+        let p = RecommendPrefs::from_saved(Some(" Inglés ".into()), Some("8".into()));
+        assert_eq!((p.language.as_str(), p.count), ("inglés", 8));
+        assert_eq!(
+            RecommendPrefs::from_saved(None, Some("50".into())).count,
+            MAX_RECOMMENDATIONS
+        );
+        assert_eq!(
+            RecommendPrefs::from_saved(None, Some("no".into())).count,
+            DEFAULT_RECOMMENDATIONS
+        );
+        // El número y el idioma llegan a las instrucciones.
+        let prompt = recommend_prompt(kinds::MOVIE, "", "", &[], &p);
+        assert!(prompt.contains("recomienda a Mario 8 películas"));
+        assert!(prompt.contains("subtítulos en inglés"));
+        assert!(crate::ollama::copilot_prompt(kinds::SERIES, &[], &p).contains("da 8 opciones"));
+        let few = r#"{"recommendations": [{"title": "A", "reason": ""}, {"title": "B", "reason": ""},
+            {"title": "C", "reason": ""}, {"title": "D", "reason": "", "lesserKnown": true}]}"#;
+        let r = rank(parse_recommendations(kinds::MOVIE, "", few, &[]), 3);
+        let titles: Vec<&str> = r.iter().map(|x| x.title.as_str()).collect();
+        assert_eq!(titles, ["A", "B", "D"]);
+    }
+
+    #[test]
     fn series_and_movies_may_go_beyond_the_lists() {
-        let p = recommend_prompt(kinds::SERIES, "", "", &[]);
+        let p = recommend_prompt(kinds::SERIES, "", "", &[], &RecommendPrefs::default());
         assert!(p.contains("no te limites a ella"));
         assert!(p.contains("menos") && p.contains("lesserKnown"));
-        assert!(!recommend_prompt(kinds::GAME, "", "", &[]).contains("no te limites a ella"));
-        let c = crate::ollama::copilot_prompt(kinds::MOVIE, &[]);
+        assert!(
+            !recommend_prompt(kinds::GAME, "", "", &[], &RecommendPrefs::default())
+                .contains("no te limites a ella")
+        );
+        let c = crate::ollama::copilot_prompt(kinds::MOVIE, &[], &RecommendPrefs::default());
         assert!(c.contains("aún no tiene en sus listas") && c.contains("Menos conocida"));
     }
 
@@ -1387,13 +1567,19 @@ mod tests {
         andor.status = Some("completado".into());
         let l = vec![alien, hades, andor, g("manual", "Tetris")];
         for p in [
-            crate::ollama::copilot_prompt(kinds::MOVIE, &l),
-            recommend_prompt(kinds::MOVIE, "", "algo de miedo", &l),
+            crate::ollama::copilot_prompt(kinds::MOVIE, &l, &RecommendPrefs::default()),
+            recommend_prompt(
+                kinds::MOVIE,
+                "",
+                "algo de miedo",
+                &l,
+                &RecommendPrefs::default(),
+            ),
         ] {
             assert!(p.contains("Alien"));
             assert!(!p.contains("Hades") && !p.contains("Andor") && !p.contains("Tetris"));
         }
-        let series = crate::ollama::copilot_prompt(kinds::SERIES, &l);
+        let series = crate::ollama::copilot_prompt(kinds::SERIES, &l, &RecommendPrefs::default());
         assert!(series.contains("Andor") && !series.contains("Alien") && !series.contains("Hades"));
         // Un «porque te gustó» de otra categoría no cuenta.
         let text = r#"[{"title":"Dune","year":2021,"reason":"ciencia ficción","because":"Hades"}]"#;
@@ -1454,6 +1640,7 @@ mod tests {
             &lib(),
             2026,
             None,
+            &RecommendPrefs::default(),
         )
         .await
         .unwrap();

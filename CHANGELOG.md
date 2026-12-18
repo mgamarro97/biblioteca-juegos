@@ -12,6 +12,8 @@ Lo que ha ido cambiando en Media Tracker, de lo más nuevo a lo más antiguo.
 - **Cada categoría sigue como la dejaste**: si tienes una ficha abierta en Series y vas a Pelis o al inicio, al volver sigue ahí, con su scroll y su filtro.
 - Las recomendaciones salen **de mayor a menor nota media** entre prensa y usuarios (en juegos, la nota de IGDB junto al título) y siempre traen, al final, una **💎 menos conocida**.
 - En Series y Pelis te recomienda también lo que aún no tienes en tus listas si encaja mucho contigo.
+- De lo que aún no tienes te dice siempre **dónde verlo o jugarlo**, si está **en curso o terminado** y si está **en tu idioma** o con subtítulos.
+- Nueva sección **Ajustes → Recomendaciones**: elige el idioma y cuántas recomendaciones quieres de cada vez.
 - **Un Copilot para cada categoría**, con su propia conversación y abierto o cerrado por separado. Si le preguntas algo y te vas a otra, la respuesta te espera al volver.
 
 ### Panel de inicio

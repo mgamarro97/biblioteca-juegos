@@ -84,6 +84,8 @@ const KEY_UBISOFT_SYNC: &str = "ubisoft.last_sync";
 /// Juegos de Ubisoft sin estadística de tiempo y cuándo se vio (se vuelven a consultar cada semana).
 const KEY_UBISOFT_NO_STATS: &str = "ubisoft.no_stats";
 const KEY_IGDB_ID: &str = "igdb.client_id";
+const KEY_RECO_LANGUAGE: &str = "recommend.language";
+const KEY_RECO_COUNT: &str = "recommend.count";
 const KEY_IGDB_SECRET: &str = "igdb.client_secret";
 const KEY_TMDB: &str = "tmdb.key";
 const KEY_COUNTRY: &str = "watch.country";
@@ -133,6 +135,10 @@ struct Settings {
     gemini_model: String,
     ggdeals_key_set: bool,
     ggdeals_last_sync: Option<i64>,
+    /// Idioma en el que quiere ver o jugar lo que se le recomienda.
+    recommend_language: String,
+    /// Cuántas recomendaciones da el Copilot de cada vez.
+    recommend_count: usize,
     /// Versión instalada de la app.
     app_version: String,
     consoles: Vec<&'static str>,
@@ -221,6 +227,8 @@ fn get_settings(app: tauri::AppHandle, state: State<'_, AppState>) -> AppResult<
             .db
             .get_setting(KEY_GGDEALS_SYNC)?
             .and_then(|v| v.parse().ok()),
+        recommend_language: recommend_prefs(&state.db)?.language,
+        recommend_count: recommend_prefs(&state.db)?.count,
         app_version: app.package_info().version.to_string(),
         consoles: igdb::CONSOLES.iter().map(|c| c.0).collect(),
     })
@@ -1213,6 +1221,38 @@ async fn add_wish(
             .db
             .set_wish_cover(kinds::own_platform(kind), &id, &c)?;
     }
+    Ok(())
+}
+
+fn recommend_prefs(db: &Db) -> AppResult<assistant::RecommendPrefs> {
+    Ok(assistant::RecommendPrefs::from_saved(
+        db.get_setting(KEY_RECO_LANGUAGE)?,
+        db.get_setting(KEY_RECO_COUNT)?,
+    ))
+}
+
+/// Guarda los ajustes del recomendador: idioma y cuántas recomendaciones.
+#[tauri::command]
+fn save_recommend_settings(
+    state: State<'_, AppState>,
+    language: String,
+    count: usize,
+) -> AppResult<()> {
+    let language = language.trim();
+    if language.is_empty() {
+        return Err(AppError::Invalid("Elige un idioma".into()));
+    }
+    if !(assistant::MIN_RECOMMENDATIONS..=assistant::MAX_RECOMMENDATIONS).contains(&count) {
+        return Err(AppError::Invalid(format!(
+            "Elige entre {} y {} recomendaciones",
+            assistant::MIN_RECOMMENDATIONS,
+            assistant::MAX_RECOMMENDATIONS
+        )));
+    }
+    state
+        .db
+        .set_setting(KEY_RECO_LANGUAGE, &language.to_lowercase())?;
+    state.db.set_setting(KEY_RECO_COUNT, &count.to_string())?;
     Ok(())
 }
 
@@ -3174,6 +3214,7 @@ async fn assistant_plan(
         &state.db.list_games()?,
         year,
         igdb.as_ref(),
+        &recommend_prefs(&state.db)?,
     )
     .await
 }
@@ -3534,7 +3575,7 @@ async fn backlog_chat(
         let today = igdb::date_from_unix(db::now());
         ollama::wishlist_prompt(&games, &state.db.list_wishlist()?, &today)
     } else {
-        ollama::system_prompt(&games)
+        ollama::system_prompt(&games, &recommend_prefs(&state.db)?)
     };
     let reply = engine
         .chat(&state.http, &system, chat_context(&history))
@@ -3725,6 +3766,7 @@ pub fn run() {
             sync_wishlists,
             add_wish,
             save_igdb_settings,
+            save_recommend_settings,
             save_tmdb_settings,
             add_item,
             delete_item,

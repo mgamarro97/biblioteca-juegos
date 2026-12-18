@@ -680,13 +680,17 @@ fn started(g: &GameView) -> bool {
 }
 
 /// Instrucciones y contexto del chat de juegos: el backlog y lo que más ha jugado.
-pub fn system_prompt(games: &[GameView]) -> String {
-    copilot_prompt(kinds::GAME, games)
+pub fn system_prompt(games: &[GameView], prefs: &crate::assistant::RecommendPrefs) -> String {
+    copilot_prompt(kinds::GAME, games, prefs)
 }
 
 /// Instrucciones y contexto con que el Copilot contesta preguntas: lo pendiente, lo que ya tiene
 /// empezado o terminado (que no se recomienda) y lo que más le ha gustado.
-pub fn copilot_prompt(kind: &str, games: &[GameView]) -> String {
+pub fn copilot_prompt(
+    kind: &str,
+    games: &[GameView],
+    prefs: &crate::assistant::RecommendPrefs,
+) -> String {
     // El nombre de la lista es el mismo en las instrucciones y en su cabecera: si no, el modelo no la encuentra.
     let (what, one, list) = match kind {
         k if k == kinds::SERIES => ("series", "serie", "POR VER"),
@@ -717,7 +721,10 @@ pub fn copilot_prompt(kind: &str, games: &[GameView]) -> String {
          TERMINADOS: ya los está jugando, los tiene en pausa, los terminó o los dejó. Para cada recomendación da una \
          razón corta basada en lo que te pide, en los géneros y en lo que más le ha gustado. Si te pide algo corto o \
          largo, usa lo que sepas de la duración típica. Si pregunta por su biblioteca, contesta con estos datos y no \
-         inventes nada. Si quiere cambiar algo, dile que lo pida tal cual («apunta X como pendiente», «borra Y»).\n\n",
+         inventes nada. Si quiere cambiar algo, dile que lo pida tal cual («apunta X como pendiente», «borra Y»). \
+         Cuando recomiendes, da {count} opciones en total, contando la menos conocida. {details}\n\n",
+        count = prefs.count,
+        details = crate::assistant::new_title_details(kind, &prefs.language),
         outside = if kind == kinds::GAME {
             format!(
                 "Recomienda sobre todo de la lista {list} (escribe su título tal cual aparece) y, si encaja mucho \
@@ -880,11 +887,14 @@ mod tests {
     fn prompt_lists_backlog_and_played() {
         let mut played = game("Hades", 3000, Some("completado"));
         played.tags = vec!["roguelike".into()];
-        let p = system_prompt(&[
-            game("Alan Wake 2", 0, Some("sin_empezar")),
-            played,
-            game("Tetris", 0, None),
-        ]);
+        let p = system_prompt(
+            &[
+                game("Alan Wake 2", 0, Some("sin_empezar")),
+                played,
+                game("Tetris", 0, None),
+            ],
+            &Default::default(),
+        );
         assert!(p.contains("BACKLOG (2 juegos)"));
         assert!(p.contains("- Alan Wake 2\n"));
         assert!(p.contains("- Hades · 50 h · completado · etiquetas: roguelike"));
@@ -898,7 +908,11 @@ mod tests {
         paused.kind = kinds::GAME.into();
         let mut serie = game("Andor", 0, Some("sin_empezar"));
         serie.kind = kinds::SERIES.into();
-        let p = copilot_prompt(kinds::GAME, &[game("Celeste", 0, None), paused, serie]);
+        let p = copilot_prompt(
+            kinds::GAME,
+            &[game("Celeste", 0, None), paused, serie],
+            &Default::default(),
+        );
         assert!(p.contains("BACKLOG (1 juegos):\n- Celeste\n"));
         assert!(p.contains("- Hades II (en pausa)"));
         assert!(!p.contains("Andor"));
@@ -909,6 +923,7 @@ mod tests {
                 a.kind = kinds::SERIES.into();
                 a
             }],
+            &Default::default(),
         );
         assert!(s.contains("POR VER (1 series):\n- Andor\n"));
         assert!(p.contains("de la lista BACKLOG") && s.contains("de la lista POR VER"));
