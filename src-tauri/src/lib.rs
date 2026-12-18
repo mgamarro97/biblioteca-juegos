@@ -1456,7 +1456,12 @@ async fn wish_details(
             }
         } else {
             match state.db.get_setting(KEY_TMDB)? {
-                Some(key) => Some(state.tmdb.rating(&state.http, &key, kind, m.igdb_id).await?),
+                Some(key) => Some(
+                    state
+                        .tmdb
+                        .rating(&state.http, &key, kind, m.igdb_id)
+                        .await?,
+                ),
                 None => None,
             }
         };

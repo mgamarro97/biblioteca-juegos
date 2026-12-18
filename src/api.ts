@@ -306,6 +306,10 @@ export interface Wish {
   onSteam?: boolean | null;
   /** Última modificación (segundos Unix), de solo lectura. */
   modifiedAt?: number | null;
+  /** Ficha de IGDB (juegos) o TMDB (series y películas): nota, descripción y vídeos. */
+  meta?: GameMeta | null;
+  /** Duración según HowLongToBeat (juegos). */
+  hltb?: Hltb | null;
 }
 
 export interface Deal {
@@ -850,6 +854,10 @@ export const api = {
   pullOllamaModel: () => invoke<OllamaStatus>("pull_ollama_model"),
   saveOllamaSearchKey: (key: string) => invoke<void>("save_ollama_search_key", { key }),
   refreshHltb: (k: Key) => invoke<boolean>("refresh_hltb", { ...k }),
+  /** Busca la ficha (y la nota) de los deseados que no tienen; devuelve cuántas ha encontrado. */
+  fetchWishMeta: (kind: Kind) => invoke<number>("fetch_wish_meta", { kind }),
+  /** Lo que falta en la ficha de un deseado al abrirla: ficha, nota y duración. */
+  wishDetails: (k: Key) => invoke<void>("wish_details", { ...k }),
   refreshItem: (k: Key) =>
     invoke<{ updated: string[]; missing: string[]; suggestedTitle?: string | null }>("refresh_item", { ...k }),
   renameItem: (k: Key, title: string) => invoke<void>("rename_item", { ...k, title }),

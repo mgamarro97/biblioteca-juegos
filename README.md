@@ -50,6 +50,9 @@ No lanza ni instala juegos. Todo se guarda en local, en una base SQLite dentro d
 **Pendientes y deseados**
 - Filtro **Pendientes** en la Biblioteca de juegos (lo que antes era la pestaña Backlog): juegos sin empezar y de tienda sin estado ni horas.
 - **Deseados** de Steam y propios, con los precios más bajos de **gg.deals** en tienda oficial y en keyshop, el mínimo histórico, y un **!** en los juegos de PC que no están en Steam.
+- Cada deseado tiene su **ficha** (tráileres, nota, descripción, tienda y precio o dónde verla, fecha de salida y
+  duración de HowLongToBeat) y la lista se ordena por prioridad, nota, precio, fecha de lanzamiento, nombre o última
+  modificación, en los dos sentidos.
 - Un chat en Deseados, "¿Cuál me pillo?", que te ayuda a decidir qué comprar.
 - Los chats guardan sus conversaciones en la base local: no se pierden al cerrar la app y puedes volver a las anteriores.
 

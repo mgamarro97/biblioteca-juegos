@@ -450,48 +450,11 @@ export default function GameDetail({ kind, game, onClose, onChanged, onItemChang
 
       {isGame && (
         <DetailSection title="Duración">
-          <HltbBox game={game} k={k} onChanged={() => onItemChanged(k)} onError={onError} />
+          <HltbBox hltb={game.hltb} k={k} onChanged={() => onItemChanged(k)} onError={onError} />
         </DetailSection>
       )}
 
-      {!isGame && (
-        <div className="watch-box">
-          <div className="watch-head">
-            <strong>Dónde verla</strong>
-          </div>
-          {!game.watch && <p className="hint">Sin datos todavía. Pulsa Actualizar todo.</p>}
-          {game.watch && (
-            <>
-              {[
-                ["Suscripción", game.watch.flatrate],
-                ["Gratis", game.watch.free],
-                ["Alquiler", game.watch.rent],
-                ["Compra", game.watch.buy],
-              ].map(([label, list]) =>
-                (list as string[]).length ? (
-                  <p key={label as string}>
-                    <span className="hint">{label as string}:</span> {(list as string[]).join(", ")}
-                  </p>
-                ) : null,
-              )}
-              {!game.watch.flatrate.length && !game.watch.free.length && !game.watch.rent.length && !game.watch.buy.length && (
-                <p className="hint">No está disponible en ningún servicio en {game.watch.country}.</p>
-              )}
-              <p className="hint small">
-                {game.watch.link && (
-                  <a href="#" onClick={(e) => (e.preventDefault(), openExternal(game.watch!.link!))}>
-                    Ver enlaces
-                  </a>
-                )}{" "}
-                {game.watch.source === "busqueda"
-                  ? "Según una búsqueda web resumida por el modelo local, el"
-                  : "Datos de JustWatch vía TMDB, actualizados el"}{" "}
-                {new Date(game.watch.updatedAt * 1000).toLocaleDateString("es-ES")}.
-              </p>
-            </>
-          )}
-        </div>
-      )}
+      {!isGame && <WatchBox watch={game.watch} />}
 
       {/* Series y películas con ficha no tienen nada más que mostrar aquí: sin la sección vacía. */}
       {(isGame || !game.meta) && (
@@ -595,8 +558,50 @@ export default function GameDetail({ kind, game, onClose, onChanged, onItemChang
   );
 }
 
+/** Dónde ver una serie o película (JustWatch vía TMDB, o búsqueda web). */
+export function WatchBox({ watch }: { watch: Game["watch"] }) {
+  return (
+    <div className="watch-box">
+      <div className="watch-head">
+        <strong>Dónde verla</strong>
+      </div>
+      {!watch && <p className="hint">Sin datos todavía. Pulsa Actualizar todo.</p>}
+      {watch && (
+        <>
+          {[
+            ["Suscripción", watch.flatrate],
+            ["Gratis", watch.free],
+            ["Alquiler", watch.rent],
+            ["Compra", watch.buy],
+          ].map(([label, list]) =>
+            (list as string[]).length ? (
+              <p key={label as string}>
+                <span className="hint">{label as string}:</span> {(list as string[]).join(", ")}
+              </p>
+            ) : null,
+          )}
+          {!watch.flatrate.length && !watch.free.length && !watch.rent.length && !watch.buy.length && (
+            <p className="hint">No está disponible en ningún servicio en {watch.country}.</p>
+          )}
+          <p className="hint small">
+            {watch.link && (
+              <a href="#" onClick={(e) => (e.preventDefault(), openExternal(watch!.link!))}>
+                Ver enlaces
+              </a>
+            )}{" "}
+            {watch.source === "busqueda"
+              ? "Según una búsqueda web resumida por el modelo local, el"
+              : "Datos de JustWatch vía TMDB, actualizados el"}{" "}
+            {new Date(watch.updatedAt * 1000).toLocaleDateString("es-ES")}.
+          </p>
+        </>
+      )}
+    </div>
+  );
+}
+
 /** Bloque con título dentro de la ficha. */
-function DetailSection({ title, children }: { title: string; children: React.ReactNode }) {
+export function DetailSection({ title, children }: { title: string; children: React.ReactNode }) {
   return (
     <section className="detail-section">
       <h3>{title}</h3>
@@ -605,21 +610,21 @@ function DetailSection({ title, children }: { title: string; children: React.Rea
   );
 }
 
-/** Duración según HowLongToBeat, con tus horas al lado para ver cuánto te queda. */
-function HltbBox({
-  game,
+/** Duración según HowLongToBeat. */
+export function HltbBox({
+  hltb,
   k,
   onChanged,
   onError,
 }: {
-  game: Game;
+  hltb: Game["hltb"];
   k: { platform: string; externalId: string };
   onChanged: () => Promise<void>;
   onError: (e: string) => void;
 }) {
   const [busy, setBusy] = useState(false);
   const [notFound, setNotFound] = useState(false);
-  const h = game.hltb;
+  const h = hltb;
   const find = async () => {
     setBusy(true);
     try {

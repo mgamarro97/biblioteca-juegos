@@ -164,6 +164,10 @@ PS2, PS3, GBA, NDS, 3DS, Wii y Switch. Es gratis. También da la nota media de p
 de cada juego y con la que el Copilot ordena sus recomendaciones. En las fichas guardadas antes de tener la nota,
 pulsa **Actualizar todo** en la ficha o **Buscar fichas** en Ajustes para traerla.
 
+Los **deseados** también usan la ficha (con TMDB en series y películas): se busca sola al abrir uno, al pulsar
+**Sincronizar deseados** (o **Actualizar dónde verlo**) y al ordenar por nota. Los que no aparecen con el mismo nombre
+no se vuelven a buscar hasta pasado un mes; para esos, **Actualizar todo** en su ficha.
+
 1. Necesitas una cuenta de Twitch con la verificación en dos pasos activada
    (<https://www.twitch.tv/settings/security>).
 2. Crea una aplicación en <https://dev.twitch.tv/console/apps/create>:
