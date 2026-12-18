@@ -54,6 +54,8 @@ Lo que ha ido cambiando en Media Tracker, de lo más nuevo a lo más antiguo.
 - Para sumar horas basta con una sola casilla.
 - Años plegables en la biblioteca y pestañas de categoría (Ctrl+1, Ctrl+2, Ctrl+3).
 - **Wii** en la lista de consolas, también al leer las fichas de IGDB.
+- Al abrir la ficha de un elemento, **la lista ya no se desplaza**: la tarjeta pulsada se queda donde estaba.
+- La etiqueta **Early access** va sobre la portada de la tarjeta, y también sale en los juegos de tu biblioteca de Steam.
 
 ### Fichas
 - **Doble clic en el nombre** de la ficha para cambiarlo.

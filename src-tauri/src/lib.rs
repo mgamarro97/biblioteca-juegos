@@ -290,6 +290,7 @@ async fn sync_steam_now(state: &AppState) -> AppResult<SyncResult> {
         Err(e) => (0, Some(e.to_string())),
     };
     update_wish_dates(state).await;
+    update_library_early_access(state).await;
     state
         .db
         .set_setting(KEY_STEAM_SYNC, &db::now().to_string())?;
@@ -1183,6 +1184,38 @@ async fn update_wish_dates(state: &AppState) {
             let _ = search_trailer(state, &platform, &id).await;
         })
         .buffer_unordered(2)
+        .for_each(|_| async {})
+        .await;
+}
+
+/// Juegos de Steam de la biblioteca que hay que mirar en la tienda: los que nunca se han mirado y los que
+/// siguen en early access (por si ya salió la 1.0). Los que ya tienen versión completa no vuelven a mirarse.
+fn early_access_due(games: &[db::GameView], max: usize) -> Vec<String> {
+    games
+        .iter()
+        .filter(|g| g.platform == steam::PLATFORM && g.early_access != Some(false))
+        .map(|g| g.external_id.clone())
+        .take(max)
+        .collect()
+}
+
+/// Marca en la biblioteca los juegos de Steam que siguen en early access, con la tienda de Steam.
+/// Pocas peticiones a la vez y un tope por sincronización: el resto se mira en la siguiente.
+async fn update_library_early_access(state: &AppState) {
+    use futures_util::stream::{self, StreamExt};
+    let Ok(games) = state.db.list_games() else {
+        return;
+    };
+    stream::iter(early_access_due(&games, 120))
+        .map(|id| async move {
+            // Si la tienda falla o no tiene la ficha, se deja sin saber y se reintenta otro día.
+            if let Ok(Some(info)) = steam::store_info(&state.http, &id).await {
+                let _ = state
+                    .db
+                    .set_early_access(steam::PLATFORM, &id, Some(info.early_access));
+            }
+        })
+        .buffer_unordered(3)
         .for_each(|_| async {})
         .await;
 }

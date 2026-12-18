@@ -73,6 +73,22 @@ pub fn group(games: Vec<GameView>) -> Vec<GameView> {
         merged.insert(primary, sources);
     }
     let mut ach_complete: HashMap<usize, crate::db::Achievements> = HashMap::new();
+    // El early access lo sabe la tienda que lo ha mirado (Steam), aunque mande otra.
+    let mut early: HashMap<usize, Option<bool>> = HashMap::new();
+    for (p, sources) in &merged {
+        let flags: Vec<bool> = sources
+            .iter()
+            .filter_map(|s| {
+                games
+                    .iter()
+                    .find(|g| g.platform == s.platform && g.external_id == s.external_id)
+                    .and_then(|g| g.early_access)
+            })
+            .collect();
+        if !flags.is_empty() {
+            early.insert(*p, Some(flags.contains(&true)));
+        }
+    }
     for (p, sources) in &merged {
         // Si en alguna tienda tiene todos los logros, cuenta.
         for s in sources {
@@ -96,6 +112,9 @@ pub fn group(games: Vec<GameView>) -> Vec<GameView> {
                 g.last_played = sources.iter().filter_map(|s| s.last_played).max();
                 if let Some(a) = ach_complete.remove(&i) {
                     g.achievements = Some(a);
+                }
+                if let Some(ea) = early.remove(&i) {
+                    g.early_access = ea;
                 }
                 g.sources = sources;
             }
@@ -165,5 +184,17 @@ mod tests {
             out.iter()
                 .any(|g| crate::kinds::is_excel_platform(&g.platform) && g.sources.is_empty())
         );
+    }
+
+    #[test]
+    fn el_early_access_de_steam_llega_aunque_mande_otra_tienda() {
+        let mut steam = game("steam", "1", "Hades II", 600);
+        steam.early_access = Some(true);
+        let mut psn = game("psn", "p1", "Hades II", 300);
+        psn.status = Some("jugando".into());
+        let out = group(vec![steam, psn]);
+        assert_eq!(out.len(), 1);
+        assert_eq!(out[0].platform, "psn");
+        assert_eq!(out[0].early_access, Some(true));
     }
 }

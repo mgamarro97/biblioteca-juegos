@@ -152,6 +152,15 @@ export function ReleaseLabel({ date, kind, earlyAccess, compact }: ReleaseProps)
   const text = formatRelease(date);
   const upcoming = isUpcoming(date);
   if (kind === "juego" && earlyAccess) {
+    // En las tarjetas la etiqueta va sobre la portada (EarlyAccessBadge): aquí solo la fecha de la 1.0.
+    if (compact) {
+      if (!text || !upcoming) return null;
+      return (
+        <span className="release upcoming">
+          1.0 {date!.split("-").length === 3 ? "el" : "en"} {text}
+        </span>
+      );
+    }
     // Sin versión 1.0 todavía: cuenta como no salido.
     return (
       <span className="release upcoming early">
@@ -167,6 +176,16 @@ export function ReleaseLabel({ date, kind, earlyAccess, compact }: ReleaseProps)
   return (
     <span className={upcoming ? "release upcoming" : "release"}>
       {verb} {prep} {text}
+    </span>
+  );
+}
+
+/** Etiqueta de early access sobre la portada de una tarjeta, para que la tarjeta no crezca. */
+export function EarlyAccessBadge({ kind, earlyAccess }: { kind: Kind; earlyAccess?: boolean | null }) {
+  if (kind !== "juego" || !earlyAccess) return null;
+  return (
+    <span className="early-badge" title="Sigue en early access: aún sin versión 1.0">
+      Early access
     </span>
   );
 }

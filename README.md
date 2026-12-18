@@ -26,7 +26,8 @@ No lanza ni instala juegos. Todo se guarda en local, en una base SQLite dentro d
   parecidas para elegir con un clic.
 - Tráileres de YouTube (primero el oficial de IGDB o TMDB; si se busca en la web, se comprueba que el vídeo sea de ese
   título) y fecha de salida; los early access cuentan como no salidos hasta la 1.0. En deseados, la fecha
-  de salida y la de la 1.0 de los early access se rellenan solas al sincronizar. En los juegos con ficha de IGDB,
+  de salida y la de la 1.0 de los early access se rellenan solas al sincronizar; los juegos de tu biblioteca de Steam
+  se marcan como early access también al sincronizar. En los juegos con ficha de IGDB,
   sus tráileres y vídeos se muestran en un carrusel en la ficha.
 - Filtros con casillas por plataforma, consola, servicio, estado y etiqueta: empiezan con todo marcado, se
   desmarca lo que no quieres ver, **Marcar todo** lo recupera y **solo** (al pasar el ratón) deja una única opción.
