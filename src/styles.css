@@ -308,8 +308,6 @@ button.danger { border-color: #7a3a3a; color: #f0a0a0; align-self: flex-start; }
 .assistant-actions { margin: 0; padding: 0; list-style: none; display: flex; flex-direction: column; gap: 4px; }
 .copilot .actions { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; margin-top: 8px; }
 .copilot .chat-input textarea:disabled { opacity: 0.6; }
-.pending-toggle.on { background: var(--kind); color: #0f1115; border-color: var(--kind); }
-.pending-toggle.on .count { color: inherit; }
 .banner.update { background: #1f3350; cursor: default; }
 .banner.update button { margin-left: 6px; padding: 2px 10px; }
 .topbar-actions { margin-left: auto; display: flex; align-items: center; gap: 4px; position: relative; }

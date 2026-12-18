@@ -46,6 +46,9 @@ Lo que ha ido cambiando en Media Tracker, de lo más nuevo a lo más antiguo.
 - **Novedades**: este registro de cambios, en un icono nuevo al lado de Ajustes.
 
 ### Biblioteca
+- Nueva pestaña **Pendientes** en Juegos con lo que tienes pendiente o en pausa: sale de la Biblioteca y vuelve a ella al cambiarle el estado. Sustituye al filtro «Pendientes».
+- Las tarjetas de juegos ya **no muestran el estado**: lo tienes en la ficha.
+- El estado «Juego como servicio» pasa a llamarse **Pozo de horas**.
 - La **nota** va ahora sobre la portada, arriba a la derecha, en todas las tarjetas: Biblioteca, Deseados y el inicio. Ya no hace falta ordenar por nota para verla.
 - Nuevo estado **Al día** para series: las has visto enteras y esperas capítulos nuevos. Siguen avisándote de los capítulos nuevos y, si ves uno con el +1, vuelven a «Viendo».
 - Nueva pestaña **Watchlist** en Series y Pelis: arriba, por fecha, lo que aún no se ha estrenado y las series con capítulos o temporada nueva anunciados que no estás viendo ahora; debajo, todo lo que tienes como **Pendiente**.

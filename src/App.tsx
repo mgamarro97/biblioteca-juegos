@@ -6,6 +6,7 @@ import {
   errorText,
   formatHours,
   Game,
+  inBacklog,
   Key,
   Kind,
   KINDS,
@@ -28,9 +29,9 @@ import AlertsBell from "./components/AlertsBell";
 import Changelog from "./components/Changelog";
 import { Pane } from "./components/KeepAlive";
 
-// El backlog ya no es una pestaña: es el filtro «Pendientes» de la Biblioteca.
+// Pendientes: solo juegos (pendientes, en pausa y de tienda sin estado ni horas); salen de la Biblioteca.
 // Watchlist: solo series y películas (estrenos, capítulos nuevos y lo pendiente).
-type Tab = "biblioteca" | "deseados" | "watchlist";
+type Tab = "biblioteca" | "pendientes" | "deseados" | "watchlist";
 // Inicio y Ajustes son pantallas comunes a toda la app; «categoria» es la de Juegos, Series o Pelis.
 type Screen = "inicio" | "categoria" | "ajustes";
 
@@ -70,7 +71,8 @@ export default function App() {
     }
   };
   // Ficha que abrir al llegar desde el panel de inicio (un objeto nuevo cada vez, aunque sea la misma).
-  const [openReq, setOpenReq] = useState<Partial<Record<Kind, { id: string }>>>({});
+  // Va por categoría y pestaña («juego:pendientes»): solo la pestaña a la que se salta abre la ficha.
+  const [openReq, setOpenReq] = useState<Partial<Record<string, { id: string }>>>({});
   // Vistas ya abiertas: se quedan montadas (ocultas) para no perder lo que tenías abierto en cada
   // categoría, la conversación de su Copilot ni una respuesta que esté llegando.
   const [opened, setOpened] = useState<Set<string>>(() => new Set());
@@ -111,8 +113,11 @@ export default function App() {
 
   const openFromHome = (t: OpenTarget) => {
     setKind(t.kind);
-    setTabByKind((m) => ({ ...m, [t.kind]: t.tab }));
-    if (t.id) setOpenReq((m) => ({ ...m, [t.kind]: { id: t.id! } }));
+    // Un juego pendiente o en pausa no está en la Biblioteca: se abre en su pestaña.
+    const g = t.id && t.kind === "juego" ? games.find((x) => `${x.platform}:${x.externalId}` === t.id) : null;
+    const tab: Tab = t.tab === "biblioteca" && g && inBacklog(g) ? "pendientes" : t.tab;
+    setTabByKind((m) => ({ ...m, [t.kind]: tab }));
+    if (t.id) setOpenReq((m) => ({ ...m, [`${t.kind}:${tab}`]: { id: t.id! } }));
   };
 
   // Ctrl+1, 2 y 3 cambian de categoría; Ctrl+0, el inicio.
@@ -202,10 +207,12 @@ export default function App() {
   // Películas: una sola pestaña, "Mi lista", con todas las películas.
   const hasWish = (k: Kind) => k !== "pelicula";
   const hasWatchlist = (k: Kind) => k !== "juego";
+  const hasPending = (k: Kind) => k === "juego";
   const tabOf = (k: Kind): Tab => {
     const t = tabByKind[k] ?? "biblioteca";
     if (t === "deseados" && !hasWish(k)) return "biblioteca";
     if (t === "watchlist" && !hasWatchlist(k)) return "biblioteca";
+    if (t === "pendientes" && !hasPending(k)) return "biblioteca";
     return t;
   };
   // Repartidos una vez por carga: las vistas ocultas no recalculan nada si no cambian sus datos.
@@ -225,6 +232,7 @@ export default function App() {
     () => Object.fromEntries(KINDS.map(({ id }) => [id, wishes.filter((w) => w.kind === id)])) as Record<Kind, Wish[]>,
     [wishes],
   );
+  const pendingCount = useMemo(() => byKind.juego.filter(inBacklog).length, [byKind]);
   const items = byKind[kind];
   const wished = wishesByKind[kind];
   const hasWishTab = hasWish(kind);
@@ -261,8 +269,13 @@ export default function App() {
         </div>
         <nav>
           <button className={activeTab === "biblioteca" ? "active" : ""} onClick={() => setTab("biblioteca")}>
-            {libraryLabel} <span className="count">{items.length}</span>
+            {libraryLabel} <span className="count">{items.length - (hasPending(kind) ? pendingCount : 0)}</span>
           </button>
+          {hasPending(kind) && (
+            <button className={activeTab === "pendientes" ? "active" : ""} onClick={() => setTab("pendientes")}>
+              Pendientes <span className="count">{pendingCount}</span>
+            </button>
+          )}
           {hasWishTab && (
             <button className={activeTab === "deseados" ? "active" : ""} onClick={() => setTab("deseados")}>
               {wishLabel} <span className="count">{wished.length}</span>
@@ -336,10 +349,23 @@ export default function App() {
                       onChanged={reload}
                       onItemChanged={reloadOne}
                       onError={setError}
-                      openRequest={openReq[k] ?? null}
+                      openRequest={openReq[`${k}:biblioteca`] ?? null}
                     />
                     <Copilot kind={k} onChanged={reload} />
                   </div>
+                </Pane>
+              )}
+              {hasPending(k) && isOpened(k, "pendientes") && (
+                <Pane active={tabOf(k) === "pendientes"}>
+                  <Library
+                    kind={k}
+                    games={own}
+                    onChanged={reload}
+                    onItemChanged={reloadOne}
+                    onError={setError}
+                    openRequest={openReq[`${k}:pendientes`] ?? null}
+                    pending
+                  />
                 </Pane>
               )}
               {hasWatchlist(k) && isOpened(k, "watchlist") && (
