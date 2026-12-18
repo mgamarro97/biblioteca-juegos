@@ -189,6 +189,25 @@ pub fn pick_best<'a>(
     same_name.into_iter().next()
 }
 
+/// Nombre que proponer al usuario tras actualizar la ficha, o None si el suyo ya vale. Cualquier
+/// nombre de la ficha (también en inglés u otro idioma) es válido; solo se propone corregir
+/// mayúsculas y signos de ese mismo nombre, o el nombre oficial si el suyo no es ninguno.
+pub fn suggested_title(meta: &GameMeta, title: &str) -> Option<String> {
+    let key = normalize_title(title);
+    let name = std::iter::once(&meta.name)
+        .chain(&meta.aliases)
+        .find(|n| normalize_title(n) == key)
+        .unwrap_or(&meta.name)
+        .trim();
+    (!name.is_empty() && name != title.trim()).then(|| name.to_owned())
+}
+
+/// ¿El título del usuario es uno de los otros nombres de la ficha (no el principal)?
+pub fn is_alias(meta: &GameMeta, title: &str) -> bool {
+    let key = normalize_title(title);
+    normalize_title(&meta.name) != key && meta.aliases.iter().any(|a| normalize_title(a) == key)
+}
+
 /// Para cuando el usuario pide arreglar una ficha: primero la coincidencia exacta; si no, la más
 /// parecida («Frieren» en «Frieren: Más allá del final del viaje»); y si se buscó por el nombre
 /// oficial (`trust_first`), el primer resultado, que es el más popular.
@@ -405,6 +424,37 @@ mod tests {
                 .igdb_id,
             6
         );
+    }
+
+    #[test]
+    fn other_names_are_valid_titles() {
+        let meta = GameMeta {
+            igdb_id: 7,
+            name: "黄泉のツガイ".into(),
+            cover_url: None,
+            release_year: None,
+            release_date: None,
+            genres: Vec::new(),
+            summary: None,
+            platforms: Vec::new(),
+            aliases: vec!["Daemons of the Shadow Realm".into()],
+            videos: None,
+        };
+        // El nombre en inglés vale: no se propone cambiarlo.
+        assert_eq!(suggested_title(&meta, "Daemons of the Shadow Realm"), None);
+        assert!(is_alias(&meta, "daemons of the shadow realm"));
+        // Solo se corrigen mayúsculas y signos de ese mismo nombre.
+        assert_eq!(
+            suggested_title(&meta, "daemons of the shadow realm").as_deref(),
+            Some("Daemons of the Shadow Realm")
+        );
+        // Un nombre que no es ninguno de la ficha: se propone el oficial.
+        assert_eq!(
+            suggested_title(&meta, "Daemons").as_deref(),
+            Some("黄泉のツガイ")
+        );
+        assert!(!is_alias(&meta, "黄泉のツガイ"));
+        assert_eq!(suggested_title(&meta, "黄泉のツガイ"), None);
     }
 
     #[test]

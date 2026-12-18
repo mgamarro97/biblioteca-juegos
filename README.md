@@ -36,7 +36,7 @@ No lanza ni instala juegos. Todo se guarda en local, en una base SQLite dentro d
   plano), y al cerrar un juego de Steam o Epic en el PC se actualizan las horas de ese juego en unos minutos.
   Se puede apagar en Ajustes → Horas al día.
 - Orden por título, horas, año, **última vez jugado** (por defecto en juegos) o **última modificación**, que la app guarda sola.
-- **Actualizar todo** en cada ficha: busca de nuevo portada, tráiler, fecha y early access, y propone el nombre oficial si el tuyo no coincide.
+- **Actualizar todo** en cada ficha: busca de nuevo portada, tráiler, fecha y early access, y propone el nombre oficial si el tuyo no coincide con ninguno de la ficha (el nombre en inglés u otro idioma de la ficha también vale).
 - Quitar elementos de las vistas sin que vuelvan al sincronizar (se recuperan en Ajustes).
 - **Quitar varios de golpe**: en la biblioteca y el backlog, «Seleccionar» (o Ctrl+clic en una tarjeta) marca tarjetas; Mayús+clic marca un tramo y «Marcar todo lo que se ve» toma lo filtrado. Una barra abajo permite **cambiarles el estado** a la vez (al darlos por completados se pone el año actual a los que no tenían) o quitarlos tras confirmar, con las mismas reglas que de uno en uno.
 
