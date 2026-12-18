@@ -81,7 +81,15 @@ main { flex: 1; overflow: hidden; }
 .library.with-detail { grid-template-columns: 1fr 340px; }
 .list { overflow-y: auto; padding: 16px 20px; height: 100%; }
 .filters { display: flex; flex-wrap: wrap; gap: 8px; margin-bottom: 8px; align-items: center; }
-.filters input[type="search"] { min-width: 220px; flex: 1; }
+.search-box { position: relative; display: flex; min-width: 220px; flex: 1; }
+.search-box input { flex: 1; min-width: 0; padding-right: 28px; }
+/* La X nativa solo sale con el ratón encima: usamos la nuestra, siempre visible si hay texto. */
+.search-box input::-webkit-search-cancel-button { display: none; }
+.search-clear {
+  position: absolute; right: 4px; top: 50%; transform: translateY(-50%);
+  background: none; border: none; color: var(--muted); font-size: 18px; line-height: 1; padding: 0 4px; cursor: pointer;
+}
+.search-clear:hover { color: var(--text); }
 .check { display: flex; gap: 6px; align-items: center; color: var(--muted); }
 .summary { color: var(--muted); margin: 4px 0 12px; }
 
@@ -391,7 +399,7 @@ button.danger { border-color: #7a3a3a; color: #f0a0a0; align-self: flex-start; }
   background: linear-gradient(to top, rgba(8, 9, 12, .95) 0%, rgba(8, 9, 12, .75) 55%, transparent 100%);
 }
 .season-band small { font-size: 10px; font-weight: 600; letter-spacing: .06em; text-transform: uppercase; color: rgba(255, 255, 255, .75); }
-.editable-title { display: flex; align-items: flex-start; gap: 6px; }
+.editable-title { display: flex; align-items: flex-start; gap: 6px; cursor: text; }
 .editable-title .icon-btn { opacity: 0; font-size: 14px; padding: 2px 6px; transition: opacity .15s; }
 .editable-title:hover .icon-btn, .editable-title .icon-btn:focus-visible { opacity: 1; }
 .rename-form { display: flex; gap: 6px; margin: 8px 0; }
@@ -435,6 +443,12 @@ details.section { padding: 12px 16px; margin-bottom: 10px; }
 .device-code { font-family: ui-monospace, Consolas, monospace; font-size: 26px; letter-spacing: .18em; margin: 6px 0; user-select: all; }
 .hours-breakdown { list-style: none; margin: 0 0 8px; padding: 0; display: grid; gap: 4px; font-size: 13px; }
 .hours-breakdown li { display: flex; gap: 8px; align-items: center; }
+.meta-choices { display: flex; flex-direction: column; gap: 6px; margin: 6px 0 2px 18px; }
+.meta-choices ul { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: 4px; }
+.meta-choices li button { display: flex; align-items: center; gap: 10px; width: 100%; text-align: left; padding: 4px 8px; }
+.meta-choices li img, .meta-choices li .thumb { width: 32px; height: 43px; object-fit: cover; border-radius: 3px; background: var(--panel); flex-shrink: 0; }
+.meta-choices li span { display: flex; flex-direction: column; min-width: 0; }
+.meta-choices button.link { align-self: flex-start; background: none; border: none; color: var(--accent); padding: 0; font-size: 12px; }
 .assistant-candidates { display: flex; flex-wrap: wrap; gap: 6px; align-items: center; margin: 6px 0 2px 18px; }
 .assistant-candidates button { font-size: 12px; padding: 3px 8px; }
 .assistant-candidates button.link { background: none; border: none; color: var(--accent); }

@@ -9,6 +9,7 @@ Lo que ha ido cambiando en Media Tracker, de lo más nuevo a lo más antiguo.
 - Recuerda lo hablado: «recomiéndame algo como Hades» y luego «apunta el segundo».
 - Le puedes preguntar **a qué jugar**: tira de tus pendientes y de juegos que aún no tienes, nunca de lo que ya está en curso, en pausa, completado o abandonado.
 - La pestaña Backlog pasa a ser el filtro **Pendientes** de la Biblioteca.
+- Si dices que un título **no muestra datos** o tiene la portada de otro, te enseña fichas parecidas de IGDB o TMDB para que elijas la buena antes de cambiar nada.
 - **Cada categoría sigue como la dejaste**: si tienes una ficha abierta en Series y vas a Pelis o al inicio, al volver sigue ahí, con su scroll y su filtro.
 - Las recomendaciones salen **de mayor a menor nota media** entre prensa y usuarios (en juegos, la nota de IGDB junto al título) y siempre traen, al final, una **💎 menos conocida**.
 - En Series y Pelis te recomienda también lo que aún no tienes en tus listas si encaja mucho contigo.
@@ -31,6 +32,7 @@ Lo que ha ido cambiando en Media Tracker, de lo más nuevo a lo más antiguo.
 - **Novedades**: este registro de cambios, en un icono nuevo al lado de Ajustes.
 
 ### Biblioteca
+- La **X de la búsqueda** se ve siempre que hay algo escrito, sin tener que pasar el ratón por encima (también en Deseados).
 - **Selección múltiple**: con «Seleccionar» (o Ctrl+clic) marca varias tarjetas y **cámbiales el estado** o **quítalas** de golpe.
 - **Jugar** a los juegos instalados de Steam y Epic desde la tarjeta o la ficha, con un filtro «Instalados».
 - Los juegos de Steam con todos los logros pasan solos a **«Completado al 100%»**.
@@ -47,6 +49,7 @@ Lo que ha ido cambiando en Media Tracker, de lo más nuevo a lo más antiguo.
 - **Wii** en la lista de consolas, también al leer las fichas de IGDB.
 
 ### Fichas
+- **Doble clic en el nombre** de la ficha para cambiarlo.
 - Ficha ordenada por secciones: progreso, duración, dónde ver, tráiler, sobre el juego y notas.
 - **Duración de HowLongToBeat** en la ficha de cada juego.
 - **Tráileres y vídeos de IGDB** en un carrusel dentro de la ficha.
@@ -72,9 +75,11 @@ Lo que ha ido cambiando en Media Tracker, de lo más nuevo a lo más antiguo.
 
 ### Ajustes y arreglos
 - Nuevas tiendas: **EA App** (juegos y horas) y **Ubisoft Connect** (juegos, y horas en los que las guardan).
+- Conectar **Ubisoft** ya no se queda en una página de error al terminar de iniciar sesión, y si EA no devuelve tus juegos la app te dice por qué.
 - Ajustes es una sola pantalla común para toda la app.
 - Nintendo vuelve a leer el historial desde su dirección nueva y explica mejor los fallos de conexión.
 - Actualizar la app ya no deja el instalador esperando.
+- **Solo una app abierta**: si la abres mientras se instala una actualización, espera a que el instalador abra la versión nueva en vez de abrir la vieja.
 - Los tráileres encontrados no se pierden al pulsar «Actualizar todo».
 - Gemini ya no confunde un rechazo sin detalles con el cupo agotado.
 - En Ajustes → Actualizaciones ves cuántas **consultas a GitHub** te quedan esta hora y cuándo se renuevan.

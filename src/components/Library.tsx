@@ -44,6 +44,7 @@ import MultiFilter, { CheckFilter, passes } from "./MultiFilter";
 import { useIncremental } from "../hooks/useIncremental";
 import { playGame, useInstalled } from "../hooks/useInstalled";
 import { notify } from "./Notice";
+import { SearchBox } from "./SearchBox";
 
 /** Opción «Sin…» de los filtros de casillas (no choca con ningún valor real). */
 const NONE = "_none";
@@ -491,12 +492,7 @@ export default function Library({
       <section className="list" ref={listRef}>
         <div className="list-head">
           <div className="filters">
-            <input
-              type="search"
-              placeholder="Buscar…"
-              value={query}
-              onChange={(e) => setQuery(e.target.value)}
-            />
+            <SearchBox value={query} onChange={setQuery} />
             {platforms.length > 1 && (
               <CheckFilter
                 label="Plataformas"

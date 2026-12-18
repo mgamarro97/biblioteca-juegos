@@ -84,6 +84,10 @@ pub struct Action {
     /// En answer: la respuesta del Copilot, en texto.
     #[serde(default)]
     pub reply: Option<String>,
+    /// En update con refetch: fichas de IGDB o TMDB con un nombre igual o parecido, para que el
+    /// usuario elija la buena antes de cambiar nada.
+    #[serde(default)]
+    pub meta_choices: Vec<crate::db::GameMeta>,
 }
 
 /// Un título recomendado. Si ya está en la biblioteca (pendiente), `owned` dice cuál.
@@ -779,6 +783,53 @@ pub fn similarity(query: &str, name: &str) -> f64 {
 }
 
 /// Hasta `max` elementos del mismo tipo con nombre (o nombre oficial) parecido, de más a menos.
+/// Búsquedas para encontrar la ficha de un título que no muestra datos: el nombre oficial que
+/// propone el modelo, el guardado y, por si es un nombre raro o de fan, versiones más cortas
+/// (sin subtítulo y quitando palabras del final).
+pub fn meta_queries(title: &str, search_title: Option<&str>) -> Vec<String> {
+    let mut out: Vec<String> = Vec::new();
+    let mut push = |q: &str| {
+        let q = q.trim().trim_end_matches([':', '-', '–', ',']).trim();
+        if q.chars().count() >= 3 && !out.iter().any(|o| o.eq_ignore_ascii_case(q)) {
+            out.push(q.to_owned());
+        }
+    };
+    if let Some(t) = search_title {
+        push(t);
+    }
+    push(title);
+    if let Some((head, _)) = title.split_once([':', '-', '–', '(']) {
+        push(head);
+    }
+    let words: Vec<&str> = title.split_whitespace().collect();
+    for n in (1..words.len()).rev().take(2) {
+        push(&words[..n].join(" "));
+    }
+    out.truncate(4);
+    out
+}
+
+/// Ordena las fichas encontradas de más a menos parecidas al título y quita repetidas.
+pub fn rank_meta_choices(
+    title: &str,
+    found: Vec<crate::db::GameMeta>,
+    max: usize,
+) -> Vec<crate::db::GameMeta> {
+    let mut scored: Vec<(f64, crate::db::GameMeta)> = Vec::new();
+    for m in found {
+        if scored.iter().any(|(_, x)| x.igdb_id == m.igdb_id) {
+            continue;
+        }
+        let best = std::iter::once(m.name.as_str())
+            .chain(m.aliases.iter().map(String::as_str))
+            .map(|n| similarity(title, n))
+            .fold(0.0, f64::max);
+        scored.push((best, m));
+    }
+    scored.sort_by(|a, b| b.0.total_cmp(&a.0));
+    scored.into_iter().take(max).map(|(_, m)| m).collect()
+}
+
 pub fn similar<'a>(
     kind: &str,
     title: &str,
@@ -914,6 +965,7 @@ fn resolve(kind: &str, a: RawAction, library: &[GameView]) -> Action {
         candidates: Vec::new(),
         recommendations: Vec::new(),
         reply: None,
+        meta_choices: Vec::new(),
     };
     let changes = describe(kind, &out.fields);
     let with_changes = |s: String| {
@@ -1423,6 +1475,52 @@ mod tests {
         assert!(p.contains("Copilot: mensaje 11\n"));
         assert!(p.ends_with("MENSAJE DE MARIO:\napúntalo\n"));
         assert!(!prompt(kinds::GAME, "hola", &[], &[], 2026).contains("CONVERSACIÓN"));
+    }
+
+    #[test]
+    fn meta_queries_shorten_odd_names() {
+        assert_eq!(
+            meta_queries("Pokémon Infinite Fusions", None),
+            vec!["Pokémon Infinite Fusions", "Pokémon Infinite", "Pokémon"]
+        );
+        assert_eq!(
+            meta_queries("Frieren", Some("Frieren: Beyond Journey's End")),
+            vec!["Frieren: Beyond Journey's End", "Frieren"]
+        );
+        assert_eq!(
+            meta_queries("Zelda: Tears of the Kingdom", None),
+            vec![
+                "Zelda: Tears of the Kingdom",
+                "Zelda",
+                "Zelda: Tears of the",
+                "Zelda: Tears of"
+            ]
+        );
+    }
+
+    #[test]
+    fn meta_choices_ranked_by_name() {
+        let meta = |id: i64, name: &str| {
+            let mut m: crate::db::GameMeta = serde_json::from_value(serde_json::json!({
+                "igdbId": id, "name": name, "coverUrl": null, "releaseYear": null,
+                "genres": [], "summary": null, "platforms": []
+            }))
+            .unwrap();
+            m.aliases = Vec::new();
+            m
+        };
+        let ranked = rank_meta_choices(
+            "Pokémon Infinite Fusion",
+            vec![
+                meta(1, "Pokémon Red"),
+                meta(2, "Pokémon Infinite Fusion"),
+                meta(2, "Pokémon Infinite Fusion"),
+                meta(3, "Pokémon Infinite Fusion Remix"),
+            ],
+            2,
+        );
+        let ids: Vec<i64> = ranked.iter().map(|m| m.igdb_id).collect();
+        assert_eq!(ids, vec![2, 3]);
     }
 
     #[test]

@@ -277,9 +277,72 @@ pub fn launch_installer(path: &std::path::Path) -> AppResult<()> {
     Ok(())
 }
 
+/// Versión que instala un instalador de Media Tracker, sacada de su nombre: el que descarga la
+/// app («media-tracker-0.3.182-…-setup.exe») o el de GitHub («Media Tracker_0.3.182_x64-setup.exe»).
+fn installer_version(name: &str) -> Option<(u64, u64, u64)> {
+    let name = name.to_lowercase();
+    let ours = name.starts_with("media-tracker-") || name.starts_with("media tracker_");
+    if !ours || !name.ends_with("-setup.exe") {
+        return None;
+    }
+    let re = regex_lite::Regex::new(r"\d+\.\d+\.\d+").ok()?;
+    re.find(&name).map(|m| parse_version(m.as_str()))
+}
+
+/// Versión más nueva que `current` que se está instalando ahora, si hay alguna.
+///
+/// Si se abre la versión vieja a mitad de la actualización, ocupa el programa que el instalador
+/// tiene que sustituir (y este se queda parado) y además habría dos apps al acabar, porque el
+/// instalador abre la nueva. La que abre el instalador es igual o más nueva, así que esa sí arranca.
+pub fn newer_installer_running(current: &str) -> Option<String> {
+    use sysinfo::{ProcessRefreshKind, ProcessesToUpdate, System};
+    let mut sys = System::new().ok()?;
+    sys.refresh_processes_specifics(ProcessesToUpdate::All, true, ProcessRefreshKind::nothing());
+    let current = parse_version(current);
+    sys.processes()
+        .values()
+        .filter_map(|p| installer_version(&p.name().to_string_lossy()))
+        .filter(|v| *v > current)
+        .max()
+        .map(|(a, b, c)| format!("{a}.{b}.{c}"))
+}
+
+/// Explica por qué no se abre la app, para que no parezca que está rota.
+pub fn tell_installing(version: &str) {
+    let text = format!(
+        "Se está instalando Media Tracker {version}. Se abrirá sola al terminar.\n\n\
+         Si cerraste el instalador, vuelve a abrir la app."
+    );
+    #[cfg(windows)]
+    {
+        let _ = rfd::MessageDialog::new()
+            .set_title("Media Tracker")
+            .set_description(&text)
+            .set_level(rfd::MessageLevel::Info)
+            .set_buttons(rfd::MessageButtons::Ok)
+            .show();
+    }
+    #[cfg(not(windows))]
+    eprintln!("{text}");
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
+    #[test]
+    fn reads_the_installer_version() {
+        assert_eq!(
+            installer_version("media-tracker-0.3.182-1797546772-setup.exe"),
+            Some((0, 3, 182))
+        );
+        assert_eq!(
+            installer_version("Media Tracker_0.3.113_x64-setup.exe"),
+            Some((0, 3, 113))
+        );
+        // Otros instaladores o la propia app no cuentan.
+        assert_eq!(installer_version("Steam-1.2.3-setup.exe"), None);
+        assert_eq!(installer_version("media-tracker.exe"), None);
+    }
 
     #[test]
     fn versions() {

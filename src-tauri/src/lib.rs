@@ -762,6 +762,7 @@ async fn connect_ea(app: tauri::AppHandle, state: State<'_, AppState>) -> AppRes
                 (login_window::is_capture(u) || u.as_str().starts_with(ea::REDIRECT))
                     && ea::token_from_url(u.as_str()).is_some()
             },
+            ready: None,
         },
     )
     .await?;
@@ -831,11 +832,12 @@ async fn connect_ubisoft(app: tauri::AppHandle, state: State<'_, AppState>) -> A
             label: "login-ubisoft",
             title: "Iniciar sesión en Ubisoft Connect",
             url: ubisoft::login_url(),
-            scripts: vec![(
-                ubisoft::READY_URL.to_owned(),
-                ubisoft::capture_js(login_window::CAPTURE),
-            )],
+            scripts: Vec::new(),
             done: login_window::is_capture,
+            ready: Some((
+                ubisoft::is_ready,
+                ubisoft::capture_js(login_window::CAPTURE),
+            )),
         },
     )
     .await?;
@@ -3165,7 +3167,7 @@ async fn assistant_plan(
         client_id,
         secret,
     });
-    assistant::interpret(
+    let mut actions = assistant::interpret(
         &state.http,
         &engine,
         kind,
@@ -3175,7 +3177,44 @@ async fn assistant_plan(
         year,
         igdb.as_ref(),
     )
-    .await
+    .await?;
+    // «No muestra datos», «la portada es de otro»: antes de cambiar nada se buscan fichas con un nombre
+    // igual o parecido y el usuario elige la buena.
+    for a in actions.iter_mut() {
+        if a.action == "update"
+            && a.fields.refetch
+            && a.error.is_none()
+            && let Some(t) = &a.target
+        {
+            a.meta_choices =
+                meta_choices(&state, kind, &t.title, a.fields.search_title.as_deref()).await;
+        }
+    }
+    Ok(actions)
+}
+
+/// Cuántas fichas parecidas se proponen como mucho.
+const META_CHOICES: usize = 6;
+
+/// Fichas de IGDB (juegos) o TMDB (series y películas) con un nombre igual o parecido. Sin conexión
+/// a esos servicios o sin resultados, lista vacía: el Copilot busca la ficha como siempre.
+async fn meta_choices(
+    state: &AppState,
+    kind: &str,
+    title: &str,
+    search_title: Option<&str>,
+) -> Vec<GameMeta> {
+    let mut found = Vec::new();
+    // Una a una y parando pronto: son pocas peticiones y casi siempre basta la primera.
+    for q in assistant::meta_queries(title, search_title) {
+        if let Ok(list) = search_any(state, kind, &q, false).await {
+            found.extend(list);
+        }
+        if found.len() >= META_CHOICES {
+            break;
+        }
+    }
+    assistant::rank_meta_choices(search_title.unwrap_or(title), found, META_CHOICES)
 }
 
 #[derive(Serialize)]
@@ -3608,6 +3647,14 @@ fn chat_import(
 
 #[cfg_attr(mobile, tauri::mobile_entry_point)]
 pub fn run() {
+    let context = tauri::generate_context!();
+    // Mientras se instala una versión nueva, la vieja no se abre: el instalador abrirá la nueva al acabar.
+    if let Some(version) =
+        update::newer_installer_running(&context.package_info().version.to_string())
+    {
+        update::tell_installing(&version);
+        return;
+    }
     tauri::Builder::default()
         // Primero: si ya está abierta (aunque sea en segundo plano), se muestra esa en vez de abrir otra.
         .plugin(tauri_plugin_single_instance::init(|app, _, _| {
@@ -3762,7 +3809,7 @@ pub fn run() {
             launch_game,
             install_game,
         ])
-        .run(tauri::generate_context!())
+        .run(context)
         .expect("error al arrancar la aplicación");
 }
 

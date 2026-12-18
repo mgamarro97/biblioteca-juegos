@@ -605,6 +605,10 @@ export interface AssistantAction {
   recommendations?: AssistantRecommendation[];
   /** En answer: la respuesta del Copilot a una pregunta. */
   reply?: string | null;
+  /** En update que vuelve a buscar la ficha: fichas de IGDB o TMDB parecidas para elegir. */
+  metaChoices?: GameMeta[];
+  /** Solo en la app: ya resuelto aparte (al elegir ficha), no se vuelve a aplicar. */
+  handled?: boolean;
 }
 
 export interface AssistantResult {

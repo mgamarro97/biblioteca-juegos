@@ -4,8 +4,10 @@
 //! integración de GOG Galaxy:
 //!
 //! - Inicio de sesión: la app abre una ventana con `connect.ubisoft.com/login`. Al terminar, la
-//!   página guarda la sesión en su `localStorage`; la app la lee y se queda solo con el
-//!   «rememberMeTicket», que se guarda en la base local y sirve para abrir sesiones nuevas.
+//!   página guarda la sesión en su `localStorage` y salta a `nextUrl`. Ese salto se corta (la
+//!   página `/ready` ya no existe y da 404) y la app lee el `localStorage` de la página de login,
+//!   que es del mismo sitio. Se queda solo con el «rememberMeTicket», que se guarda en la base
+//!   local y sirve para abrir sesiones nuevas.
 //! - Biblioteca: GraphQL de `public-ubiservices.ubi.com` → `viewer.ownedGames` (solo PC).
 //! - Horas: `statscard` de cada juego. No todos los juegos las guardan, y cada uno las llama a su
 //!   manera («Tiempo de juego», «Total playtime»…), así que se elige la tarjeta de tiempo más
@@ -25,8 +27,14 @@ pub const PLATFORM: &str = "ubisoft";
 /// Aplicación de la web de Ubisoft Connect (pública, no identifica a nadie).
 const APP_ID: &str = "b8fde481-327d-4031-85ce-7c10a202a700";
 const GENOME_ID: &str = "fbd6791c-a6c6-4206-a75e-77234080b87b";
-/// Página a la que vuelve el inicio de sesión: al cargarla ya está la sesión en `localStorage`.
+/// Página a la que salta el inicio de sesión al terminar. No existe (da 404): la app corta ese
+/// salto y lee la sesión desde la página de login.
 pub const READY_URL: &str = "https://connect.ubisoft.com/ready";
+
+/// El inicio de sesión ha terminado: la página intenta ir a `READY_URL`.
+pub fn is_ready(u: &tauri::Url) -> bool {
+    u.host_str() == Some("connect.ubisoft.com") && u.path().trim_end_matches('/') == "/ready"
+}
 
 fn api_base() -> String {
     std::env::var("UBISOFT_API_BASE")
@@ -49,11 +57,13 @@ pub fn login_url() -> String {
 }
 
 /// JavaScript que lee la sesión de la página y la manda a `capture` (una dirección que la app
-/// intercepta y no llega a abrirse).
+/// intercepta y no llega a abrirse). Manda todos los valores del `localStorage` (así da igual cómo
+/// se llame la clave) y espera hasta 10 s a que aparezca el «rememberMeTicket».
 pub fn capture_js(capture: &str) -> String {
     format!(
-        "location.replace({capture:?} + '?d=' + encodeURIComponent(JSON.stringify([\
-         localStorage.getItem('PRODloginData'), localStorage.getItem('PRODrememberMe')])))"
+        "(function f(n){{var v=Object.keys(localStorage).map(function(k){{return localStorage.getItem(k);}});\
+         if(v.join('').indexOf('rememberMeTicket')<0&&n>0){{setTimeout(function(){{f(n-1);}},500);return;}}\
+         location.replace({capture:?}+'?d='+encodeURIComponent(JSON.stringify(v)));}})(20)"
     )
 }
 
@@ -455,6 +465,17 @@ mod tests {
             next,
             HashMap::from([("reciente".to_string(), week), ("nuevo".to_string(), now)])
         );
+    }
+
+    #[test]
+    fn detects_end_of_login() {
+        let u = |s: &str| tauri::Url::parse(s).unwrap();
+        assert!(is_ready(&u("https://connect.ubisoft.com/ready")));
+        assert!(is_ready(&u("https://connect.ubisoft.com/ready/?x=1")));
+        assert!(!is_ready(&u(
+            "https://connect.ubisoft.com/login?nextUrl=https://connect.ubisoft.com/ready"
+        )));
+        assert!(capture_js("https://media-tracker.invalid/captura").contains("rememberMeTicket"));
     }
 
     #[test]
