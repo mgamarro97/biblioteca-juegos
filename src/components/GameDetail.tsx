@@ -22,10 +22,10 @@ import {
   installTarget,
   launchTarget,
   refreshText,
-  Tag,
+  formatRating,
 } from "../api";
 import Cover from "./Cover";
-import { ReleaseLabel, TrailerBox } from "./Trailer";
+import { ReleaseLabel, TrailerAction } from "./Trailer";
 import { installGame, playGame, useInstalled } from "../hooks/useInstalled";
 import { MetaChoiceList, useItemCandidates } from "./MetaCandidates";
 import { notify } from "./Notice";
@@ -33,13 +33,12 @@ import { notify } from "./Notice";
 interface Props {
   kind: Kind;
   game: Game;
-  allTags: Tag[];
   onClose: () => void;
   onChanged: () => Promise<void>;
   onError: (e: string) => void;
 }
 
-export default function GameDetail({ kind, game, allTags, onClose, onChanged, onError }: Props) {
+export default function GameDetail({ kind, game, onClose, onChanged, onError }: Props) {
   const isGame = kind === "juego";
   const installed = useInstalled();
   const canPlay = isGame && launchTarget(game, installed) != null;
@@ -58,18 +57,6 @@ export default function GameDetail({ kind, game, allTags, onClose, onChanged, on
   const guide = game.episodes?.seasons.length ? game.episodes : null;
   const announced = kind === "serie" ? announcedSeason(game) : null;
   const step = nextStep({ season: num(season), episode: num(episode), episodes: game.episodes });
-  const nextEpisode = () => {
-    if (step.kind === "next") {
-      setSeason(String(step.season));
-      setEpisode(String(step.episode));
-      saveProgress(String(step.season), String(step.episode));
-    } else if (step.kind === "finish") {
-      run(async () => {
-        await api.setStatus(k, "completado");
-        await api.setCompletedYear(k, new Date().getFullYear());
-      });
-    }
-  };
   // Con guía, solo temporadas emitidas (y la actual, aunque no salga en la guía).
   const seasonOptions = guide
     ? [...new Set([...guide.seasons.filter((x) => x.aired > 0).map((x) => x.number), ...(num(season) ? [num(season)!] : [])])].sort(
@@ -84,7 +71,6 @@ export default function GameDetail({ kind, game, allTags, onClose, onChanged, on
     setEditingName(null);
     if (t && t !== game.title) run(() => api.renameItem(k, t));
   };
-  const [newTag, setNewTag] = useState("");
   const [searchText, setSearchText] = useState<string | null>(null);
   const [results, setResults] = useState<GameMeta[] | null>(null);
   const [searching, setSearching] = useState(false);
@@ -173,14 +159,8 @@ export default function GameDetail({ kind, game, allTags, onClose, onChanged, on
 
   const saveNotes = () => run(() => api.setNotes(k, notes.trim() || null));
 
-  const addTag = (name: string) => {
-    const t = name.trim();
-    if (!t) return;
-    setNewTag("");
-    run(() => api.addTag(k, t));
-  };
-
-  const suggestions = allTags.filter((t) => !game.tags.includes(t.name));
+  const rating = formatRating(game.meta?.rating);
+  const ratingSource = isGame ? "IGDB" : "TMDB";
 
   return (
     <aside className={`detail${refreshing ? " refreshing" : ""}`} aria-busy={refreshing}>
@@ -188,81 +168,113 @@ export default function GameDetail({ kind, game, allTags, onClose, onChanged, on
       <button className="close" onClick={onClose} aria-label="Cerrar">
         ×
       </button>
-      <Cover url={game.coverUrl} title={game.title} fallback={game.meta?.coverUrl} />
-      {editingName == null ? (
-        <h2 className="editable-title" onDoubleClick={() => setEditingName(game.title)} title="Doble clic para cambiar el nombre">
-          {game.title}
-          <button className="icon-btn small" onClick={() => setEditingName(game.title)} title="Cambiar el nombre" aria-label="Cambiar el nombre">
-            ✎
-          </button>
-        </h2>
-      ) : (
-        <form
-          className="rename-form"
-          onSubmit={(e) => {
-            e.preventDefault();
-            saveName();
-          }}
-        >
-          <input
-            autoFocus
-            value={editingName}
-            onChange={(e) => setEditingName(e.target.value)}
-            onKeyDown={(e) => e.key === "Escape" && setEditingName(null)}
-            aria-label="Nombre"
-          />
-          <button type="submit" className="primary" disabled={!editingName.trim()}>
-            Guardar
-          </button>
-          <button type="button" onClick={() => setEditingName(null)}>
-            Cancelar
-          </button>
-        </form>
-      )}
-      <p className="meta">
-        {sourceLabel(game) && (
-          <span className={`platform p-${kind === "serie" ? "progress" : game.platform}`}>{sourceLabel(game)}</span>
-        )}
-        {isGame && !game.platform.startsWith("manual") && !isOwn(game.platform) && (
-          <span>
-            {formatHours(game.playtimeMinutes)} {game.sources && game.sources.length > 1 ? "sumando todas las tiendas" : "según la tienda"}
-          </span>
-        )}
-        {game.lastPlayed && <span>Última vez: {new Date(game.lastPlayed * 1000).toLocaleDateString("es-ES")}</span>}
-        {game.achievements && (
-          <span className={game.achievements.unlocked >= game.achievements.total ? "all-achievements" : ""}>
-            {game.achievements.unlocked >= game.achievements.total ? "🏆 " : ""}Logros: {game.achievements.unlocked} de {game.achievements.total}
-          </span>
-        )}
-      </p>
-      {game.releaseDate ? (
-        <ReleaseLabel date={game.releaseDate} kind={kind} earlyAccess={game.earlyAccess} />
-      ) : (
-        <span className="release">Fecha de salida desconocida</span>
-      )}
-      {(canPlay || canInstall) && (
-        <div className="play-row">
-          {canPlay ? (
-            <button className="primary play" onClick={() => playGame(game, installed)} title="Abrir el juego en su launcher">
-              ▶ Jugar
-            </button>
+      <div className="detail-head">
+        <Cover url={game.coverUrl} title={game.title} fallback={game.meta?.coverUrl} />
+        <div className="detail-head-text">
+          {editingName == null ? (
+            <h2 className="editable-title" onDoubleClick={() => setEditingName(game.title)} title="Doble clic para cambiar el nombre">
+              {game.title}
+              <button className="icon-btn small" onClick={() => setEditingName(game.title)} title="Cambiar el nombre" aria-label="Cambiar el nombre">
+                ✎
+              </button>
+            </h2>
           ) : (
+            <form
+              className="rename-form"
+              onSubmit={(e) => {
+                e.preventDefault();
+                saveName();
+              }}
+            >
+              <input
+                autoFocus
+                value={editingName}
+                onChange={(e) => setEditingName(e.target.value)}
+                onKeyDown={(e) => e.key === "Escape" && setEditingName(null)}
+                aria-label="Nombre"
+              />
+              <button type="submit" className="primary" disabled={!editingName.trim()}>
+                Guardar
+              </button>
+              <button type="button" onClick={() => setEditingName(null)}>
+                Cancelar
+              </button>
+            </form>
+          )}
+          <p className="meta">
+            {sourceLabel(game) && (
+              <span className={`platform p-${kind === "serie" ? "progress" : game.platform}`}>{sourceLabel(game)}</span>
+            )}
+            {isGame && !game.platform.startsWith("manual") && !isOwn(game.platform) && (
+              <span>
+                {formatHours(game.playtimeMinutes)} {game.sources && game.sources.length > 1 ? "sumando todas las tiendas" : "según la tienda"}
+              </span>
+            )}
+            {game.lastPlayed && <span>Última vez: {new Date(game.lastPlayed * 1000).toLocaleDateString("es-ES")}</span>}
+            {game.achievements && (
+              <span className={game.achievements.unlocked >= game.achievements.total ? "all-achievements" : ""}>
+                {game.achievements.unlocked >= game.achievements.total ? "🏆 " : ""}Logros: {game.achievements.unlocked} de {game.achievements.total}
+              </span>
+            )}
+          </p>
+          {rating && (
+            <span
+              className="rating"
+              title={isGame ? "Nota media de la prensa y los usuarios de IGDB" : "Nota media de los usuarios de TMDB"}
+            >
+              <span aria-hidden="true">★</span> {rating}
+              <small> / 10 · {ratingSource}</small>
+            </span>
+          )}
+          {game.meta && !game.meta.ratingRead && !rating && (
+            <span className="hint small">Pulsa Actualizar todo para ver la nota de {ratingSource}.</span>
+          )}
+          {game.releaseDate ? (
+            <ReleaseLabel date={game.releaseDate} kind={kind} earlyAccess={game.earlyAccess} />
+          ) : (
+            <span className="release">Fecha de salida desconocida</span>
+          )}
+        </div>
+      </div>
+      {game.meta && (game.meta.summary || game.meta.genres.length > 0) && (
+        <div className="meta-info">
+          {game.meta.genres.length > 0 && <p className="hint">{game.meta.genres.join(" · ")}</p>}
+          {game.meta.summary && <p className="summary-text">{game.meta.summary}</p>}
+        </div>
+      )}
+      <div className="detail-actions">
+        {canPlay ? (
+          <button className="primary play" onClick={() => playGame(game, installed)} title="Abrir el juego en su launcher">
+            ▶ Jugar
+          </button>
+        ) : (
+          canInstall && (
             <button onClick={() => installGame(game)} title="Abre Steam para instalarlo">
               ⤓ Instalar con Steam
             </button>
-          )}
-        </div>
-      )}
-      <button
-        className="primary refresh-btn"
-        onClick={refreshAll}
-        disabled={refreshing}
-        title="Ficha, portada, dónde verlo, tráiler y fecha de salida"
-      >
-        {refreshing && <span className="spinner" aria-hidden="true" />}
-        {refreshing ? "Actualizando…" : "Actualizar todo"}
-      </button>
-      {refreshing && <p className="hint">Buscando ficha, portada, dónde verlo y tráiler. Puede tardar un poco.</p>}
+          )
+        )}
+        <TrailerAction
+          platform={game.platform}
+          externalId={game.externalId}
+          title={game.title}
+          trailerUrl={game.trailerUrl}
+          videos={game.meta?.videos ?? []}
+          releaseDate={game.releaseDate}
+          onChanged={onChanged}
+          onError={onError}
+        />
+        <button
+          className="refresh-btn"
+          onClick={refreshAll}
+          disabled={refreshing}
+          title="Ficha, nota, portada, dónde verlo, tráiler y fecha de salida"
+        >
+          {refreshing && <span className="spinner" aria-hidden="true" />}
+          {refreshing ? "Actualizando…" : "Actualizar todo"}
+        </button>
+      </div>
+      {refreshing && <p className="hint">Buscando ficha, nota, portada, dónde verlo y tráiler. Puede tardar un poco.</p>}
       {refreshMsg && (
         <p className={`refresh-result ${refreshMsg.kind}`} role={refreshMsg.kind === "error" ? "alert" : "status"}>
           <span aria-hidden="true">{refreshMsg.kind === "ok" ? "✓" : refreshMsg.kind === "warn" ? "!" : "×"}</span>
@@ -304,7 +316,7 @@ export default function GameDetail({ kind, game, allTags, onClose, onChanged, on
         </select>
       </label>
       <label>
-        {isGame ? "Año de completado" : kind === "serie" ? "Año en que la terminaste" : "Año en que la viste"}
+        {isGame ? "Año de completado" : "Vista en"}
         <input
           type="number"
           min={1970}
@@ -397,11 +409,6 @@ export default function GameDetail({ kind, game, allTags, onClose, onChanged, on
               </label>
             </>
           )}
-          {step.kind !== "uptodate" && (
-            <button onClick={nextEpisode} title={step.kind === "next" ? "Siguiente capítulo" : "Era el último: marcar como terminada"}>
-              {step.kind === "next" ? "+1 cap." : "Terminada"}
-            </button>
-          )}
         </div>
       )}
       {kind === "serie" && (
@@ -481,25 +488,10 @@ export default function GameDetail({ kind, game, allTags, onClose, onChanged, on
         </div>
       )}
 
-      <TrailerBox
-        platform={game.platform}
-        externalId={game.externalId}
-        title={game.title}
-        trailerUrl={game.trailerUrl}
-        videos={game.meta?.videos ?? []}
-        releaseDate={game.releaseDate}
-        onChanged={onChanged}
-        onError={onError}
-      />
-
+      {/* Series y películas con ficha no tienen nada más que mostrar aquí: sin la sección vacía. */}
+      {(isGame || !game.meta) && (
       <DetailSection title={isGame ? "Sobre el juego" : kind === "serie" ? "Sobre la serie" : "Sobre la película"}>
-      {game.meta && (
-        <div className="meta-info">
-          {game.meta.genres.length > 0 && <p className="hint">{game.meta.genres.join(" · ")}</p>}
-          {game.meta.platforms.length > 0 && <p className="hint">Salió en: {game.meta.platforms.join(", ")}</p>}
-          {game.meta.summary && <p className="summary-text">{game.meta.summary}</p>}
-        </div>
-      )}
+      {game.meta && game.meta.platforms.length > 0 && <p className="hint">Salió en: {game.meta.platforms.join(", ")}</p>}
       {isGame && (
       <label>
         Consola
@@ -528,11 +520,8 @@ export default function GameDetail({ kind, game, allTags, onClose, onChanged, on
       )}
       <div className="meta-search">
         {searchText == null ? (
-          <div className="actions">
-            <button onClick={() => (setSearchText(game.title), setResults(null))}>
-              {game.meta ? "Cambiar ficha" : "Elegir ficha a mano"}
-            </button>
-            {game.meta && <button onClick={() => run(() => api.clearMetadata(k))}>Quitar ficha</button>}
+          !game.meta && <div className="actions">
+            <button onClick={() => (setSearchText(game.title), setResults(null))}>Elegir ficha a mano</button>
           </div>
         ) : (
           <>
@@ -558,37 +547,13 @@ export default function GameDetail({ kind, game, allTags, onClose, onChanged, on
         )}
       </div>
       </DetailSection>
+      )}
 
-      <DetailSection title="Notas y etiquetas">
+      <DetailSection title="Notas">
       <label>
-        Notas
+        Tus notas
         <textarea rows={3} value={notes} onChange={(e) => setNotes(e.target.value)} onBlur={saveNotes} />
       </label>
-      <div className="tags">
-        <span className="label">Etiquetas</span>
-        <div className="chips">
-          {game.tags.map((t) => (
-            <span key={t} className="chip">
-              {t}
-              <button onClick={() => run(() => api.removeTag(k, t))} aria-label={`Quitar ${t}`}>
-                ×
-              </button>
-            </span>
-          ))}
-        </div>
-        <input
-          list="tag-suggestions"
-          placeholder="Añadir etiqueta y pulsar Intro"
-          value={newTag}
-          onChange={(e) => setNewTag(e.target.value)}
-          onKeyDown={(e) => e.key === "Enter" && addTag(newTag)}
-        />
-        <datalist id="tag-suggestions">
-          {suggestions.map((t) => (
-            <option key={t.name} value={t.name} />
-          ))}
-        </datalist>
-      </div>
       </DetailSection>
 
       <div className="detail-footer">
@@ -599,7 +564,7 @@ export default function GameDetail({ kind, game, allTags, onClose, onChanged, on
         <div className="confirm-remove">
           <span>
             {isOwn(game.platform)
-              ? "Se borrará con su estado, notas y etiquetas."
+              ? "Se borrará con su estado y tus notas."
               : "Se ocultará y no volverá al sincronizar. Puedes recuperarlo en Ajustes."}
           </span>
           <button

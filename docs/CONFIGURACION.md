@@ -160,8 +160,9 @@ Si pasa mucho tiempo sin sincronizar, la sesión caduca y la app te pide conecta
 ## 3. Conectar IGDB
 
 IGDB es la base de datos de juegos de Twitch. De ahí salen las portadas, el año, los géneros y las consolas, también de
-PS2, PS3, GBA, NDS, 3DS, Wii y Switch. Es gratis. También da la nota media de prensa y usuarios con la que el
-Copilot ordena sus recomendaciones de juegos.
+PS2, PS3, GBA, NDS, 3DS, Wii y Switch. Es gratis. También da la nota media de prensa y usuarios que sale en la ficha
+de cada juego y con la que el Copilot ordena sus recomendaciones. En las fichas guardadas antes de tener la nota,
+pulsa **Actualizar todo** en la ficha o **Buscar fichas** en Ajustes para traerla.
 
 1. Necesitas una cuenta de Twitch con la verificación en dos pasos activada
    (<https://www.twitch.tv/settings/security>).
@@ -178,8 +179,9 @@ El secreto solo se muestra una vez en Twitch. Si lo pierdes, genera otro y vuelv
 
 ## 3b. Conectar TMDB
 
-TMDB es la base de datos de cine y series. De ahí salen el póster, el año, los géneros, la sinopsis en español y
-**dónde ver** cada título en España (suscripción, gratis, alquiler o compra; datos de JustWatch).
+TMDB es la base de datos de cine y series. De ahí salen el póster, el año, los géneros, la sinopsis en español,
+la **nota media de los usuarios** (sobre 10; solo si la han votado al menos 5 personas) y **dónde ver** cada título en
+España (suscripción, gratis, alquiler o compra; datos de JustWatch).
 
 Dónde verlo se consulta solo al añadir una serie o película, al importar el Excel (para lo nuevo) y al buscar su ficha.
 Como los catálogos cambian, en Series y Películas hay un botón **Actualizar dónde verlo** que lo refresca todo, y otro
@@ -395,7 +397,7 @@ sin fecha, con la salida pendiente o en early access se completan solos:
   Hace falta la búsqueda configurada (Gemini, o Ollama con su clave de búsqueda); se buscan hasta 10 por sincronización.
 - Cada deseado se vuelve a mirar como mucho una vez al día.
 
-Los filtros de plataforma, consola, servicio, estado y etiqueta (y el de fuentes en deseados) son listas de
+Los filtros de plataforma, consola, servicio y estado (y el de fuentes en deseados) son listas de
 casillas que empiezan con todo marcado: desmarca lo que no quieras ver. **Marcar todo** vuelve a marcarlo todo (y
 si ya lo está, lo desmarca), y el enlace **solo** que aparece al pasar el ratón deja marcada una única opción. El
 botón muestra cuántas siguen marcadas («3/7») cuando falta alguna.

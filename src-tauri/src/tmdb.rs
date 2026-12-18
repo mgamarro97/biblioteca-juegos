@@ -39,6 +39,31 @@ struct Item {
     overview: Option<String>,
     #[serde(default)]
     genre_ids: Vec<i64>,
+    /// Nota media de los usuarios (0-10) y cuántos han votado.
+    vote_average: Option<f64>,
+    vote_count: Option<i64>,
+}
+
+/// Con tan pocos votos la nota no dice nada: mejor ninguna.
+const MIN_VOTES: i64 = 5;
+
+/// Nota de TMDB pasada a 0-100, como la de IGDB.
+fn rating_from(average: Option<f64>, count: Option<i64>) -> Option<f64> {
+    average
+        .filter(|a| *a > 0.0 && count.unwrap_or(0) >= MIN_VOTES)
+        .map(|a| ((a * 100.0).round() / 10.0).clamp(0.0, 100.0))
+}
+
+#[derive(Deserialize)]
+struct Votes {
+    vote_average: Option<f64>,
+    vote_count: Option<i64>,
+}
+
+/// Nota de la página de detalle de una serie o película.
+pub fn parse_rating(body: &str) -> AppResult<Option<f64>> {
+    let v: Votes = serde_json::from_str(body)?;
+    Ok(rating_from(v.vote_average, v.vote_count))
 }
 
 #[derive(Deserialize)]
@@ -76,6 +101,8 @@ pub fn parse_search(body: &str, genres: &HashMap<i64, String>) -> AppResult<Vec<
                 platforms: Vec::new(),
                 aliases: original.into_iter().collect(),
                 videos: None,
+                rating: rating_from(i.vote_average, i.vote_count),
+                rating_read: true,
             })
         })
         .collect())
@@ -346,6 +373,29 @@ impl Tmdb {
         parse_videos(&res.error_for_status()?.text().await?)
     }
 
+    /// Nota de los usuarios de una serie o película ya elegida.
+    pub async fn rating(
+        &self,
+        http: &reqwest::Client,
+        key: &str,
+        kind: &str,
+        tmdb_id: i64,
+    ) -> AppResult<Option<f64>> {
+        let path = path_for(kind)?;
+        let res = with_auth(http.get(format!("{API}/{path}/{tmdb_id}")), key)
+            .send()
+            .await?;
+        match res.status().as_u16() {
+            401 => Err(AppError::Invalid(
+                "TMDB rechazó la clave. Revísala en Ajustes.".into(),
+            )),
+            429 => Err(AppError::Invalid(
+                "TMDB está limitando las peticiones. Prueba en un minuto.".into(),
+            )),
+            _ => parse_rating(&res.error_for_status()?.text().await?),
+        }
+    }
+
     /// Temporadas y capítulos de una serie.
     pub async fn episodes(
         &self,
@@ -416,6 +466,24 @@ mod tests {
         let only_clips = r#"{"results":[{"iso_639_1":"en","key":"clip1111111","site":"YouTube","type":"Clip","official":true}]}"#;
         assert_eq!(parse_videos(only_clips).unwrap(), None);
         assert_eq!(parse_videos(r#"{"id":1}"#).unwrap(), None);
+    }
+
+    #[test]
+    fn ratings_out_of_100() {
+        let found = parse_search(
+            r#"{"results":[{"id":1,"title":"Akira","vote_average":7.9,"vote_count":4200},
+               {"id":2,"title":"Casi nadie la ha visto","vote_average":10.0,"vote_count":2},
+               {"id":3,"title":"Sin votos","vote_average":0.0,"vote_count":0}]}"#,
+            &HashMap::new(),
+        )
+        .unwrap();
+        assert_eq!(found[0].rating, Some(79.0));
+        assert_eq!(found[1].rating, None);
+        assert_eq!(found[2].rating, None);
+        assert!(found.iter().all(|f| f.rating_read));
+        let detail = r#"{"id":1396,"name":"Breaking Bad","vote_average":8.9,"vote_count":15000,"seasons":[]}"#;
+        assert_eq!(parse_rating(detail).unwrap(), Some(89.0));
+        assert_eq!(parse_rating(r#"{"id":1}"#).unwrap(), None);
     }
 
     #[test]

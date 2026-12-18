@@ -103,6 +103,8 @@ CREATE TABLE IF NOT EXISTS game_meta (
     platforms    TEXT,
     release_date TEXT,
     videos       TEXT,
+    rating       REAL,
+    rating_read  INTEGER,
     PRIMARY KEY (platform, external_id)
 );
 -- Tráiler de YouTube y fecha de salida de un juego (buscados con el modelo local o puestos a mano).
@@ -373,6 +375,13 @@ pub struct GameMeta {
     /// todavía (fichas guardadas antes de esta versión, o de TMDB).
     #[serde(default)]
     pub videos: Option<Vec<Video>>,
+    /// Nota media de 0 a 100: en juegos, la de la prensa y los usuarios de IGDB; en series y
+    /// películas, la de los usuarios de TMDB.
+    #[serde(default)]
+    pub rating: Option<f64>,
+    /// Si ya se ha pedido la nota (las fichas guardadas antes de esta versión no la tienen).
+    #[serde(default)]
+    pub rating_read: bool,
 }
 
 /// Vídeo de YouTube de una ficha.
@@ -472,6 +481,8 @@ fn migrate(conn: &Connection) -> AppResult<()> {
         ("user_data", "title_override", "TEXT"),
         ("game_meta", "videos", "TEXT"),
         ("trailer", "manual", "INTEGER"),
+        ("game_meta", "rating", "REAL"),
+        ("game_meta", "rating_read", "INTEGER"),
         ("trailer", "early_access_checked_at", "INTEGER"),
     ];
     for (table, col, ty) in wanted {
@@ -653,7 +664,7 @@ impl Db {
                     (SELECT data FROM episodes e WHERE e.platform = g.platform AND e.external_id = g.external_id),
                     ach.unlocked, ach.total,
                     (SELECT data FROM hltb h WHERE h.platform = g.platform AND h.external_id = g.external_id),
-                    m.videos
+                    m.videos, m.rating, m.rating_read
              FROM games g
              LEFT JOIN modified md ON md.platform = g.platform AND md.external_id = g.external_id
              LEFT JOIN achievements ach ON ach.platform = g.platform AND ach.external_id = g.external_id
@@ -722,6 +733,8 @@ impl Db {
                         videos: r
                             .get::<_, Option<String>>(33)?
                             .and_then(|j| serde_json::from_str(&j).ok()),
+                        rating: r.get(34)?,
+                        rating_read: r.get::<_, Option<bool>>(35)?.unwrap_or(false),
                     }),
                     None => None,
                 },
@@ -1076,8 +1089,8 @@ impl Db {
             params![from.0, from.1, to.0, to.1],
         )?;
         tx.execute(
-            "INSERT OR IGNORE INTO game_meta (platform, external_id, igdb_id, name, cover_url, release_year, genres, summary, platforms, release_date, videos)
-             SELECT ?3, ?4, igdb_id, name, cover_url, release_year, genres, summary, platforms, release_date, videos
+            "INSERT OR IGNORE INTO game_meta (platform, external_id, igdb_id, name, cover_url, release_year, genres, summary, platforms, release_date, videos, rating, rating_read)
+             SELECT ?3, ?4, igdb_id, name, cover_url, release_year, genres, summary, platforms, release_date, videos, rating, rating_read
              FROM game_meta WHERE platform = ?1 AND external_id = ?2",
             params![from.0, from.1, to.0, to.1],
         )?;
@@ -1230,10 +1243,24 @@ impl Db {
         Ok(())
     }
 
+    /// Guarda la nota de una ficha ya elegida (también cuando no tiene: así no se vuelve a pedir).
+    pub fn set_rating(
+        &self,
+        platform: &str,
+        external_id: &str,
+        rating: Option<f64>,
+    ) -> AppResult<()> {
+        self.conn().execute(
+            "UPDATE game_meta SET rating = ?3, rating_read = 1 WHERE platform = ?1 AND external_id = ?2",
+            params![platform, external_id, rating],
+        )?;
+        Ok(())
+    }
+
     pub fn set_meta(&self, platform: &str, external_id: &str, meta: &GameMeta) -> AppResult<()> {
         self.conn().execute(
-            "INSERT OR REPLACE INTO game_meta (platform, external_id, igdb_id, name, cover_url, release_year, genres, summary, platforms, release_date, videos)
-             VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11)",
+            "INSERT OR REPLACE INTO game_meta (platform, external_id, igdb_id, name, cover_url, release_year, genres, summary, platforms, release_date, videos, rating, rating_read)
+             VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11, ?12, ?13)",
             params![
                 platform,
                 external_id,
@@ -1247,7 +1274,9 @@ impl Db {
                 meta.release_date,
                 meta.videos
                     .as_ref()
-                    .map(|v| serde_json::to_string(v).unwrap_or_default())
+                    .map(|v| serde_json::to_string(v).unwrap_or_default()),
+                meta.rating,
+                meta.rating_read
             ],
         )?;
         // Ya tiene ficha: sobran los candidatos.
@@ -2172,6 +2201,8 @@ mod tests {
             platforms: Vec::new(),
             aliases: Vec::new(),
             videos: None,
+            rating: None,
+            rating_read: false,
         };
         db.set_candidates("manual_serie", "a", &[meta(1), meta(2)])
             .unwrap();
@@ -2591,6 +2622,8 @@ mod tests {
                 id: "abc123".into(),
                 name: Some("Trailer".into()),
             }]),
+            rating: Some(86.5),
+            rating_read: true,
         };
         db.set_meta("manual", "golden sun", &meta).unwrap();
         db.set_console("manual", "golden sun", Some("GBA")).unwrap();
@@ -2601,6 +2634,9 @@ mod tests {
         );
         assert_eq!(g.meta.as_ref().unwrap(), &meta);
         assert_eq!(g.console.as_deref(), Some("GBA"));
+        db.set_rating("manual", "golden sun", None).unwrap();
+        let m = db.list_games().unwrap()[0].meta.clone().unwrap();
+        assert_eq!((m.rating, m.rating_read), (None, true));
         db.clear_meta("manual", "golden sun").unwrap();
         assert!(db.list_games().unwrap()[0].meta.is_none());
     }

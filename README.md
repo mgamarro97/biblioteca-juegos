@@ -13,7 +13,8 @@ No lanza ni instala juegos. Todo se guarda en local, en una base SQLite dentro d
 **Biblioteca**
 - Juegos, series y películas en una sola app, con un selector para cambiar de categoría.
 - Juegos de **Steam**, **Epic Games**, **PlayStation**, **Xbox**, **Nintendo Switch**, **EA App** y **Ubisoft Connect** con sus horas (un decimal). Si un juego está en varias tiendas sale una vez, con las horas sumadas y el desglose en la ficha, más los de tu **Excel** de seguimiento y los que añadas a mano con el botón **+**.
-- Estado, año de completado, notas, etiquetas, consola y horas manuales en cada ficha.
+- Estado, año de completado («Vista en» en series y películas), notas, consola y horas manuales en cada ficha, con
+  la nota media de IGDB (juegos) o TMDB (series y películas) junto al título.
 - Series con temporada y capítulo (selectores con solo los valores válidos) y un botón **+1** en la tarjeta que salta de temporada, avisa cuando vas al día y da la serie por terminada en el último capítulo. Los capítulos de cada temporada salen de TMDB o de una búsqueda web. Si hay una **temporada nueva anunciada**, la tarjeta lo dice («✦ T4 anunciada · mar 2027»), también en series terminadas o pendientes (no en las abandonadas); con TMDB se revisa una vez por semana.
 - Nombre editable a mano desde la ficha (✎).
 - Series agrupadas en secciones por estado (Viendo, Pendiente, Terminada, En pausa, Abandonada) y películas por año,
@@ -28,8 +29,8 @@ No lanza ni instala juegos. Todo se guarda en local, en una base SQLite dentro d
   título) y fecha de salida; los early access cuentan como no salidos hasta la 1.0. En deseados, la fecha
   de salida y la de la 1.0 de los early access se rellenan solas al sincronizar; los juegos de tu biblioteca de Steam
   se marcan como early access también al sincronizar. En los juegos con ficha de IGDB,
-  sus tráileres y vídeos se muestran en un carrusel en la ficha.
-- Filtros con casillas por plataforma, consola, servicio, estado y etiqueta: empiezan con todo marcado, se
+  sus tráileres y vídeos se abren con el botón ▶ Tráiler de la ficha y se pasa de uno a otro con las flechas.
+- Filtros con casillas por plataforma, consola, servicio y estado: empiezan con todo marcado, se
   desmarca lo que no quieres ver, **Marcar todo** lo recupera y **solo** (al pasar el ratón) deja una única opción.
   Además, "Más filtros" (ya a la venta, early access, aún no disponible, **instalados**).
 - **▶ Jugar** en los juegos de Steam y Epic instalados en el equipo (al pasar el ratón por la tarjeta y en la ficha):

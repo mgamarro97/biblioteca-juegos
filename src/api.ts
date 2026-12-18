@@ -253,6 +253,16 @@ export interface GameMeta {
   aliases?: string[];
   /** Vídeos de YouTube de la ficha de IGDB, con los tráileres primero. `null` si no se han leído. */
   videos?: Video[] | null;
+  /** Nota media de 0 a 100 (IGDB en juegos, TMDB en series y películas). */
+  rating?: number | null;
+  /** `false` en fichas guardadas antes de que la app leyera la nota. */
+  ratingRead?: boolean;
+}
+
+/** Nota de la ficha sobre 10, con un decimal: «8,6». */
+export function formatRating(rating: number | null | undefined): string | null {
+  if (rating == null) return null;
+  return (rating / 10).toLocaleString("es-ES", { minimumFractionDigits: 1, maximumFractionDigits: 1 });
 }
 
 export interface Video {
@@ -810,7 +820,7 @@ export const api = {
   setProgress: (k: Key, season: number | null, episode: number | null) =>
     invoke<void>("set_progress", { ...k, season, episode }),
   fetchMissingMetadata: (kind: Kind) =>
-    invoke<{ found: number; notFound: number }>("fetch_missing_metadata", { kind }),
+    invoke<{ found: number; notFound: number; ratings: number }>("fetch_missing_metadata", { kind }),
   linkExcelGames: () => invoke<number>("link_excel_games"),
   fetchMissingCovers: () => invoke<number>("fetch_missing_covers"),
   ollamaStatus: () => invoke<OllamaStatus>("ollama_status"),

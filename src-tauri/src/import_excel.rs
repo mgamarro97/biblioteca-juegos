@@ -1012,6 +1012,8 @@ mod tests {
             platforms: vec![],
             aliases: vec![],
             videos: None,
+            rating: None,
+            rating_read: false,
         };
         db.set_meta(&p, &id, &meta).unwrap();
         db.set_status(&p, &id, Some("jugando")).unwrap();

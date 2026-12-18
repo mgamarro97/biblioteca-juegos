@@ -61,24 +61,6 @@ export function TrailerPlayer({ url, title, onClose, onPrev, onNext }: PlayerPro
   );
 }
 
-/** Miniatura con botón de play; abre el visor. */
-export function TrailerThumb({ url, title, onPlay }: { url: string; title: string; onPlay: () => void }) {
-  const id = youtubeId(url);
-  return (
-    <button className="trailer-thumb" onClick={onPlay} title={`Ver el tráiler de ${title}`}>
-      {id && (
-        <img
-          src={`https://i.ytimg.com/vi/${id}/hqdefault.jpg`}
-          alt=""
-          loading="lazy"
-          onError={(e) => (e.currentTarget.style.display = "none")}
-        />
-      )}
-      <span className="play">▶</span>
-    </button>
-  );
-}
-
 interface Slide {
   url: string;
   /** Nombre que le da IGDB; `null` en el tráiler buscado o puesto a mano. */
@@ -95,48 +77,6 @@ export function trailerSlides(trailerUrl: string | null | undefined, videos: Vid
     slides.push({ url: `https://www.youtube.com/watch?v=${v.id}`, name: v.name });
   }
   return slides;
-}
-
-/** Varios vídeos: uno cada vez, con flechas a los lados y puntos debajo. */
-function TrailerCarousel({ slides, index, setIndex, title, onPlay }: {
-  slides: Slide[];
-  index: number;
-  setIndex: (i: number) => void;
-  title: string;
-  onPlay: () => void;
-}) {
-  const n = slides.length;
-  const go = (d: number) => setIndex((index + d + n) % n);
-  const current = slides[index];
-  return (
-    <div className="trailer-carousel">
-      <div className="carousel-stage">
-        <TrailerThumb url={current.url} title={title} onPlay={onPlay} />
-        <button className="carousel-arrow prev" onClick={() => go(-1)} title="Vídeo anterior" aria-label="Vídeo anterior">
-          ‹
-        </button>
-        <button className="carousel-arrow next" onClick={() => go(1)} title="Vídeo siguiente" aria-label="Vídeo siguiente">
-          ›
-        </button>
-      </div>
-      <div className="carousel-foot">
-        <span className="hint small">
-          {current.name ?? "Tráiler"} · {index + 1} de {n}
-        </span>
-        <div className="carousel-dots">
-          {slides.map((s, i) => (
-            <button
-              key={s.url}
-              className={i === index ? "dot active" : "dot"}
-              onClick={() => setIndex(i)}
-              title={s.name ?? "Tráiler"}
-              aria-label={`Vídeo ${i + 1}: ${s.name ?? "Tráiler"}`}
-            />
-          ))}
-        </div>
-      </div>
-    </div>
-  );
 }
 
 /** Fecha de salida: "Sale el …" si es futura, "Salió el …" si no. */
@@ -202,8 +142,11 @@ interface BoxProps {
   onError: (e: string) => void;
 }
 
-/** Bloque de la ficha: tráiler, fecha de salida, búsqueda con el modelo local y edición a mano. */
-export function TrailerBox({ platform, externalId, title, trailerUrl, videos = [], releaseDate, onChanged, onError }: BoxProps) {
+/**
+ * Tráiler como acción de la ficha: un botón que abre el visor (con todos los vídeos, pasando de uno a
+ * otro con las flechas) y otro para pegar un enlace o la fecha de salida a mano.
+ */
+export function TrailerAction({ platform, externalId, title, trailerUrl, videos = [], releaseDate, onChanged, onError }: BoxProps) {
   const [playing, setPlaying] = useState(false);
   // La ficha sigue montada al cambiar de categoría: el tráiler se para para que no siga sonando.
   const active = useViewActive();
@@ -235,42 +178,49 @@ export function TrailerBox({ platform, externalId, title, trailerUrl, videos = [
   };
 
   return (
-    <div className="watch-box trailer-box">
-      <div className="watch-head">
-        <strong>{slides.length > 1 ? "Tráileres y vídeos" : "Tráiler"}</strong>
-        <div className="chat-actions">
-          <button onClick={() => setEditing((v) => !v)} disabled={busy}>
-            {editing ? "Cancelar" : "Editar"}
+    <>
+      <span className="trailer-action">
+        {slides.length > 0 ? (
+          <button
+            onClick={() => (setIndex(0), setPlaying(true))}
+            title={slides.length > 1 ? `${slides.length} vídeos: pasa de uno a otro con las flechas` : "Ver el tráiler"}
+          >
+            ▶ {slides.length > 1 ? `Tráileres (${slides.length})` : "Tráiler"}
           </button>
-        </div>
-      </div>
-      {slides.length === 1 && <TrailerThumb url={current.url} title={title} onPlay={() => setPlaying(true)} />}
-      {slides.length > 1 && (
-        <TrailerCarousel
-          slides={slides}
-          index={Math.min(index, slides.length - 1)}
-          setIndex={setIndex}
-          title={title}
-          onPlay={() => setPlaying(true)}
-        />
-      )}
-      {slides.length === 0 && !editing && (
-        <p className="hint">Sin tráiler todavía. Pulsa Actualizar todo o pega un enlace de YouTube en Editar.</p>
-      )}
+        ) : (
+          <button onClick={() => setEditing((v) => !v)} title="Sin tráiler todavía: pulsa Actualizar todo o pega un enlace de YouTube">
+            + Tráiler
+          </button>
+        )}
+        {slides.length > 0 && (
+          <button
+            className="icon-btn"
+            onClick={() => setEditing((v) => !v)}
+            disabled={busy}
+            title="Cambiar el tráiler o la fecha de salida"
+            aria-label="Cambiar el tráiler o la fecha de salida"
+          >
+            ✎
+          </button>
+        )}
+      </span>
       {editing && (
-        <>
+        <div className="trailer-edit">
           <label>
             Enlace de YouTube
-            <input value={url} onChange={(e) => setUrl(e.target.value)} placeholder="https://www.youtube.com/watch?v=…" />
+            <input autoFocus value={url} onChange={(e) => setUrl(e.target.value)} placeholder="https://www.youtube.com/watch?v=…" />
           </label>
           <label>
             Fecha de salida (AAAA-MM-DD, AAAA-MM o AAAA)
             <input value={date} onChange={(e) => setDate(e.target.value)} placeholder="2026-11-19" />
           </label>
-          <button className="primary" onClick={save} disabled={busy}>
-            Guardar
-          </button>
-        </>
+          <div className="actions">
+            <button className="primary" onClick={save} disabled={busy}>
+              Guardar
+            </button>
+            <button onClick={() => setEditing(false)}>Cancelar</button>
+          </div>
+        </div>
       )}
       {playing && current && (
         <TrailerPlayer
@@ -281,6 +231,6 @@ export function TrailerBox({ platform, externalId, title, trailerUrl, videos = [
           onNext={slides.length > 1 ? () => go(1) : undefined}
         />
       )}
-    </div>
+    </>
   );
 }
