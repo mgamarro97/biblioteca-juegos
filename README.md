@@ -12,7 +12,7 @@ No lanza ni instala juegos. Todo se guarda en local, en una base SQLite dentro d
 
 **Biblioteca**
 - Juegos, series y películas en una sola app, con un selector para cambiar de categoría.
-- Juegos de **Steam**, **Epic Games**, **PlayStation**, **Xbox** y **Nintendo Switch** con sus horas (un decimal). Si un juego está en varias tiendas sale una vez, con las horas sumadas y el desglose en la ficha, más los de tu **Excel** de seguimiento y los que añadas a mano con el botón **+**.
+- Juegos de **Steam**, **Epic Games**, **PlayStation**, **Xbox**, **Nintendo Switch**, **EA App** y **Ubisoft Connect** con sus horas (un decimal). Si un juego está en varias tiendas sale una vez, con las horas sumadas y el desglose en la ficha, más los de tu **Excel** de seguimiento y los que añadas a mano con el botón **+**.
 - Estado, año de completado, notas, etiquetas, consola y horas manuales en cada ficha.
 - Series con temporada y capítulo (selectores con solo los valores válidos) y un botón **+1** en la tarjeta que salta de temporada, avisa cuando vas al día y da la serie por terminada en el último capítulo. Los capítulos de cada temporada salen de TMDB o de una búsqueda web. Si hay una **temporada nueva anunciada**, la tarjeta lo dice («✦ T4 anunciada · mar 2027»), también en series terminadas o pendientes (no en las abandonadas); con TMDB se revisa una vez por semana.
 - Nombre editable a mano desde la ficha (✎).
@@ -68,6 +68,8 @@ No lanza ni instala juegos. Todo se guarda en local, en una base SQLite dentro d
 | PlayStation (PS4/PS5) | ✅ | ✅ (+ trofeos) | — |
 | Xbox | ✅ | ✅ (+ logros) | — |
 | Nintendo Switch | ✅ | ✅ | — |
+| EA App | ✅ | ✅ | — |
+| Ubisoft Connect | ✅ (juegos de PC) | solo en los juegos que las guardan | — |
 | Excel de seguimiento | ✅ | ✅ | — |
 | Deseados propios | — | — | ✅ (cualquier consola) |
 | Series y películas | ✅ (Excel o a mano) | — | ✅ (a mano) |
@@ -128,6 +130,17 @@ de funcionar algún día. Los pasos están en **Ajustes → Integraciones** y en
 - **Nintendo Switch**: inicia sesión en la página de Nintendo, copia el enlace de **Elegir a esta persona** y
   pégalo. Trae juegos y horas del historial de juego.
 
+## EA App y Ubisoft Connect
+
+Tampoco tienen API pública: se usan los servicios de sus webs, así que podrían dejar de funcionar algún día. En
+**Ajustes → Integraciones** pulsa **Conectar con EA** o **Conectar con Ubisoft**: se abre una ventana con su
+página, inicias sesión y se cierra sola. Pasos en la
+[guía de configuración](docs/CONFIGURACION.md#2d-ea-app-y-ubisoft-connect).
+
+- **EA App**: juegos comprados en EA (antes Origin) con sus horas. Los de Steam o Epic llegan por sus tiendas.
+- **Ubisoft Connect**: juegos de PC de la cuenta. Las horas solo llegan en los juegos que las guardan en sus
+  estadísticas; en el resto se pueden poner a mano.
+
 Cuando el mismo juego está en varias tiendas (sin contar el Excel), la biblioteca lo muestra una sola vez con la
 suma de horas, la última vez jugado más reciente y el desglose por tienda en la ficha.
 
@@ -175,6 +188,8 @@ src-tauri/src/
   epic.rs            conector de Epic Games (servicios del launcher)
   psn.rs, xbox.rs,   conectores de PlayStation, Xbox y Nintendo Switch
   nintendo.rs
+  ea.rs, ubisoft.rs  conectores de EA App y Ubisoft Connect
+  login_window.rs    ventana de inicio de sesión de EA y Ubisoft
   sources.rs         junta un juego que está en varias tiendas y suma sus horas
   igdb.rs, tmdb.rs   fichas y portadas de juegos, series y películas
   ggdeals.rs         precios de gg.deals y comprobación de si un juego está en Steam

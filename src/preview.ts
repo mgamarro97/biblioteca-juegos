@@ -376,6 +376,10 @@ export async function previewInvoke<T>(cmd: string, args: Args = {}): Promise<T>
         nintendoLastSync: null,
         xboxAccount: null,
         xboxLastSync: null,
+        eaAccount: null,
+        eaLastSync: null,
+        ubisoftAccount: null,
+        ubisoftLastSync: null,
         igdbConfigured: false,
         tmdbConfigured: true,
         watchSearchConfigured: false,
@@ -465,6 +469,14 @@ export async function previewInvoke<T>(cmd: string, args: Args = {}): Promise<T>
     case "connect_nintendo":
     case "connect_xbox":
       return onlyInApp("Conectar consolas");
+    case "connect_ea":
+    case "connect_ubisoft":
+      return onlyInApp("Conectar EA y Ubisoft");
+    case "disconnect_ea":
+    case "disconnect_ubisoft":
+    case "sync_ea":
+    case "sync_ubisoft":
+      return onlyInApp("Sincronizar EA y Ubisoft");
     case "disconnect_psn":
     case "disconnect_nintendo":
     case "disconnect_xbox":

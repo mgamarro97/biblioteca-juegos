@@ -320,6 +320,20 @@ export default function SettingsView({ onChanged, onError }: Props) {
   const syncXbox = () => storeSync("xbox-sync", "Xbox", api.syncXbox);
   const disconnectXbox = () => task("xbox-disconnect", async () => (await api.disconnectXbox(), disconnected("Xbox")));
 
+  const connectEa = () =>
+    task("ea-connect", async () => `EA conectado como ${await api.connectEa()}. Ya puedes sincronizar tu biblioteca.`);
+  const syncEa = () => storeSync("ea-sync", "EA", api.syncEa);
+  const disconnectEa = () => task("ea-disconnect", async () => (await api.disconnectEa(), disconnected("EA")));
+
+  const connectUbisoft = () =>
+    task(
+      "ubisoft-connect",
+      async () => `Ubisoft conectado como ${await api.connectUbisoft()}. Ya puedes sincronizar tu biblioteca.`,
+    );
+  const syncUbisoft = () => storeSync("ubisoft-sync", "Ubisoft", api.syncUbisoft);
+  const disconnectUbisoft = () =>
+    task("ubisoft-disconnect", async () => (await api.disconnectUbisoft(), disconnected("Ubisoft")));
+
   const pickExcel = async () => {
     if (isPreview) {
       onError(
@@ -417,6 +431,8 @@ export default function SettingsView({ onChanged, onError }: Props) {
         ["epic", "Epic Games", !!settings?.epicAccount],
         ["psn", "PlayStation", !!settings?.psnConnected],
         ["xbox", "Xbox", !!settings?.xboxAccount],
+        ["ea", "EA App", !!settings?.eaAccount],
+        ["ubisoft", "Ubisoft Connect", !!settings?.ubisoftAccount],
         ["nintendo", "Nintendo Switch", !!settings?.nintendoConnected],
         ["igdb", "IGDB", !!settings?.igdbConfigured],
         ["tmdb", "TMDB", !!settings?.tmdbConfigured],
@@ -695,6 +711,85 @@ export default function SettingsView({ onChanged, onError }: Props) {
         {settings?.xboxLastSync && (
           <p className="hint">
             Última sincronización: {new Date(settings.xboxLastSync * 1000).toLocaleString("es-ES")}
+          </p>
+        )}
+      </Section>
+
+      <Section id="ea" title="EA App" ok={!!settings?.eaAccount} open={openSet.has("ea")} onToggle={toggle}>
+        <p className="hint">
+          Trae los juegos que compraste en EA (antes Origin) con sus horas. Los de Steam o Epic ya
+          llegan por sus tiendas. No es una API pública oficial, así que podría fallar algún día.
+        </p>
+        {settings?.eaAccount ? (
+          <>
+            <p className="hint">
+              Conectado como <strong>{settings.eaAccount}</strong>.
+            </p>
+            <div className="actions">
+              <button className="primary" onClick={syncEa} disabled={!!busy}>
+                {busy === "ea-sync" ? "Sincronizando…" : "Sincronizar biblioteca"}
+              </button>
+              <button onClick={disconnectEa} disabled={!!busy}>
+                Desconectar
+              </button>
+            </div>
+          </>
+        ) : (
+          <>
+            <p className="hint">
+              Se abre una ventana con la página de EA: inicia sesión ahí (marca «Recordarme») y la
+              ventana se cierra sola. Solo se guarda la sesión, y solo en este ordenador.
+            </p>
+            <div className="actions">
+              <button className="primary" onClick={connectEa} disabled={!!busy}>
+                {busy === "ea-connect" ? "Esperando a que inicies sesión…" : "Conectar con EA"}
+              </button>
+            </div>
+          </>
+        )}
+        {settings?.eaLastSync && (
+          <p className="hint">
+            Última sincronización: {new Date(settings.eaLastSync * 1000).toLocaleString("es-ES")}
+          </p>
+        )}
+      </Section>
+
+      <Section id="ubisoft" title="Ubisoft Connect" ok={!!settings?.ubisoftAccount} open={openSet.has("ubisoft")} onToggle={toggle}>
+        <p className="hint">
+          Trae tus juegos de PC de Ubisoft. Las horas solo llegan en los juegos que las guardan en
+          sus estadísticas; en el resto puedes ponerlas a mano. No es una API pública oficial, así
+          que podría fallar algún día.
+        </p>
+        {settings?.ubisoftAccount ? (
+          <>
+            <p className="hint">
+              Conectado como <strong>{settings.ubisoftAccount}</strong>.
+            </p>
+            <div className="actions">
+              <button className="primary" onClick={syncUbisoft} disabled={!!busy}>
+                {busy === "ubisoft-sync" ? "Sincronizando…" : "Sincronizar biblioteca"}
+              </button>
+              <button onClick={disconnectUbisoft} disabled={!!busy}>
+                Desconectar
+              </button>
+            </div>
+          </>
+        ) : (
+          <>
+            <p className="hint">
+              Se abre una ventana con la página de Ubisoft: inicia sesión ahí (marca «Recordarme») y
+              la ventana se cierra sola. Solo se guarda la sesión, y solo en este ordenador.
+            </p>
+            <div className="actions">
+              <button className="primary" onClick={connectUbisoft} disabled={!!busy}>
+                {busy === "ubisoft-connect" ? "Esperando a que inicies sesión…" : "Conectar con Ubisoft"}
+              </button>
+            </div>
+          </>
+        )}
+        {settings?.ubisoftLastSync && (
+          <p className="hint">
+            Última sincronización: {new Date(settings.ubisoftLastSync * 1000).toLocaleString("es-ES")}
           </p>
         )}
       </Section>
@@ -1222,7 +1317,7 @@ export default function SettingsView({ onChanged, onError }: Props) {
             </label>
             <p className="hint">
               La tienda tarda un poco en apuntar la partida: las horas nuevas llegan entre 1 y 15 minutos después de
-              cerrar el juego. Las de PlayStation, Xbox y Nintendo llegan con la sincronización de cada 6 horas.
+              cerrar el juego. Las de PlayStation, Xbox, Nintendo, EA y Ubisoft llegan con la sincronización de cada 6 horas.
             </p>
           </>
         )}

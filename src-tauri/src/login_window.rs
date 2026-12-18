@@ -1,0 +1,108 @@
+//! Ventana de inicio de sesión para tiendas sin código que copiar (EA y Ubisoft).
+//!
+//! La app abre la página de la tienda en una ventana propia; el usuario inicia sesión ahí y, al
+//! volver a la página final, la app recoge lo que necesita de la dirección. Esas páginas no tienen
+//! acceso a los comandos de la app: los permisos (`capabilities`) son solo de la ventana principal.
+
+use std::time::Duration;
+
+use tauri::webview::PageLoadEvent;
+use tauri::{AppHandle, Url, WebviewUrl, WebviewWindow, WebviewWindowBuilder, WindowEvent};
+
+use crate::error::{AppError, AppResult};
+
+/// Dirección inventada a la que el JavaScript de la página manda los datos. Nunca llega a abrirse:
+/// `.invalid` no existe y además la navegación se corta antes.
+pub const CAPTURE: &str = "https://media-tracker.invalid/captura";
+
+/// Cuánto se espera a que el usuario termine de iniciar sesión.
+const WAIT: Duration = Duration::from_secs(15 * 60);
+
+pub struct Login<'a> {
+    pub label: &'a str,
+    pub title: &'a str,
+    pub url: String,
+    /// Al terminar de cargar una página que empiece así, se ejecuta el JavaScript.
+    pub scripts: Vec<(String, String)>,
+    /// Decide si una dirección ya trae lo que se busca.
+    pub done: fn(&Url) -> bool,
+}
+
+pub fn is_capture(u: &Url) -> bool {
+    u.as_str().starts_with(CAPTURE)
+}
+
+/// Abre la ventana y espera a la dirección final. Devuelve la ventana (para leer sus cookies y
+/// cerrarla) y la dirección.
+pub async fn open(app: &AppHandle, login: Login<'_>) -> AppResult<(WebviewWindow, String)> {
+    use tauri::Manager;
+    if let Some(old) = app.get_webview_window(login.label) {
+        let _ = old.destroy();
+    }
+    let (tx, mut rx) = tokio::sync::mpsc::unbounded_channel::<Option<String>>();
+    let url: Url = login
+        .url
+        .parse()
+        .map_err(|_| AppError::Invalid("Dirección de inicio de sesión no válida".into()))?;
+    let done = login.done;
+    let nav_tx = tx.clone();
+    let scripts = login.scripts;
+    let window = WebviewWindowBuilder::new(app, login.label, WebviewUrl::External(url))
+        .title(login.title)
+        .inner_size(500.0, 760.0)
+        .center()
+        .on_navigation(move |u| {
+            if done(u) {
+                let _ = nav_tx.send(Some(u.to_string()));
+                return false;
+            }
+            true
+        })
+        .on_page_load(move |w, p| {
+            if p.event() != PageLoadEvent::Finished {
+                return;
+            }
+            let here = p.url().as_str();
+            for (prefix, js) in &scripts {
+                if here.starts_with(prefix.as_str()) {
+                    let _ = w.eval(js.as_str());
+                }
+            }
+        })
+        .build()
+        .map_err(|e| AppError::Invalid(format!("No se pudo abrir la ventana: {e}")))?;
+    let close_tx = tx.clone();
+    window.on_window_event(move |e| {
+        if matches!(e, WindowEvent::Destroyed) {
+            let _ = close_tx.send(None);
+        }
+    });
+    match tokio::time::timeout(WAIT, rx.recv()).await {
+        Ok(Some(Some(u))) => Ok((window, u)),
+        Ok(_) => Err(AppError::Invalid(
+            "Has cerrado la ventana antes de terminar de iniciar sesión".into(),
+        )),
+        Err(_) => {
+            let _ = window.destroy();
+            Err(AppError::Invalid(
+                "Se acabó el tiempo para iniciar sesión: vuelve a intentarlo".into(),
+            ))
+        }
+    }
+}
+
+/// Cookies de una dirección como «nombre=valor; …». Hay que llamarla fuera del hilo principal
+/// (en WebView2 se bloquea si no).
+pub fn cookies(window: &WebviewWindow, url: &str) -> AppResult<String> {
+    let url: Url = url
+        .parse()
+        .map_err(|_| AppError::Invalid("Dirección no válida".into()))?;
+    let list = window
+        .cookies_for_url(url)
+        .map_err(|e| AppError::Invalid(format!("No se pudieron leer las cookies: {e}")))?;
+    Ok(list
+        .iter()
+        .map(|c| format!("{}={}", c.name(), c.value()))
+        .collect::<Vec<_>>()
+        .join("; "))
+}
