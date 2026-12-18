@@ -75,6 +75,7 @@ Lo que ha ido cambiando en Media Tracker, de lo más nuevo a lo más antiguo.
 - Gemini ya no confunde un rechazo sin detalles con el cupo agotado.
 - En Ajustes → Actualizaciones ves cuántas **consultas a GitHub** te quedan esta hora y cuándo se renuevan.
 - Las series ya no pierden su **última temporada**: se cuentan bien las que salen por partes (como Lupin) y se vuelve a mirar la guía cuando sale una temporada nueva.
+- Los **juegos de Xbox vuelven a mostrar su portada**: salían en blanco porque Xbox las da con una dirección que la app bloqueaba.
 
 ## Versión 0.2
 

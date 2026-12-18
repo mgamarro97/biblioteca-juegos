@@ -278,7 +278,7 @@ pub fn parse_titles(body: &Value) -> Vec<Title> {
                             cover_url: t
                                 .get("displayImage")
                                 .and_then(Value::as_str)
-                                .map(str::to_owned),
+                                .and_then(secure_image),
                         },
                         scid: t
                             .get("serviceConfigId")
@@ -298,6 +298,19 @@ pub fn parse_titles(body: &Value) -> Vec<Title> {
                 .collect()
         })
         .unwrap_or_default()
+}
+
+/// Xbox devuelve casi todas las portadas con `http://`, y la app solo deja cargar imágenes por
+/// `https://`: sin pasarlas a `https` los juegos de Xbox se quedaban sin foto.
+fn secure_image(url: &str) -> Option<String> {
+    let url = url.trim();
+    if let Some(rest) = url.strip_prefix("http://") {
+        Some(format!("https://{rest}"))
+    } else if url.starts_with("https://") {
+        Some(url.to_owned())
+    } else {
+        None
+    }
 }
 
 pub async fn fetch_titles(http: &reqwest::Client, s: &Session) -> AppResult<Vec<Title>> {
@@ -370,7 +383,7 @@ mod tests {
     #[test]
     fn reads_titles_and_minutes() {
         let body = json!({"titles": [
-            {"titleId": "1234", "name": "Halo Infinite", "type": "Game", "displayImage": "https://store-images.s-microsoft.com/a.png",
+            {"titleId": "1234", "name": "Halo Infinite", "type": "Game", "displayImage": "http://store-images.s-microsoft.com/a.png",
              "serviceConfigId": "abcd", "titleHistory": {"lastTimePlayed": "2025-06-01T10:00:00.000Z"},
              "achievement": {"currentAchievements": 119, "totalAchievements": 119}},
             {"titleId": "99", "name": "Netflix", "type": "App"}
@@ -379,6 +392,10 @@ mod tests {
         assert_eq!(t.len(), 1);
         assert_eq!(t[0].achievements, Some((119, 119)));
         assert_eq!(t[0].scid.as_deref(), Some("abcd"));
+        assert_eq!(
+            t[0].game.cover_url.as_deref(),
+            Some("https://store-images.s-microsoft.com/a.png")
+        );
         let stats = json!({"statlistscollection": [{"stats": [{"name": "MinutesPlayed", "value": "1503"}]}]});
         assert_eq!(parse_minutes(&stats), Some(1503));
     }

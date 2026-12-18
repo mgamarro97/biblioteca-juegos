@@ -20,7 +20,7 @@
       }
     ],
     "security": {
-      "csp": "default-src 'self'; connect-src 'self' ipc: http://ipc.localhost; img-src 'self' https://*.steamstatic.com https://*.epicgames.com https://*.unrealengine.com https://images.igdb.com https://image.tmdb.org https://i.ytimg.com https://*.playstation.com https://*.playstation.net https://*.nintendo.com https://*.nintendo.net https://*.xboxlive.com https://*.s-microsoft.com data:; frame-src https://www.youtube-nocookie.com https://www.youtube.com; style-src 'self' 'unsafe-inline'"
+      "csp": "default-src 'self'; connect-src 'self' ipc: http://ipc.localhost; img-src 'self' https://*.steamstatic.com https://*.epicgames.com https://*.unrealengine.com https://images.igdb.com https://image.tmdb.org https://i.ytimg.com https://*.playstation.com https://*.playstation.net https://*.nintendo.com https://*.nintendo.net https://*.xboxlive.com https://*.xbox.com https://*.s-microsoft.com data:; frame-src https://www.youtube-nocookie.com https://www.youtube.com; style-src 'self' 'unsafe-inline'"
     }
   },
   "bundle": {

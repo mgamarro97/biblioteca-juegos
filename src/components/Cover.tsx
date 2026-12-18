@@ -14,7 +14,10 @@ export default function Cover({
   title: string;
   fallback?: string | null;
 }) {
-  const candidates = [url, fallback].filter((u, i, all): u is string => !!u && all.indexOf(u) === i);
+  // La app solo carga imágenes por https; algunas tiendas (Xbox) guardaban direcciones http.
+  const candidates = [url, fallback]
+    .map((u) => u?.replace(/^http:\/\//, "https://"))
+    .filter((u, i, all): u is string => !!u && all.indexOf(u) === i);
   const [tried, setTried] = useState(0);
   // Si cambian las direcciones (tras sincronizar), se vuelve a empezar.
   const key = candidates.join("|");
