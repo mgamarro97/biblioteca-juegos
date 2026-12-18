@@ -336,7 +336,10 @@ acciones o te contesta:
   usuarios, dos con más de 78 y, al final, una 💎 menos conocida con más de 68 (en juegos, con la nota real de IGDB).
   Lo que pides manda: "no, quiero rol en primera persona" cambia la búsqueda entera, y como mucho una es de tus
   pendientes. Mezcla épocas: como mucho dos de antes de 2010, dos de 2010 a 2018 o dos de 2019 en adelante. De lo que aún no tienes te dice siempre dónde verlo o jugarlo, si está en curso o terminado y si está en
-  tu idioma o con subtítulos; el idioma se elige en **Ajustes → Recomendaciones**.
+  tu idioma o con subtítulos; el idioma se elige en **Ajustes → Recomendaciones**. Cada una lleva su portada y, si lo
+  tiene, un enlace **▶ Ver tráiler** (hace falta IGDB para los juegos y TMDB para series y películas). Con **＋ Apuntar**
+  lo añades como pendiente, también desde las respuestas del chat; es un elemento tuyo y sincronizar las tiendas no lo
+  borra (si luego lo compras, se junta con el de la tienda conservando tu estado).
 
 Añadir y cambiar se aplican directamente y se ve el resultado de cada acción.
 

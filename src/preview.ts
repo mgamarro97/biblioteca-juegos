@@ -377,6 +377,13 @@ const onlyInApp = (what: string) => Promise.reject(`${what} solo funciona en la 
 let previewProvider: "ollama" | "google" = "ollama";
 let previewReco = { language: "español" };
 
+/** Portada de muestra para las recomendaciones de la vista previa (en la app viene de IGDB o TMDB). */
+function previewPoster(title: string): string {
+  const hue = [...title].reduce((h, c) => (h * 31 + c.charCodeAt(0)) % 360, 7);
+  const svg = `<svg xmlns="http://www.w3.org/2000/svg" width="92" height="128"><defs><linearGradient id="g" x1="0" y1="0" x2="1" y2="1"><stop offset="0" stop-color="hsl(${hue},55%,45%)"/><stop offset="1" stop-color="hsl(${(hue + 60) % 360},45%,18%)"/></linearGradient></defs><rect width="92" height="128" fill="url(#g)"/><text x="8" y="116" font-family="sans-serif" font-size="12" font-weight="700" fill="white">${title.slice(0, 12)}</text></svg>`;
+  return `data:image/svg+xml,${encodeURIComponent(svg)}`;
+}
+
 /** Dónde verlo o jugarlo, si está en curso o terminado y el idioma: lo que el Copilot dice de lo nuevo. */
 function previewDetails(kind: string, i: number) {
   const lang = previewReco.language;
@@ -874,6 +881,19 @@ export async function previewInvoke<T>(cmd: string, args: Args = {}): Promise<T>
             summary: "Respuesta",
             error: null,
             reply: "(Vista previa: respuesta de ejemplo. En la app contesta el modelo que elijas en Ajustes.)\n\nYo empezaría por:\n" + lines.join("\n"),
+            // Lo que nombra la respuesta, para apuntarlo con un clic (como en la app).
+            recommendations: [
+              ...picks.map((g) => ({
+                title: g.title,
+                year: null,
+                reason: "",
+                because: null,
+                owned: { platform: g.platform, externalId: g.externalId, title: g.title },
+                coverUrl: g.coverUrl ?? g.meta?.coverUrl ?? previewPoster(g.title),
+                trailerUrl: g.trailerUrl ?? null,
+              })),
+              { title: "Tunic", year: 2022, reason: "", because: null, owned: null, coverUrl: previewPoster("Tunic"), trailerUrl: "https://www.youtube.com/watch?v=GDp8ElSRPFI", ...previewDetails("juego", 3) },
+            ],
           },
         ]);
       }
@@ -931,8 +951,10 @@ export async function previewInvoke<T>(cmd: string, args: Args = {}): Promise<T>
             score: args.kind === "juego" ? [91, 88, 82][i] : null,
             lesserKnown: false,
             ...previewDetails(String(args.kind), i),
+            coverUrl: previewPoster(title) as string | null,
+            trailerUrl: i === 0 ? "https://www.youtube.com/watch?v=GDp8ElSRPFI" : null,
           }));
-        if (pending) recs.push({ title: pending.title, year: null as unknown as number, reason: "lo tienes pendiente y encaja", because: null, owned: { platform: pending.platform, externalId: pending.externalId, title: pending.title }, score: null, lesserKnown: false, platforms: "", status: "", language: "" });
+        if (pending) recs.push({ title: pending.title, year: null as unknown as number, reason: "lo tienes pendiente y encaja", because: null, owned: { platform: pending.platform, externalId: pending.externalId, title: pending.title }, score: null, lesserKnown: false, platforms: "", status: "", language: "", coverUrl: pending.coverUrl ?? previewPoster(pending.title), trailerUrl: pending.trailerUrl ?? null });
         // Siempre, al final, una opción menos conocida.
         const gems: Record<string, [string, number, string, number | null]> = {
           pelicula: ["Coherence", 2013, "una cena, un cometa y realidades que se cruzan", null],
@@ -940,7 +962,7 @@ export async function previewInvoke<T>(cmd: string, args: Args = {}): Promise<T>
           juego: ["Signalis", 2022, "terror retro con una historia que se queda", 84],
         };
         const gem = gems[String(args.kind)];
-        if (gem) recs.push({ title: gem[0], year: gem[1], reason: gem[2], because: null, owned: null, score: gem[3], lesserKnown: true, ...previewDetails(String(args.kind), 3) });
+        if (gem) recs.push({ title: gem[0], year: gem[1], reason: gem[2], because: null, owned: null, score: gem[3], lesserKnown: true, coverUrl: previewPoster(gem[0]), trailerUrl: "https://www.youtube.com/watch?v=GDp8ElSRPFI", ...previewDetails(String(args.kind), 3) });
         // Siempre cinco, con la menos conocida al final.
         while (recs.length > 5) recs.splice(recs.length - 2, 1);
         return r([

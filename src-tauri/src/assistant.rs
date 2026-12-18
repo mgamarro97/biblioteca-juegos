@@ -104,6 +104,12 @@ pub struct Recommendation {
     /// Nota media de prensa y usuarios (0-100) leída de IGDB, solo en juegos y con IGDB configurado.
     #[serde(default)]
     pub score: Option<f64>,
+    /// Portada (de IGDB o TMDB, o la de su ficha si ya lo tiene).
+    #[serde(default)]
+    pub cover_url: Option<String>,
+    /// Tráiler en YouTube, si lo hay.
+    #[serde(default)]
+    pub trailer_url: Option<String>,
     /// La opción menos conocida que se añade siempre a las recomendaciones.
     #[serde(default)]
     pub lesser_known: bool,
@@ -141,11 +147,24 @@ pub fn new_title_details(kind: &str, language: &str) -> String {
     }
 }
 
-/// Acceso a IGDB para leer las notas de los juegos recomendados.
+/// Acceso a IGDB para leer las notas, portadas y tráileres de los juegos recomendados.
 pub struct IgdbAccess<'a> {
     pub igdb: &'a crate::igdb::Igdb,
     pub client_id: String,
     pub secret: String,
+}
+
+/// Acceso a TMDB para las portadas y tráileres de las series y películas recomendadas.
+pub struct TmdbAccess<'a> {
+    pub tmdb: &'a crate::tmdb::Tmdb,
+    pub key: String,
+}
+
+/// De dónde salen las notas, portadas y tráileres de las recomendaciones (lo que esté configurado).
+#[derive(Default)]
+pub struct Sources<'a> {
+    pub igdb: Option<IgdbAccess<'a>>,
+    pub tmdb: Option<TmdbAccess<'a>>,
 }
 
 /// Ajustes del recomendador (sección «Recomendaciones» de Ajustes).
@@ -379,7 +398,7 @@ pub async fn interpret(
     history: &[ChatMessage],
     library: &[GameView],
     this_year: i32,
-    igdb: Option<&IgdbAccess<'_>>,
+    sources: &Sources<'_>,
     prefs: &RecommendPrefs,
 ) -> AppResult<Vec<Action>> {
     let titles: Vec<&str> = library
@@ -452,7 +471,20 @@ pub async fn interpret(
                 )
                 .await
             {
-                Ok(text) => action.reply = Some(text.trim().to_owned()),
+                Ok(text) => {
+                    let (reply, titles) = split_titles(&text);
+                    action.reply = Some(reply);
+                    // Lo que recomienda el chat se puede apuntar igual que una tarjeta, con su portada.
+                    let mut list = answer_recommendations(kind, &titles, library);
+                    if kind == kinds::GAME
+                        && let Some(a) = &sources.igdb
+                    {
+                        igdb_media(http, a, &mut list).await;
+                    } else if let Some(t) = &sources.tmdb {
+                        tmdb_media_all(http, t, kind, &mut list).await;
+                    }
+                    action.recommendations = list;
+                }
                 Err(e) => action.error = Some(format!("no he podido contestar: {e}")),
             }
         }
@@ -464,7 +496,7 @@ pub async fn interpret(
                 &action.title,
                 &request,
                 library,
-                igdb,
+                sources,
                 prefs,
             )
             .await
@@ -632,7 +664,7 @@ async fn recommend(
     reference: &str,
     request: &str,
     library: &[GameView],
-    igdb: Option<&IgdbAccess<'_>>,
+    sources: &Sources<'_>,
     prefs: &RecommendPrefs,
 ) -> AppResult<Vec<Recommendation>> {
     let schema = json!({
@@ -679,26 +711,163 @@ async fn recommend(
         )
         .await?;
     let mut list = parse_recommendations(kind, reference, &text, library);
-    // Juegos: la nota de verdad (prensa y usuarios de IGDB) manda sobre la que cree el modelo.
+    // Juegos: la nota de verdad (prensa y usuarios de IGDB) manda sobre la que cree el modelo, y
+    // la misma búsqueda trae portada y tráiler.
     if kind == kinds::GAME
-        && let Some(a) = igdb
+        && let Some(a) = &sources.igdb
     {
-        // De tres en tres para no saturar IGDB.
-        let titles: Vec<String> = list.iter().map(|r| r.title.clone()).collect();
-        let mut scores: Vec<Option<f64>> = Vec::new();
-        for chunk in titles.chunks(3) {
-            let reads = chunk
-                .iter()
-                .map(|t| a.igdb.rating(http, &a.client_id, &a.secret, t));
-            for r in futures_util::future::join_all(reads).await {
-                scores.push(r.ok().flatten());
-            }
-        }
-        for (r, s) in list.iter_mut().zip(scores) {
-            r.score = s;
+        igdb_media(http, a, &mut list).await;
+    }
+    let mut chosen = rank(list);
+    // Series y películas: portada y tráiler de TMDB, solo para las cinco elegidas.
+    if kind != kinds::GAME
+        && let Some(t) = &sources.tmdb
+    {
+        tmdb_media_all(http, t, kind, &mut chosen).await;
+    }
+    Ok(chosen)
+}
+
+/// Nota, portada y tráiler de IGDB para cada juego recomendado (de tres en tres).
+async fn igdb_media(http: &reqwest::Client, a: &IgdbAccess<'_>, list: &mut [Recommendation]) {
+    let titles: Vec<String> = list.iter().map(|r| r.title.clone()).collect();
+    let mut found: Vec<Option<crate::igdb::Rated>> = Vec::new();
+    for chunk in titles.chunks(3) {
+        let reads = chunk
+            .iter()
+            .map(|t| a.igdb.recommended(http, &a.client_id, &a.secret, t));
+        for r in futures_util::future::join_all(reads).await {
+            found.push(r.ok().flatten());
         }
     }
-    Ok(rank(list))
+    for (r, f) in list.iter_mut().zip(found) {
+        if let Some(f) = f {
+            r.score = f.score;
+            r.cover_url = r.cover_url.take().or(f.cover_url);
+            r.trailer_url = r.trailer_url.take().or(f.trailer_url);
+        }
+    }
+}
+
+/// Portada y tráiler de TMDB para las series o películas que aún no los tengan (de tres en tres).
+async fn tmdb_media_all(
+    http: &reqwest::Client,
+    t: &TmdbAccess<'_>,
+    kind: &str,
+    list: &mut [Recommendation],
+) {
+    let missing: Vec<usize> = (0..list.len())
+        .filter(|&i| list[i].cover_url.is_none() || list[i].trailer_url.is_none())
+        .collect();
+    for chunk in missing.chunks(3) {
+        let reads = chunk
+            .iter()
+            .map(|&i| tmdb_media(http, t, kind, &list[i].title, list[i].year));
+        let results = futures_util::future::join_all(reads).await;
+        for (&i, (cover, trailer)) in chunk.iter().zip(results) {
+            let r = &mut list[i];
+            r.cover_url = r.cover_url.take().or(cover);
+            r.trailer_url = r.trailer_url.take().or(trailer);
+        }
+    }
+}
+
+/// Los títulos que recomienda una respuesta del chat: el modelo los apunta al final en una línea
+/// «TÍTULOS: A | B». Devuelve la respuesta sin esa línea y los títulos, listos para «＋ Apuntar».
+fn split_titles(reply: &str) -> (String, Vec<String>) {
+    let mut text = Vec::new();
+    let mut titles = Vec::new();
+    for line in reply.lines() {
+        let t = line.trim().trim_start_matches(['*', '_']).trim();
+        let upper = t.to_uppercase();
+        if let Some(rest) = upper
+            .strip_prefix("TÍTULOS:")
+            .or_else(|| upper.strip_prefix("TITULOS:"))
+        {
+            // Con el texto original (no en mayúsculas), desde la misma posición.
+            let rest = &t[t.len() - rest.len()..];
+            titles.extend(
+                rest.trim_matches(['*', '_', ' '])
+                    .split('|')
+                    .map(|x| {
+                        x.trim()
+                            .trim_matches(['«', '»', '"', '*'])
+                            .trim()
+                            .to_owned()
+                    })
+                    .filter(|x| !x.is_empty()),
+            );
+        } else {
+            text.push(line);
+        }
+    }
+    titles.dedup();
+    (text.join("\n").trim().to_owned(), titles)
+}
+
+/// Los títulos de una respuesta, como recomendaciones: lo que ya tiene sale como suyo; lo empezado
+/// o terminado, fuera (no debería estar, pero el modelo puede colarlo).
+fn answer_recommendations(
+    kind: &str,
+    titles: &[String],
+    library: &[GameView],
+) -> Vec<Recommendation> {
+    let raw = json!({
+        "recommendations": titles.iter().map(|t| json!({ "title": t, "reason": "" })).collect::<Vec<_>>()
+    });
+    parse_recommendations(kind, "", &raw.to_string(), library)
+}
+
+/// Portada y tráiler de una serie o película en TMDB. Sin coincidencia clara, nada: mejor sin
+/// portada que con la de otra.
+async fn tmdb_media(
+    http: &reqwest::Client,
+    t: &TmdbAccess<'_>,
+    kind: &str,
+    title: &str,
+    year: Option<i64>,
+) -> (Option<String>, Option<String>) {
+    let Ok(found) = t.tmdb.search(http, &t.key, kind, title, "es-ES").await else {
+        return (None, None);
+    };
+    let Some(m) = pick_media(&found, title, year) else {
+        return (None, None);
+    };
+    let trailer = t
+        .tmdb
+        .trailer(http, &t.key, kind, m.igdb_id)
+        .await
+        .ok()
+        .flatten();
+    (m.cover_url.clone(), trailer)
+}
+
+/// La ficha de TMDB que corresponde a una recomendación: mismo nombre (y mismo año si hay varias),
+/// o una muy parecida.
+fn pick_media<'a>(
+    found: &'a [crate::db::GameMeta],
+    title: &str,
+    year: Option<i64>,
+) -> Option<&'a crate::db::GameMeta> {
+    let key = normalize_title(title);
+    let names = |m: &crate::db::GameMeta| {
+        std::iter::once(m.name.clone())
+            .chain(m.aliases.clone())
+            .collect::<Vec<_>>()
+    };
+    let same: Vec<&crate::db::GameMeta> = found
+        .iter()
+        .filter(|m| names(m).iter().any(|n| normalize_title(n) == key))
+        .collect();
+    same.iter()
+        .find(|m| year.is_some() && m.release_year == year)
+        .or(same.first())
+        .copied()
+        .or_else(|| {
+            found
+                .iter()
+                .find(|m| names(m).iter().any(|n| similarity(title, n) >= 0.85))
+        })
 }
 
 fn detail(owned: Option<&GameView>, text: &str) -> Option<String> {
@@ -850,6 +1019,13 @@ fn parse_recommendations(
             reason: r.reason.trim().to_owned(),
             because,
             owned: owned.map(item_ref),
+            // Lo que ya tiene trae su portada y su tráiler de la ficha.
+            cover_url: owned.and_then(|g| {
+                g.cover_url
+                    .clone()
+                    .or_else(|| g.meta.as_ref()?.cover_url.clone())
+            }),
+            trailer_url: owned.and_then(|g| g.trailer_url.clone()),
             score: None,
             lesser_known: r.lesser_known,
             // Solo de lo nuevo: lo que ya tiene pendiente se ve en su ficha.
@@ -1664,6 +1840,64 @@ mod tests {
     }
 
     #[test]
+    fn chat_answers_bring_titles_to_note() {
+        let reply = "Yo empezaría por:\n1. Dark: misterio.\n2. Alien: clásico.\n\n**TÍTULOS: Dark | «Alien» | Nope**";
+        let (text, titles) = split_titles(reply);
+        assert_eq!(
+            text,
+            "Yo empezaría por:\n1. Dark: misterio.\n2. Alien: clásico."
+        );
+        assert_eq!(titles, ["Dark", "Alien", "Nope"]);
+        let mut seen = g("propio_pelicula", "Alien");
+        seen.status = Some("completado".into());
+        let mut pending = g("propio_pelicula", "Nope");
+        pending.cover_url = Some("https://img/nope.jpg".into());
+        pending.trailer_url = Some("https://www.youtube.com/watch?v=nope1234567".into());
+        let r = answer_recommendations(kinds::MOVIE, &titles, &[seen, pending]);
+        // Lo ya visto no se ofrece; lo pendiente sale como suyo, con su portada y su tráiler.
+        assert_eq!(r.len(), 2);
+        assert!(r[0].title == "Dark" && r[0].owned.is_none());
+        assert!(r[1].owned.is_some());
+        assert_eq!(r[1].cover_url.as_deref(), Some("https://img/nope.jpg"));
+        assert!(r[1].trailer_url.is_some());
+        // Sin línea de títulos, la respuesta queda igual y no hay nada que apuntar.
+        assert_eq!(
+            split_titles("Prueba con Hades."),
+            ("Prueba con Hades.".into(), vec![])
+        );
+    }
+
+    #[test]
+    fn tmdb_cover_only_for_the_same_title() {
+        let meta = |name: &str, year: i64, cover: &str| crate::db::GameMeta {
+            igdb_id: year,
+            name: name.into(),
+            cover_url: Some(cover.into()),
+            release_year: Some(year),
+            release_date: None,
+            genres: vec![],
+            summary: None,
+            platforms: vec![],
+            aliases: vec![],
+            videos: None,
+        };
+        let found = vec![
+            meta("Dune", 1984, "lynch"),
+            meta("Dune", 2021, "villeneuve"),
+            meta("Dune: Parte dos", 2024, "parte2"),
+        ];
+        assert_eq!(
+            pick_media(&found, "Dune", Some(2021)).unwrap().release_year,
+            Some(2021)
+        );
+        assert_eq!(
+            pick_media(&found, "Dune", None).unwrap().release_year,
+            Some(1984)
+        );
+        assert!(pick_media(&found, "Arrival", None).is_none());
+    }
+
+    #[test]
     fn release_dates_are_balanced() {
         // Las cuatro mejores son recientes: entran dos y las otras dos plazas van a otras épocas.
         let text = r#"{"recommendations": [
@@ -1889,7 +2123,7 @@ mod tests {
             &[],
             &lib(),
             2026,
-            None,
+            &Sources::default(),
             &RecommendPrefs::default(),
         )
         .await

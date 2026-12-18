@@ -724,7 +724,9 @@ pub fn copilot_prompt(
          inventes nada. Si quiere cambiar algo, dile que lo pida tal cual («apunta X como pendiente», «borra Y»). \
          Cuando recomiendes, da {tiers}, con la nota de cada una; lo que pide manda sobre todo lo demás y cada \
          recomendación tiene que cumplirlo de verdad. Equilibra las fechas de estreno: ni todo antiguo ni todo \
-         nuevo. {details}\n\n",
+         nuevo. {details} \
+         Si recomiendas títulos, termina con una línea aparte «TÍTULOS: » y sus nombres oficiales separados por \
+         « | », sin nada más.\n\n",
         tiers = crate::assistant::TIERS_TEXT,
         details = crate::assistant::new_title_details(kind, &prefs.language),
         outside = if kind == kinds::GAME {
