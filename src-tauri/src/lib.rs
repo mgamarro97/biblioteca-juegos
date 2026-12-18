@@ -1430,7 +1430,12 @@ async fn wish_details(
         .ok_or_else(|| AppError::Invalid("No encuentro ese deseado".into()))?;
     let kind = kinds::kind_of(&platform);
     let mut meta = w.meta.clone();
-    if meta.is_none() {
+    // Si se buscó hace poco sin encontrarla, no se repite (la misma espera que `fetch_wish_meta`).
+    let recently = state
+        .db
+        .meta_searched_at(&platform, &external_id)?
+        .is_some_and(|at| at > db::now() - WISH_META_RETRY_DAYS * 86_400);
+    if meta.is_none() && !recently {
         match find_meta(&state, kind, &w.title, w.console.as_deref()).await? {
             Some(m) => {
                 state.db.set_meta(&platform, &external_id, &m)?;

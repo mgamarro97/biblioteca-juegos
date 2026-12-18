@@ -1,5 +1,5 @@
 import { FormEvent, useMemo, useState } from "react";
-import { api, availability, isPcWish, modifiedText, priceNumber, priceText, AVAILABILITY_FILTERS, DEFAULT_CONSOLES, errorText, formatRating, Game, isExcel, isOwn, Kind, platformsOf, openExternal, PLATFORM_LABELS, Wish, watchSummary } from "../api";
+import { api, availability, compareRelease, isPcWish, modifiedText, priceNumber, priceText, AVAILABILITY_FILTERS, DEFAULT_CONSOLES, errorText, formatRating, Game, isExcel, isOwn, Kind, platformsOf, openExternal, PLATFORM_LABELS, Wish, watchSummary } from "../api";
 import Cover from "./Cover";
 import DealPrices from "./DealPrices";
 import WishDetail from "./WishDetail";
@@ -8,6 +8,7 @@ import { InTopbar, PlusButton } from "./Topbar";
 import MultiFilter, { CheckFilter, passes, SortMenu, type SortOption } from "./MultiFilter";
 import { SearchBox } from "./SearchBox";
 import { useIncremental } from "../hooks/useIncremental";
+import { useRemembered } from "../hooks/useRemembered";
 import { notify } from "./Notice";
 
 interface Props {
@@ -65,10 +66,6 @@ function priceOf(w: Wish): number | null {
   return deal.length ? Math.min(...deal) : priceNumber(w.price);
 }
 
-/** Fecha comparable como texto: a «2027» y «2027-05» se les pone el final del periodo, así van detrás de
- * los que tienen día exacto en el mismo año o mes. */
-const dateKey = (d?: string | null) => (d ? (d + "-99-99").slice(0, 10) : null);
-
 /** Ordena con lo que no tiene dato siempre al final, en los dos sentidos. `desc` es el sentido normal. */
 function byValue<T extends number | string>(get: (w: Wish) => T | null | undefined, desc: boolean, reversed: boolean) {
   const down = desc !== reversed;
@@ -92,7 +89,12 @@ function sortWishes(list: Wish[], sort: Sort, reversed: boolean): Wish[] {
     case "precio":
       return out.sort(byValue(priceOf, false, reversed));
     case "lanzamiento":
-      return out.sort(byValue((w) => dateKey(w.releaseDate), true, reversed));
+      // Como en el inicio y la biblioteca; sin fecha, al final en los dos sentidos.
+      return out.sort((a, b) => {
+        const c = compareRelease(a.releaseDate, b.releaseDate);
+        // Sentido normal, lo más nuevo primero: se invierte solo entre los que tienen fecha.
+        return a.releaseDate && b.releaseDate && !reversed ? -c : c;
+      });
     case "nombre":
       return out.sort((a, b) => (reversed ? -1 : 1) * a.title.localeCompare(b.title, "es", { sensitivity: "base" }));
     case "modificado":
@@ -110,8 +112,9 @@ export default function Wishlist({ kind, wishes, games, onChanged, onError }: Pr
   const [extra, setExtra] = useState<string[]>([]);
   const avail = extra.filter((e) => e !== "descuento");
   const onlyDiscount = extra.includes("descuento");
-  const [sort, setSort] = useState<Sort>("prioridad");
-  const [reversed, setReversed] = useState(false);
+  // Se recuerdan por categoría al cambiar de vista, como en la Biblioteca.
+  const [sort, setSort] = useRemembered<Sort>(`${kind}:deseados:sort`, "prioridad");
+  const [reversed, setReversed] = useRemembered(`${kind}:deseados:reversed`, false);
   const [selected, setSelected] = useState<string | null>(null);
   const [query, setQuery] = useState("");
   const [adding, setAdding] = useState(false);
@@ -147,22 +150,26 @@ export default function Wishlist({ kind, wishes, games, onChanged, onError }: Pr
   const keyOf = (w: Wish) => `${w.platform}:${w.externalId}`;
   const current = wishes.find((w) => keyOf(w) === selected) ?? null;
 
+  // Fichas que faltan (nota, descripción, vídeos), sin esperarlas: la primera vez van una a una y con
+  // muchos deseados tardan. Sin IGDB o TMDB conectados no hace nada.
+  const loadMeta = () => {
+    metaFetched.add(kind);
+    api
+      .fetchWishMeta(kind)
+      .then(async (n) => {
+        if (n) {
+          notify("ok", `Notas encontradas para ${n} ${n === 1 ? "deseado" : "deseados"}.`);
+          await onChanged();
+        }
+      })
+      .catch(() => {});
+  };
+
   const changeSort = (s: Sort, r: boolean) => {
     setSort(s);
     setReversed(r);
     // Para ordenar por nota hace falta la ficha: se buscan las que faltan, una vez por sesión.
-    if (s === "nota" && !metaFetched.has(kind) && wishes.some((w) => w.kind === kind && !w.meta)) {
-      metaFetched.add(kind);
-      api
-        .fetchWishMeta(kind)
-        .then(async (n) => {
-          if (n) {
-            notify("ok", `Notas encontradas para ${n} ${n === 1 ? "deseado" : "deseados"}.`);
-            await onChanged();
-          }
-        })
-        .catch(() => {});
-    }
+    if (s === "nota" && !metaFetched.has(kind) && wishes.some((w) => w.kind === kind && !w.meta)) loadMeta();
   };
   const { visible, sentinel } = useIncremental(sorted);
 
@@ -183,7 +190,7 @@ export default function Wishlist({ kind, wishes, games, onChanged, onError }: Pr
     run(async () => {
       if (!isGame) {
         const r = await api.syncWatch(kind);
-        await api.fetchWishMeta(kind).catch(() => 0);
+        loadMeta();
         return `Actualizado dónde ver ${r.updated} títulos.`;
       }
       let steam = "";
@@ -193,8 +200,7 @@ export default function Wishlist({ kind, wishes, games, onChanged, onError }: Pr
         notify("error", errorText(e));
       }
       const prices = await api.syncPrices();
-      // Fichas que faltan (nota, descripción, vídeos); sin IGDB conectado no hace nada.
-      await api.fetchWishMeta(kind).catch(() => 0);
+      loadMeta();
       return `${steam} ${priceText(prices)}`.trim();
     });
 
