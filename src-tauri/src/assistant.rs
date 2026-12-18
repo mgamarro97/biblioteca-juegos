@@ -476,10 +476,12 @@ pub async fn interpret(
                     action.reply = Some(reply);
                     // Lo que recomienda el chat se puede apuntar igual que una tarjeta, con su portada.
                     let mut list = answer_recommendations(kind, &titles, library);
-                    if kind == kinds::GAME
-                        && let Some(a) = &sources.igdb
-                    {
-                        igdb_media(http, a, &mut list).await;
+                    // Juegos solo en IGDB; series y películas solo en TMDB (si no, un juego podría
+                    // llevarse la portada de una película del mismo nombre).
+                    if kind == kinds::GAME {
+                        if let Some(a) = &sources.igdb {
+                            igdb_media(http, a, &mut list).await;
+                        }
                     } else if let Some(t) = &sources.tmdb {
                         tmdb_media_all(http, t, kind, &mut list).await;
                     }
@@ -776,32 +778,23 @@ async fn tmdb_media_all(
 /// «TÍTULOS: A | B». Devuelve la respuesta sin esa línea y los títulos, listos para «＋ Apuntar».
 fn split_titles(reply: &str) -> (String, Vec<String>) {
     let mut text = Vec::new();
-    let mut titles = Vec::new();
+    let mut titles: Vec<String> = Vec::new();
     for line in reply.lines() {
-        let t = line.trim().trim_start_matches(['*', '_']).trim();
-        let upper = t.to_uppercase();
-        if let Some(rest) = upper
-            .strip_prefix("TÍTULOS:")
-            .or_else(|| upper.strip_prefix("TITULOS:"))
-        {
-            // Con el texto original (no en mayúsculas), desde la misma posición.
-            let rest = &t[t.len() - rest.len()..];
-            titles.extend(
-                rest.trim_matches(['*', '_', ' '])
-                    .split('|')
-                    .map(|x| {
-                        x.trim()
-                            .trim_matches(['«', '»', '"', '*'])
-                            .trim()
-                            .to_owned()
-                    })
-                    .filter(|x| !x.is_empty()),
-            );
-        } else {
-            text.push(line);
+        let t = line.trim().trim_matches(['*', '_']).trim();
+        // Sin pasar el texto a mayúsculas: cambiaría su longitud («ß» → «SS») y los cortes.
+        match t.split_once(':') {
+            Some((head, rest)) if normalize_title(head) == "titulos" => {
+                for x in rest.trim_matches(['*', '_', ' ']).split('|') {
+                    let x = x.trim().trim_matches(['«', '»', '"', '*']).trim();
+                    let key = normalize_title(x);
+                    if !key.is_empty() && !titles.iter().any(|y| normalize_title(y) == key) {
+                        titles.push(x.to_owned());
+                    }
+                }
+            }
+            _ => text.push(line),
         }
     }
-    titles.dedup();
     (text.join("\n").trim().to_owned(), titles)
 }
 
@@ -1860,6 +1853,12 @@ mod tests {
         assert!(r[1].owned.is_some());
         assert_eq!(r[1].cover_url.as_deref(), Some("https://img/nope.jpg"));
         assert!(r[1].trailer_url.is_some());
+        // Repetidos (aunque no vayan seguidos) fuera, y textos que cambian de longitud en mayúsculas
+        // («ß» → «SS») sin romper nada.
+        let (_, t) = split_titles("Títulos: Straße der Ödnis | Dark | Ödland | dark");
+        assert_eq!(t, ["Straße der Ödnis", "Dark", "Ödland"]);
+        let (text, t) = split_titles("Weißt du: ja\nTITULOS: Ä | B");
+        assert_eq!((text.as_str(), t.len()), ("Weißt du: ja", 2));
         // Sin línea de títulos, la respuesta queda igual y no hay nada que apuntar.
         assert_eq!(
             split_titles("Prueba con Hades."),
