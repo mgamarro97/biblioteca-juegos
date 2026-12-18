@@ -33,12 +33,16 @@ No lanza ni instala juegos. Todo se guarda en local, en una base SQLite dentro d
 - Filtros con casillas por plataforma, consola, servicio y estado: empiezan con todo marcado, se
   desmarca lo que no quieres ver, **Marcar todo** lo recupera y **solo** (al pasar el ratón) deja una única opción.
   Además, "Más filtros" (ya a la venta, early access, aún no disponible, **instalados**).
+- Filtro por **nota** (9, 8, 7, 6 o 5 o más; la de IGDB en juegos y la de TMDB en series y películas): lo que no
+  tiene nota no pasa el filtro. Mientras filtras u ordenas por nota, cada tarjeta la enseña.
 - **▶ Jugar** en los juegos de Steam y Epic instalados en el equipo (al pasar el ratón por la tarjeta y en la ficha):
   los abre su launcher. Los de Steam sin instalar tienen **Instalar con Steam** en la ficha.
 - **Horas al día solas**: las tiendas conectadas se sincronizan al abrir la app y cada 6 horas (también en segundo
   plano), y al cerrar un juego de Steam o Epic en el PC se actualizan las horas de ese juego en unos minutos.
   Se puede apagar en Ajustes → Horas al día.
-- Orden por título, horas, año, **última vez jugado** (por defecto en juegos) o **última modificación**, que la app guarda sola.
+- Orden por título, horas, **nota**, año, **última vez jugado** (por defecto en juegos) o **última modificación**, que la app guarda sola.
+  Cada orden va **en los dos sentidos**: volver a pulsar el elegido (o la flecha de al lado) le da la vuelta. Lo que
+  no tiene dato (nota, año…) va siempre al final.
 - **Actualizar todo** en cada ficha: busca de nuevo portada, tráiler, fecha y early access, y propone el nombre oficial si el tuyo no coincide con ninguno de la ficha (el nombre en inglés u otro idioma de la ficha también vale).
 - Quitar elementos de las vistas sin que vuelvan al sincronizar (se recuperan en Ajustes).
 - **Quitar varios de golpe**: en la biblioteca y el backlog, «Seleccionar» (o Ctrl+clic en una tarjeta) marca tarjetas; Mayús+clic marca un tramo y «Marcar todo lo que se ve» toma lo filtrado. Una barra abajo permite **cambiarles el estado** a la vez (al darlos por completados se pone el año actual a los que no tenían) o quitarlos tras confirmar, con las mismas reglas que de uno en uno.

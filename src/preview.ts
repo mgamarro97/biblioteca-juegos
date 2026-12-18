@@ -18,6 +18,25 @@ interface State {
   wishes: Wish[];
 }
 
+/** Notas de ejemplo (0-100) para ver el filtro y el orden por nota; el resto se queda sin nota. */
+const RATINGS: Record<string, number> = {
+  Balatro: 90.2,
+  "Hollow Knight: Silksong": 91.5,
+  "Monster Hunter Wilds": 78.6,
+  "NieR: Automata": 87.9,
+  "Clair Obscur: Expedition 33": 93.1,
+  "Baldur's Gate 3": 94.3,
+  "Resident Evil 4": 92.4,
+  Lost: 79.4,
+  Andor: 83.9,
+  Shōgun: 85.6,
+  "Death Note": 86.2,
+  Frieren: 88.7,
+  "Vidas pasadas": 77.8,
+  Anora: 70.9,
+  Oppenheimer: 80.6,
+};
+
 const SAMPLE: State = {
   games: [
     sample("steam", "2379780", "Balatro", 21000, "completado_100", 2025, ["roguelike"]),
@@ -196,8 +215,12 @@ function sample(
     season: null,
     episode: null,
     tags,
-    meta: null,
+    meta: RATINGS[title] != null ? ratedMeta(title, RATINGS[title]) : null,
   };
+}
+
+function ratedMeta(title: string, rating: number): Game["meta"] {
+  return { igdbId: 0, name: title, coverUrl: null, releaseYear: null, genres: [], summary: null, platforms: [], rating, ratingRead: true };
 }
 
 function daysAgo(n: number): number {
