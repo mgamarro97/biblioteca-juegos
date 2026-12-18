@@ -18,7 +18,8 @@ No lanza ni instala juegos. Todo se guarda en local, en una base SQLite dentro d
 - Nombre editable a mano desde la ficha (✎).
 - Series agrupadas en secciones por estado (Viendo, Pendiente, Terminada, En pausa, Abandonada) y películas por año,
   todas plegables. Las series no tienen estado «En emisión» (lo antiguo cuenta como Viendo). Arriba del todo, en «Próximamente» y ordenadas por
-  fecha de estreno, las series con temporada nueva anunciada (sea cual sea su estado, salvo abandonadas) y lo que aún no
+  fecha de estreno, las series con temporada nueva anunciada (sea cual sea su estado, salvo abandonadas), las que llevas al día o
+  tienes terminadas y tienen capítulo nuevo anunciado, y lo que aún no
   se ha estrenado y no tiene año; en películas, después van las pendientes en «Por ver».
 - Portadas y fichas de IGDB (juegos) y TMDB (series y películas), con dónde verlas en streaming. Las series y
   películas cuyo nombre no coincide exactamente (por ejemplo, escrito en inglés) se proponen con las 3 fichas más

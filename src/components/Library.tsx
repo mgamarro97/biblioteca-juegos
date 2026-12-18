@@ -76,13 +76,23 @@ const SERIE_ORDER: (Status | typeof SIN_ESTADO)[] = [
   SIN_ESTADO,
 ];
 
-/** Serie con temporada nueva anunciada (salvo abandonadas): va a «Próximamente» aunque tenga año. */
-const announcedSerie = (g: Game) => g.kind === "serie" && announcedSeason(g) != null;
+/** Fecha del próximo capítulo anunciado de una serie que llevas al día o tienes terminada. */
+function announcedEpisode(g: Game): string | null {
+  if (g.kind !== "serie" || g.status === "abandonado") return null;
+  const date = g.episodes?.nextAirDate;
+  if (!date || !isUpcoming(date)) return null;
+  const caughtUp = g.status === "completado" || g.status === "completado_100" || nextStep(g).kind === "uptodate";
+  return caughtUp ? date : null;
+}
 
-/** Fecha de estreno para ordenar «Próximamente»: la de la temporada anunciada o la del título. */
+/** Serie con temporada nueva anunciada, o al día o terminada con capítulo anunciado (salvo abandonadas):
+ * va a «Próximamente» aunque tenga año. */
+const announcedSerie = (g: Game) => g.kind === "serie" && (announcedSeason(g) != null || announcedEpisode(g) != null);
+
+/** Fecha de estreno para ordenar «Próximamente»: la del próximo capítulo, la de la temporada anunciada o la
+ * del título. */
 function premiereDate(g: Game): string | null {
-  const up = g.kind === "serie" ? announcedSeason(g) : null;
-  if (up) return up.airDate;
+  if (g.kind === "serie" && announcedSerie(g)) return announcedEpisode(g) ?? announcedSeason(g)?.airDate ?? null;
   return isUpcoming(g.releaseDate) ? (g.releaseDate ?? null) : null;
 }
 
@@ -612,6 +622,11 @@ const GameCard = memo(function GameCard({
           {step?.kind === "uptodate" && (
             <span className="up-to-date" title="Has visto todo lo emitido">
               Al día{newEpisodeDate(g, step.date) ? ` · nuevo cap. ${shortDate(step.date)}` : ""}
+            </span>
+          )}
+          {!step && kind === "serie" && newEpisodeDate(g, announcedEpisode(g)) && (
+            <span className="up-to-date" title="La terminaste, pero hay capítulos nuevos anunciados">
+              Nuevo cap. {shortDate(announcedEpisode(g))}
             </span>
           )}
           {announced && (
