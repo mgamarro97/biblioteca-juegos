@@ -98,16 +98,13 @@ function since(seconds: number | null): string | null {
   return `hace ${Math.round(days / 30)} meses`;
 }
 
-/**
- * Primer y último día que abarca una fecha de salida: "2027-03-15" es ese día, "2027-03" todo marzo
- * y "2027" todo el año.
- */
-function releaseSpan(date: string): { from: Date; to: Date } | null {
+/** Último momento que abarca una fecha de salida: "2027-03-15" ese día, "2027-03" el 31 de marzo y "2027" el 31 de diciembre. */
+function releaseLastDay(date: string): Date | null {
   const [y, m, d] = date.split("-").map(Number);
   if (!y) return null;
-  if (m && d) return { from: new Date(y, m - 1, d), to: new Date(y, m - 1, d, 23, 59) };
-  if (m) return { from: new Date(y, m - 1, 1), to: new Date(y, m, 0, 23, 59) };
-  return { from: new Date(y, 0, 1), to: new Date(y, 11, 31, 23, 59) };
+  if (m && d) return new Date(y, m - 1, d, 23, 59);
+  if (m) return new Date(y, m, 0, 23, 59);
+  return new Date(y, 11, 31, 23, 59);
 }
 
 /**
@@ -118,13 +115,16 @@ export function byRelease(a: { date: string }, b: { date: string }): number {
   return compareRelease(a.date, b.date);
 }
 
-/** Sale dentro de los próximos `days` días (con fecha parcial, si el periodo se cruza con ese rango). */
+/**
+ * Sale dentro de los próximos `days` días. Con fecha parcial manda el mismo criterio que al ordenar: cuenta
+ * el último día de ese mes o año, así «2027» no aparece en «próximos 30 días» solo porque enero cae dentro.
+ */
 export function releasesWithin(date: string | null | undefined, days: number, now = new Date()): boolean {
-  const span = date ? releaseSpan(date) : null;
-  if (!span) return false;
+  const last = date ? releaseLastDay(date) : null;
+  if (!last) return false;
   const start = new Date(now.getFullYear(), now.getMonth(), now.getDate());
   const end = new Date(start.getTime() + (days + 1) * 86400000);
-  return span.to >= start && span.from < end;
+  return last >= start && last < end;
 }
 
 /** «hoy», «mañana», «en 5 días»… para fechas exactas; nada para meses o años. */
