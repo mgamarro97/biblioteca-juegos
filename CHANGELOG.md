@@ -27,6 +27,7 @@ Lo que ha ido cambiando en Media Tracker, de lo más nuevo a lo más antiguo.
 - **Novedades**: este registro de cambios, en un icono nuevo al lado de Ajustes.
 
 ### Biblioteca
+- La **X de la búsqueda** se ve siempre que hay algo escrito, sin tener que pasar el ratón por encima (también en Deseados).
 - **Selección múltiple**: con «Seleccionar» (o Ctrl+clic) marca varias tarjetas y **cámbiales el estado** o **quítalas** de golpe.
 - **Jugar** a los juegos instalados de Steam y Epic desde la tarjeta o la ficha, con un filtro «Instalados».
 - Los juegos de Steam con todos los logros pasan solos a **«Completado al 100%»**.
@@ -43,6 +44,7 @@ Lo que ha ido cambiando en Media Tracker, de lo más nuevo a lo más antiguo.
 - **Wii** en la lista de consolas, también al leer las fichas de IGDB.
 
 ### Fichas
+- **Doble clic en el nombre** de la ficha para cambiarlo.
 - Ficha ordenada por secciones: progreso, duración, dónde ver, tráiler, sobre el juego y notas.
 - **Duración de HowLongToBeat** en la ficha de cada juego.
 - **Tráileres y vídeos de IGDB** en un carrusel dentro de la ficha.
