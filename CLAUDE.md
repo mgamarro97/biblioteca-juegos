@@ -113,17 +113,18 @@ src-tauri/src/             Rust (Tauri 2, rusqlite, reqwest + rustls, tokio)
 
 ## Ramas, versiones y publicación
 
-- Se trabaja en una rama por versión (`version-0.3`…) con su PR a `main`.
+- Se trabaja en una rama por versión (`version-0.4`…) con su PR a `main`. La 0.4 es solo de refactorización:
+  cada paso va en su PR contra `version-0.4` y **no se fusiona sin el «ok» de Mario**.
 - La CI (`.github/workflows/windows.yml`) compila en Windows en cada push y **publica una release solo desde
-  `main`**. Versión = `APP_VERSION` (`0.3.<número de ejecución>`); al empezar una versión nueva, sube también
+  `main`**. Versión = `APP_VERSION` (`0.4.<número de ejecución>`); al empezar una versión nueva, sube también
   `tauri.conf.json`, `package.json` y `Cargo.toml`.
 - El actualizador busca el `-setup.exe` de la última release.
 - Commits y PR en español; describe qué cambia para el usuario.
 - Cada cambio visible añade una línea sencilla en `CHANGELOG.md`, bajo la versión en curso. La app la
   muestra tal cual en el icono de Novedades (`src/components/Changelog.tsx`): solo `##` versión, `###` grupo,
   `- ` novedad y `**negrita**`.
-- Las novedades se escriben siempre bajo `## Versión 0.3` (sin número de parche). Al compilar, la CI ejecuta
-  `scripts/changelog-por-version.mjs`, que las reparte en `## Versión 0.3.N` según la etiqueta en que apareció
+- Las novedades se escriben siempre bajo `## Versión 0.4` (sin número de parche). Al compilar, la CI ejecuta
+  `scripts/changelog-por-version.mjs`, que las reparte en `## Versión 0.4.N` según la etiqueta en que apareció
   cada línea, adjunta ese `CHANGELOG.md` a la release y usa lo nuevo como notas. No cambies el texto de una
   novedad ya publicada: contaría como nueva. Pruebas del script: `node --test scripts/*.test.mjs`.
 
