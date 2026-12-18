@@ -58,8 +58,6 @@ const KEY_GGDEALS: &str = "ggdeals.api_key";
 const KEY_GGDEALS_SYNC: &str = "ggdeals.last_sync";
 const KEY_STEAM_ID: &str = "steam.id";
 const KEY_STEAM_SYNC: &str = "steam.last_sync";
-/// Ya se revisaron una vez los juegos de Steam con todos los logros (para marcarlos al 100%).
-const KEY_STEAM_100: &str = "steam.completed_100_checked";
 const KEY_EPIC_REFRESH: &str = "epic.refresh_token";
 const KEY_EPIC_ACCOUNT: &str = "epic.account_id";
 const KEY_EPIC_NAME: &str = "epic.display_name";
@@ -310,6 +308,37 @@ async fn sync_steam_now(state: &AppState) -> AppResult<SyncResult> {
     })
 }
 
+/// Juegos de la tienda que ya tenían todos los logros antes de leerlos de nuevo. La primera vez
+/// devuelve un conjunto vacío para que también se marquen los que ya estaban completos.
+fn complete_before(db: &Db, platform: &str) -> AppResult<std::collections::HashSet<String>> {
+    if db.get_setting(&completed_100_key(platform))?.is_none() {
+        return Ok(Default::default());
+    }
+    Ok(db.all_achievements_ids(platform)?.into_iter().collect())
+}
+
+/// Marca «Completado al 100%» los juegos que acaban de llegar a todos los logros. Solo los nuevos:
+/// si luego cambias el estado a mano, se respeta. Devuelve cuántos se han marcado.
+fn mark_new_complete(
+    db: &Db,
+    platform: &str,
+    before: &std::collections::HashSet<String>,
+) -> AppResult<usize> {
+    let mut marked = 0;
+    for id in db.all_achievements_ids(platform)? {
+        if !before.contains(&id) && db.mark_completed_100(platform, &id)? {
+            marked += 1;
+        }
+    }
+    db.set_setting(&completed_100_key(platform), "1")?;
+    Ok(marked)
+}
+
+/// Ajuste que indica que ya se revisaron una vez los juegos completos de la tienda.
+fn completed_100_key(platform: &str) -> String {
+    format!("{platform}.completed_100_checked")
+}
+
 /// Lee los logros de Steam de los juegos jugados desde la última vez (8 a la vez) y marca como
 /// «Completado al 100%» los que acaban de llegar a todos. Devuelve cuántos se han marcado y, si lo
 /// hubo, el error al leer los logros (los ya leídos se marcan igualmente).
@@ -319,18 +348,7 @@ async fn sync_achievements(
     steam_id: &str,
 ) -> AppResult<(usize, Option<AppError>)> {
     use futures_util::stream::{self, StreamExt};
-    // Solo se marcan los que pasan a tenerlos todos: si luego cambias el estado a mano, se respeta.
-    // La primera vez no hay «antes», así que también se marcan los que ya estaban completos.
-    let first_time = state.db.get_setting(KEY_STEAM_100)?.is_none();
-    let before: std::collections::HashSet<String> = if first_time {
-        Default::default()
-    } else {
-        state
-            .db
-            .all_achievements_ids(steam::PLATFORM)?
-            .into_iter()
-            .collect()
-    };
+    let before = complete_before(&state.db, steam::PLATFORM)?;
     let due = state.db.achievements_due(steam::PLATFORM)?;
     type Fetched = (String, AppResult<Option<(i64, i64)>>);
     let results: Vec<Fetched> = stream::iter(due)
@@ -362,13 +380,7 @@ async fn sync_achievements(
             Err(_) => continue,
         }
     }
-    let mut marked = 0;
-    for appid in state.db.all_achievements_ids(steam::PLATFORM)? {
-        if !before.contains(&appid) && state.db.mark_completed_100(steam::PLATFORM, &appid)? {
-            marked += 1;
-        }
-    }
-    state.db.set_setting(KEY_STEAM_100, "1")?;
+    let marked = mark_new_complete(&state.db, steam::PLATFORM, &before)?;
     Ok((marked, error))
 }
 
@@ -519,6 +531,7 @@ async fn sync_psn_now(state: &AppState) -> AppResult<SyncResult> {
         .set_setting(KEY_PSN_REFRESH, &session.refresh_token)?;
     let list = psn::fetch_games(&state.http, &session).await?;
     let games = state.db.replace_games(psn::PLATFORM, &list)?;
+    let before = complete_before(&state.db, psn::PLATFORM)?;
     // Trofeos: se enlazan por nombre con los juegos.
     let achievements_error = match psn::fetch_trophies(&state.http, &session).await {
         Ok(trophies) => {
@@ -542,13 +555,14 @@ async fn sync_psn_now(state: &AppState) -> AppResult<SyncResult> {
     };
     state.db.set_setting(KEY_PSN_SYNC, &db::now().to_string())?;
     let linked = import_excel::reconcile(&state.db)?;
+    let completed100 = mark_new_complete(&state.db, psn::PLATFORM, &before)?;
     Ok(SyncResult {
         games,
         wishlist: 0,
         wishlist_error: None,
         linked,
         achievements_error,
-        completed100: 0,
+        completed100,
     })
 }
 
@@ -720,6 +734,7 @@ async fn sync_xbox_now(state: &AppState) -> AppResult<SyncResult> {
         })
         .collect();
     let games = state.db.replace_games(xbox::PLATFORM, &list)?;
+    let before = complete_before(&state.db, xbox::PLATFORM)?;
     for t in &titles {
         if let Some((unlocked, total)) = t.achievements {
             state
@@ -732,13 +747,14 @@ async fn sync_xbox_now(state: &AppState) -> AppResult<SyncResult> {
         .set_setting(KEY_XBOX_PLAYED, &serde_json::to_string(&read_at)?)?;
     state.db.set_setting(KEY_XBOX_SYNC, &now.to_string())?;
     let linked = import_excel::reconcile(&state.db)?;
+    let completed100 = mark_new_complete(&state.db, xbox::PLATFORM, &before)?;
     Ok(SyncResult {
         games,
         wishlist: 0,
         wishlist_error: None,
         linked,
         achievements_error: None,
-        completed100: 0,
+        completed100,
     })
 }
 
@@ -3855,6 +3871,39 @@ mod tests {
         assert_eq!(ctx.len(), 19);
         assert_eq!(ctx[0].content, "6");
         assert_eq!(chat_context(&msgs[..3]).len(), 3);
+    }
+
+    #[test]
+    fn marca_al_100_solo_los_que_acaban_de_completarse() {
+        let db = Db::open_in_memory().unwrap();
+        let g = |id: &str| db::SyncedGame {
+            external_id: id.into(),
+            title: format!("Juego {id}"),
+            playtime_minutes: 60,
+            last_played: None,
+            cover_url: None,
+        };
+        db.replace_games("xbox", &[g("1"), g("2"), g("3")]).unwrap();
+        db.set_achievements("xbox", "1", 5, 5).unwrap();
+        db.set_achievements("xbox", "2", 2, 5).unwrap();
+        // Primera vez: también los que ya estaban completos.
+        let before = complete_before(&db, "xbox").unwrap();
+        assert_eq!(mark_new_complete(&db, "xbox", &before).unwrap(), 1);
+        // Lo cambias a mano: la siguiente sincronización lo respeta.
+        db.set_status("xbox", "1", Some("completado")).unwrap();
+        let before = complete_before(&db, "xbox").unwrap();
+        db.set_achievements("xbox", "2", 5, 5).unwrap();
+        assert_eq!(mark_new_complete(&db, "xbox", &before).unwrap(), 1);
+        let status = |id: &str| {
+            db.list_games()
+                .unwrap()
+                .into_iter()
+                .find(|x| x.external_id == id)
+                .and_then(|x| x.status)
+        };
+        assert_eq!(status("1").as_deref(), Some("completado"));
+        assert_eq!(status("2").as_deref(), Some("completado_100"));
+        assert_eq!(status("3"), None);
     }
 
     #[test]

@@ -102,6 +102,7 @@ guardan solo en tu ordenador.
 3. Cópialo entero, pégalo en **Código NPSSO** y pulsa **Conectar**. Después, **Sincronizar biblioteca**.
 
 Trae los juegos de PS4 y PS5 con horas y trofeos. Los de PS3/Vita no tienen horas. El código NPSSO no se guarda.
+Los juegos con todos los trofeos quedan como **Completado al 100%**, igual que en Steam.
 
 **Xbox**
 
@@ -110,7 +111,8 @@ Trae los juegos de PS4 y PS5 con horas y trofeos. Los de PS3/Vita no tienen hora
 3. Pulsa **Sincronizar biblioteca**.
 
 Trae juegos de Xbox y de PC con Game Pass, con horas y logros. Las horas se piden juego a juego, solo de los
-que has jugado desde la última vez, así que la primera sincronización tarda más.
+que has jugado desde la última vez, así que la primera sincronización tarda más. Los juegos con todos los logros
+quedan como **Completado al 100%**, igual que en Steam.
 
 **Nintendo Switch**
 

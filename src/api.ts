@@ -647,7 +647,7 @@ export interface SyncResult {
   wishlistError: string | null;
   achievementsError?: string | null;
   linked: number;
-  /** Juegos marcados como «Completado al 100%» por tener todos los logros (solo Steam). */
+  /** Juegos marcados como «Completado al 100%» por tener todos los logros o trofeos. */
   completed100?: number;
 }
 

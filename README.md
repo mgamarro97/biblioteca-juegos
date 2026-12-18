@@ -131,9 +131,9 @@ de funcionar algún día. Los pasos están en **Ajustes → Integraciones** y en
 [guía de configuración](docs/CONFIGURACION.md#2c-playstation-xbox-y-nintendo-switch).
 
 - **PlayStation**: inicia sesión en playstation.com, abre la página del código NPSSO y pégalo. Trae juegos de
-  PS4/PS5, horas y trofeos.
+  PS4/PS5, horas y trofeos (con todos, el juego pasa a **Completado al 100%**).
 - **Xbox**: pulsa **Conectar con Microsoft**, escribe el código en microsoft.com/link y listo. Trae juegos,
-  horas y logros.
+  horas y logros (con todos, el juego pasa a **Completado al 100%**).
 - **Nintendo Switch**: inicia sesión en la página de Nintendo, copia el enlace de **Elegir a esta persona** y
   pégalo. Trae juegos y horas del historial de juego.
 
