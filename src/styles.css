@@ -128,6 +128,7 @@ main { flex: 1; overflow: hidden; }
 .s-abandonado { background: var(--bad); }
 .s-live_service { background: var(--live); }
 .s-sin_empezar { background: #9aa0a8; }
+.s-al_dia { background: #7dd3fc; }
 .discount { background: #3f7a2a; color: #fff; padding: 0 5px; border-radius: 4px; }
 .old-price { color: var(--muted); text-decoration: line-through; font-size: 12px; }
 
