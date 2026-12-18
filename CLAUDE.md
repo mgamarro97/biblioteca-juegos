@@ -45,7 +45,17 @@ src/                       React 19 + TypeScript + Vite
   hooks/useRemembered.ts   filtros/orden/scroll recordados por categoría y vista
 
 src-tauri/src/             Rust (Tauri 2, rusqlite, reqwest + rustls, tokio)
-  lib.rs                   todos los `#[tauri::command]`, claves de ajustes (KEY_*), refresh() = «Actualizar todo»
+  lib.rs                   AppState, claves de ajustes (KEY_*) y run() con la lista de comandos
+  commands/                los `#[tauri::command]` por áreas; se reexportan en la raíz (`crate::sync_steam_now`)
+    stores.rs              conectar, desconectar y sincronizar tiendas
+    library.rs             listar y editar la biblioteca (estado, horas, notas, etiquetas), Excel, borrar
+    wishlist.rs            deseados: fechas de salida, early access, precios
+    metadata.rs            fichas IGDB/TMDB, dónde ver, capítulos, HowLongToBeat, portadas
+    refresh.rs             refresh() = «Actualizar» un elemento, tráileres
+    copilot.rs chat.rs     Copilot y chats de recomendaciones
+    ai_setup.rs            ajustes de Ollama y Gemini, engine()
+    notifications.rs       avisos, notificaciones y bandeja
+    app.rs settings.rs     actualizador, instalados, copias de seguridad; resumen de Ajustes
   db.rs                    SQLite: esquema, migraciones, GameView/WishView, triggers de «última modificación»
   kinds.rs                 tipos (juego/serie/pelicula) y plataformas locales (manual*, propio_*)
   sources.rs               junta un juego presente en varias tiendas (horas sumadas) al listar
