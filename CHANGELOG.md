@@ -73,6 +73,7 @@ Lo que ha ido cambiando en Media Tracker, de lo más nuevo a lo más antiguo.
 - Etiquetas y colores de precio comparados con el mínimo histórico, al estilo de gg.deals.
 - Fecha de salida y de la versión 1.0 de cada deseado.
 - Lo que solo está en tu Excel ya no cuenta como «Ya en tu biblioteca».
+- «Ya en tu biblioteca» mira también la **fecha de salida**: un remake ya no se confunde con el original del mismo nombre.
 
 ### Asistente y chat
 - La barra ✨ es ahora un botón flotante abajo a la izquierda (también con Ctrl+K).

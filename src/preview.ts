@@ -43,6 +43,8 @@ const SAMPLE: State = {
     sample("steam", "2246340", "Monster Hunter Wilds", 2350, "completado", 2025, []),
     sample("manual", "nier automata", "NieR: Automata", 2085, "jugando", null, []),
     sample("manual", "alan wake 2", "Alan Wake 2", 0, "sin_empezar", null, []),
+    // El original de 2005: el remake de 2023 en Deseados no sale como «Ya en tu biblioteca».
+    { ...sample("steam", "254700", "Resident Evil 4", 1200, "completado", 2015, []), releaseDate: "2005-01-11" },
     { ...sample("steam", "1903340", "Clair Obscur: Expedition 33", 1700, "jugando", null, []), lastPlayed: daysAgo(2) },
     { ...sample("manual", "persona 5 royal", "Persona 5 Royal", 540, "jugando", null, []), console: "Switch", lastPlayed: daysAgo(5) },
     { ...sample("steam", "1086940", "Baldur's Gate 3", 4150, "jugando", null, []), lastPlayed: daysAgo(12) },
@@ -132,6 +134,9 @@ const SAMPLE: State = {
     // Con solo mes o solo año: van detrás de los que tienen día.
     { ...futureWish("juego", "demo-mes", "Remake con mes", 0), releaseDate: inDays(35).slice(0, 7) },
     { ...futureWish("juego", "demo-anio", "Proyecto sin fecha exacta", 0), releaseDate: inDays(20).slice(0, 4) },
+    // Mismo nombre que uno de la biblioteca: el remake (otra fecha) no cuenta; Baldur's Gate 3 (sin fecha allí), sí.
+    { ...futureWish("juego", "demo-re4", "Resident Evil 4", 0), releaseDate: "2023-03-24" },
+    { ...futureWish("juego", "demo-bg3", "Baldur's Gate 3", 0), releaseDate: "2023-08-03" },
   ],
 };
 
