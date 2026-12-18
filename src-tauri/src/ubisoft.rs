@@ -9,7 +9,7 @@
 //! - Biblioteca: GraphQL de `public-ubiservices.ubi.com` → `viewer.ownedGames` (solo PC).
 //! - Horas: `statscard` de cada juego. No todos los juegos las guardan, y cada uno las llama a su
 //!   manera («Tiempo de juego», «Total playtime»…), así que se elige la tarjeta de tiempo más
-//!   probable. Los juegos sin tarjeta de tiempo se apuntan para no volver a preguntar.
+//!   probable. Los juegos sin tarjeta de tiempo se vuelven a consultar solo una vez por semana.
 
 use std::collections::{HashMap, HashSet};
 
@@ -103,18 +103,25 @@ pub async fn login(http: &reqwest::Client, remember_me: &str) -> AppResult<Sessi
         .json(&json!({"rememberMe": true}))
         .send()
         .await?;
-    let status = r.status();
+    if let Some(e) = login_error(r.status()) {
+        return Err(e);
+    }
+    Ok(r.json().await?)
+}
+
+/// Solo 401 y 403 son sesión caducada; el resto (500, 429…) es un fallo pasajero que no debe
+/// borrar el «rememberMeTicket».
+pub fn login_error(status: reqwest::StatusCode) -> Option<AppError> {
     if status == reqwest::StatusCode::UNAUTHORIZED || status == reqwest::StatusCode::FORBIDDEN {
-        return Err(AppError::Invalid(
+        return Some(AppError::Invalid(
             "La sesión de Ubisoft ha caducado: vuelve a conectar Ubisoft en Ajustes".into(),
         ));
     }
-    if !status.is_success() {
-        return Err(AppError::Invalid(format!(
-            "Ubisoft respondió con error {status} al iniciar sesión"
-        )));
-    }
-    Ok(r.json().await?)
+    (!status.is_success()).then(|| {
+        AppError::Service(format!(
+            "Ubisoft respondió con error {status} al iniciar sesión. Prueba más tarde"
+        ))
+    })
 }
 
 fn authed(rb: reqwest::RequestBuilder, s: &Session) -> reqwest::RequestBuilder {
@@ -274,13 +281,44 @@ async fn read_stats(http: &reqwest::Client, s: &Session, space_id: &str) -> Opti
     Some(parse_stats(&v))
 }
 
+/// Cada cuánto se vuelve a preguntar por un juego que no tenía tiempo (por si se ha jugado luego).
+pub const NO_STATS_RECHECK_SECS: i64 = 7 * 24 * 3600;
+
+/// Juegos sin tarjeta de tiempo que todavía no toca volver a consultar.
+pub fn skip_for_now(no_stats: &HashMap<String, i64>, now: i64) -> HashSet<String> {
+    no_stats
+        .iter()
+        .filter(|(_, seen)| now - **seen < NO_STATS_RECHECK_SECS)
+        .map(|(id, _)| id.clone())
+        .collect()
+}
+
+/// Lista nueva: se quedan los saltados con su fecha y entran los que acaban de responder sin
+/// tiempo. Los que se volvieron a consultar y ya tienen tiempo salen solos.
+pub fn next_no_stats(
+    old: &HashMap<String, i64>,
+    skipped: &HashSet<String>,
+    found_without: &[String],
+    now: i64,
+) -> HashMap<String, i64> {
+    let mut out: HashMap<String, i64> = old
+        .iter()
+        .filter(|(id, _)| skipped.contains(*id))
+        .map(|(id, t)| (id.clone(), *t))
+        .collect();
+    for id in found_without {
+        out.insert(id.clone(), now);
+    }
+    out
+}
+
 pub struct Library {
     pub games: Vec<SyncedGame>,
     /// Juegos sin tarjeta de tiempo: no hace falta volver a preguntar.
     pub no_stats: Vec<String>,
 }
 
-/// Biblioteca con horas. `no_stats` son los juegos que ya se sabe que no guardan tiempo, y
+/// Biblioteca con horas. `no_stats` son los juegos que no toca consultar ahora, y
 /// `previous` las horas que ya había, por si falla la lectura de alguno.
 pub async fn fetch_games(
     http: &reqwest::Client,
@@ -297,7 +335,7 @@ pub async fn fetch_games(
     .await?;
     let status = r.status();
     let body: Value = r.json().await.map_err(|_| {
-        AppError::Invalid(format!(
+        AppError::Service(format!(
             "Ubisoft respondió con error {status} al leer la biblioteca"
         ))
     })?;
@@ -306,7 +344,7 @@ pub async fn fetch_games(
             .pointer("/errors/0/message")
             .and_then(Value::as_str)
             .unwrap_or("respuesta sin datos");
-        return Err(AppError::Invalid(format!(
+        return Err(AppError::Service(format!(
             "Ubisoft no devolvió la biblioteca ({msg})"
         )));
     }
@@ -380,6 +418,43 @@ mod tests {
         let data =
             serde_json::to_string(&json!([json!({"ticket": "t"}).to_string(), null])).unwrap();
         assert!(remember_me_from_storage(&data).is_err());
+    }
+
+    #[test]
+    fn only_forgets_session_on_401_or_403() {
+        use reqwest::StatusCode;
+        assert!(login_error(StatusCode::OK).is_none());
+        assert!(matches!(
+            login_error(StatusCode::UNAUTHORIZED),
+            Some(AppError::Invalid(_))
+        ));
+        assert!(matches!(
+            login_error(StatusCode::FORBIDDEN),
+            Some(AppError::Invalid(_))
+        ));
+        assert!(matches!(
+            login_error(StatusCode::INTERNAL_SERVER_ERROR),
+            Some(AppError::Service(_))
+        ));
+        assert!(matches!(
+            login_error(StatusCode::TOO_MANY_REQUESTS),
+            Some(AppError::Service(_))
+        ));
+    }
+
+    #[test]
+    fn rechecks_games_without_stats_weekly() {
+        let week = NO_STATS_RECHECK_SECS;
+        let old = HashMap::from([("viejo".to_string(), 0), ("reciente".to_string(), week)]);
+        let now = week + 10;
+        let skip = skip_for_now(&old, now);
+        assert_eq!(skip, HashSet::from(["reciente".to_string()]));
+        // «viejo» se volvió a consultar y ahora tiene tiempo: sale de la lista.
+        let next = next_no_stats(&old, &skip, &["nuevo".to_string()], now);
+        assert_eq!(
+            next,
+            HashMap::from([("reciente".to_string(), week), ("nuevo".to_string(), now)])
+        );
     }
 
     #[test]

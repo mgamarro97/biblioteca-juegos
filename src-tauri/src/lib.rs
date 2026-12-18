@@ -80,7 +80,7 @@ const KEY_EA_SYNC: &str = "ea.last_sync";
 const KEY_UBISOFT_REMEMBER: &str = "ubisoft.remember_me";
 const KEY_UBISOFT_NAME: &str = "ubisoft.name";
 const KEY_UBISOFT_SYNC: &str = "ubisoft.last_sync";
-/// Juegos de Ubisoft sin estadística de tiempo: no se vuelven a consultar.
+/// Juegos de Ubisoft sin estadística de tiempo y cuándo se vio (se vuelven a consultar cada semana).
 const KEY_UBISOFT_NO_STATS: &str = "ubisoft.no_stats";
 const KEY_IGDB_ID: &str = "igdb.client_id";
 const KEY_IGDB_SECRET: &str = "igdb.client_secret";
@@ -890,11 +890,14 @@ async fn sync_ubisoft_now(state: &AppState) -> AppResult<SyncResult> {
         ubisoft::login(&state.http, &remember).await,
     )?;
     save_ubisoft_session(&state.db, &session, &remember)?;
-    let mut no_stats: std::collections::HashSet<String> = state
+    // Juego → cuándo se vio que no guarda tiempo. Pasada una semana se vuelve a preguntar.
+    let no_stats: std::collections::HashMap<String, i64> = state
         .db
         .get_setting(KEY_UBISOFT_NO_STATS)?
         .and_then(|v| serde_json::from_str(&v).ok())
         .unwrap_or_default();
+    let now = db::now();
+    let skip = ubisoft::skip_for_now(&no_stats, now);
     let previous: std::collections::HashMap<String, (i64, Option<i64>)> = state
         .db
         .list_games()?
@@ -902,15 +905,13 @@ async fn sync_ubisoft_now(state: &AppState) -> AppResult<SyncResult> {
         .filter(|g| g.platform == ubisoft::PLATFORM)
         .map(|g| (g.external_id, (g.playtime_minutes, g.last_played)))
         .collect();
-    let lib = ubisoft::fetch_games(&state.http, &session, &no_stats, &previous).await?;
+    let lib = ubisoft::fetch_games(&state.http, &session, &skip, &previous).await?;
     let games = state.db.replace_games(ubisoft::PLATFORM, &lib.games)?;
-    no_stats.extend(lib.no_stats);
+    let no_stats = ubisoft::next_no_stats(&no_stats, &skip, &lib.no_stats, now);
     state
         .db
         .set_setting(KEY_UBISOFT_NO_STATS, &serde_json::to_string(&no_stats)?)?;
-    state
-        .db
-        .set_setting(KEY_UBISOFT_SYNC, &db::now().to_string())?;
+    state.db.set_setting(KEY_UBISOFT_SYNC, &now.to_string())?;
     let linked = import_excel::reconcile(&state.db)?;
     Ok(SyncResult {
         games,
@@ -3510,6 +3511,21 @@ mod tests {
     }
 
     use super::*;
+
+    #[test]
+    fn only_auth_errors_forget_the_session() {
+        let db = Db::open_in_memory().unwrap();
+        db.set_setting(KEY_EA_COOKIES, "remid=A").unwrap();
+        let r: AppResult<()> = Err(AppError::Service("EA respondió con error 503".into()));
+        assert!(forget_on_auth_error(&db, KEY_EA_COOKIES, r).is_err());
+        assert_eq!(
+            db.get_setting(KEY_EA_COOKIES).unwrap().as_deref(),
+            Some("remid=A")
+        );
+        let r: AppResult<()> = Err(AppError::Invalid("La sesión de EA ha caducado".into()));
+        assert!(forget_on_auth_error(&db, KEY_EA_COOKIES, r).is_err());
+        assert_eq!(db.get_setting(KEY_EA_COOKIES).unwrap(), None);
+    }
 
     #[test]
     fn pending_dates() {

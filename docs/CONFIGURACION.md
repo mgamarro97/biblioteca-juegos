@@ -150,7 +150,7 @@ expansiones ni pruebas. Los juegos de EA que tienes en Steam o Epic llegan por e
 
 Trae tus juegos de PC de Ubisoft. Ubisoft no guarda las horas de forma general: la app las lee de las
 estadísticas de cada juego, y solo algunos juegos las tienen. En el resto puedes ponerlas a mano en la ficha.
-Los juegos sin estadística de tiempo se apuntan y no se vuelven a consultar.
+Los juegos sin estadística de tiempo se vuelven a consultar una vez por semana, por si los has jugado.
 
 Si pasa mucho tiempo sin sincronizar, la sesión caduca y la app te pide conectar de nuevo.
 

@@ -133,13 +133,27 @@ pub async fn renew(cookies: &str) -> AppResult<(String, String)> {
         .and_then(|v| v.to_str().ok())
         .unwrap_or_default()
         .to_owned();
-    match token_from_url(&location) {
-        Some(token) => Ok((token, merge_cookies(cookies, &set))),
-        None => Err(AppError::Invalid(match error_from_url(&location) {
-            Some(_) => "La sesión de EA ha caducado: vuelve a conectar EA en Ajustes".into(),
-            None => format!("EA no devolvió la sesión (respuesta {})", r.status()),
-        })),
+    let token = renew_outcome(r.status(), &location)?;
+    Ok((token, merge_cookies(cookies, &set)))
+}
+
+/// Solo es sesión caducada si EA lo dice (`error=…` en la vuelta, 401 o 403). Lo demás (500, 429,
+/// una página rara) es un fallo pasajero y no debe borrar las cookies guardadas.
+pub fn renew_outcome(status: reqwest::StatusCode, location: &str) -> AppResult<String> {
+    if let Some(token) = token_from_url(location) {
+        return Ok(token);
     }
+    if error_from_url(location).is_some()
+        || status == reqwest::StatusCode::UNAUTHORIZED
+        || status == reqwest::StatusCode::FORBIDDEN
+    {
+        return Err(AppError::Invalid(
+            "La sesión de EA ha caducado: vuelve a conectar EA en Ajustes".into(),
+        ));
+    }
+    Err(AppError::Service(format!(
+        "EA no devolvió la sesión (respuesta {status}). Prueba más tarde"
+    )))
 }
 
 async fn query(http: &reqwest::Client, token: &str, q: &str) -> AppResult<Value> {
@@ -158,7 +172,7 @@ async fn query(http: &reqwest::Client, token: &str, q: &str) -> AppResult<Value>
         ));
     }
     let body: Value = r.json().await.map_err(|_| {
-        AppError::Invalid(format!(
+        AppError::Service(format!(
             "EA respondió con error {status} al leer la biblioteca"
         ))
     })?;
@@ -167,7 +181,7 @@ async fn query(http: &reqwest::Client, token: &str, q: &str) -> AppResult<Value>
             .pointer("/errors/0/message")
             .and_then(Value::as_str)
             .unwrap_or("respuesta sin datos");
-        return Err(AppError::Invalid(format!(
+        return Err(AppError::Service(format!(
             "EA no devolvió la biblioteca ({msg})"
         )));
     }
@@ -335,6 +349,35 @@ mod tests {
                 .as_deref(),
             Some("login_required")
         );
+    }
+
+    #[test]
+    fn only_forgets_session_when_ea_says_so() {
+        use reqwest::StatusCode;
+        let ok = renew_outcome(
+            StatusCode::FOUND,
+            "https://www.ea.com/static-pages/auth.html#access_token=T1",
+        );
+        assert_eq!(ok.unwrap(), "T1");
+        let expired = renew_outcome(
+            StatusCode::FOUND,
+            "https://www.ea.com/static-pages/auth.html#error=login_required",
+        );
+        assert!(matches!(expired, Err(AppError::Invalid(_))));
+        assert!(matches!(
+            renew_outcome(StatusCode::FORBIDDEN, ""),
+            Err(AppError::Invalid(_))
+        ));
+        for status in [
+            StatusCode::SERVICE_UNAVAILABLE,
+            StatusCode::TOO_MANY_REQUESTS,
+            StatusCode::OK,
+        ] {
+            assert!(matches!(
+                renew_outcome(status, ""),
+                Err(AppError::Service(_))
+            ));
+        }
     }
 
     #[test]
