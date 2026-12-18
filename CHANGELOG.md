@@ -50,6 +50,7 @@ Lo que ha ido cambiando en Media Tracker, de lo más nuevo a lo más antiguo.
 - El asistente arregla fichas incompletas («no muestra datos», «busca el nombre correcto»).
 - **Recomendaciones de títulos parecidos**, comparando con lo que ya has visto y buscando en la web.
 - Ajustes muestra cuánto llevas usado del plan gratuito de Gemini.
+- Los chats **guardan sus conversaciones**: no se pierden al cerrar la app ni al cambiar de pestaña, y «Empezar de cero» las deja en **Anteriores** para volver a ellas.
 
 ### Ajustes y arreglos
 - Ajustes es una sola pantalla común para toda la app.
