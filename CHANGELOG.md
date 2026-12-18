@@ -46,6 +46,7 @@ Lo que ha ido cambiando en Media Tracker, de lo más nuevo a lo más antiguo.
 - **Novedades**: este registro de cambios, en un icono nuevo al lado de Ajustes.
 
 ### Biblioteca
+- **Actualizar varias fichas de golpe**: con varias tarjetas seleccionadas, «Actualizar» pone al día ficha, portada, nota, duración, dónde verlo y fecha de todas, con una barra de progreso y botón para parar. Va al ritmo que permiten IGDB y TMDB.
 - Filtro por **nota** de IGDB o TMDB («8 o más»…): mientras filtras u ordenas por nota, cada tarjeta la enseña.
 - Los órdenes van **en los dos sentidos**: vuelve a pulsar el elegido, o la flecha de al lado, para darle la vuelta.
 - La **X de la búsqueda** se ve siempre que hay algo escrito, sin tener que pasar el ratón por encima (también en Deseados).

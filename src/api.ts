@@ -866,8 +866,9 @@ export const api = {
   fetchWishMeta: (kind: Kind) => invoke<number>("fetch_wish_meta", { kind }),
   /** Lo que falta en la ficha de un deseado al abrirla: ficha, nota y duración. */
   wishDetails: (k: Key) => invoke<void>("wish_details", { ...k }),
-  refreshItem: (k: Key) =>
-    invoke<{ updated: string[]; missing: string[]; suggestedTitle?: string | null }>("refresh_item", { ...k }),
+  /** `bulk`: desde «Actualizar» con varias seleccionadas (tráiler solo el oficial, sin gastar cuota de la IA). */
+  refreshItem: (k: Key, bulk = false) =>
+    invoke<{ updated: string[]; missing: string[]; suggestedTitle?: string | null }>("refresh_item", { ...k, bulk }),
   renameItem: (k: Key, title: string) => invoke<void>("rename_item", { ...k, title }),
   findTrailer: (k: Key) => invoke<{ url: string | null; releaseDate: string | null }>("find_trailer", { ...k }),
   setTrailer: (k: Key, url: string | null, releaseDate: string | null) =>
