@@ -11,7 +11,6 @@ import {
   effectiveMinutes,
   errorText,
   formatHours,
-  formatRating,
   allAchievements,
   nextStep,
   shortDate,
@@ -40,7 +39,7 @@ import {
   watchlistReason,
   Key,
 } from "../api";
-import Cover from "./Cover";
+import Cover, { CoverRating } from "./Cover";
 import { EarlyAccessBadge, ReleaseLabel } from "./Trailer";
 import GameDetail from "./GameDetail";
 import { InTopbar, PlusButton } from "./Topbar";
@@ -861,6 +860,7 @@ const GameCard = memo(function GameCard({
           <Cover url={g.coverUrl} title={g.title} fallback={g.meta?.coverUrl} />
           {/* Sobre la portada, para que la tarjeta no crezca. */}
           <EarlyAccessBadge kind={kind} earlyAccess={g.earlyAccess} />
+          <CoverRating rating={g.meta?.rating} source={isGame ? "IGDB" : "TMDB"} empty={showRating} />
           {/* Si hay capítulo y temporada, primero llega el capítulo. */}
           {episodeDate ? (
             <span className="season-band" title={`Nuevo capítulo anunciado: ${shortDate(episodeDate)}`}>
@@ -898,14 +898,6 @@ const GameCard = memo(function GameCard({
               </span>
             )}
             {isGame && <span>{formatHours(effectiveMinutes(g))}</span>}
-            {showRating && (
-              <span
-                className={`card-rating ${g.meta?.rating == null ? "none" : ""}`}
-                title={g.meta?.rating == null ? "Sin nota" : `Nota de ${isGame ? "IGDB" : "TMDB"}`}
-              >
-                <span aria-hidden="true">★</span> {formatRating(g.meta?.rating) ?? "—"}
-              </span>
-            )}
           </span>
           {g.status && (
             <span className={`status s-${g.status}`}>

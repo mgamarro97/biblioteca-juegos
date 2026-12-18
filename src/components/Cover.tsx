@@ -1,4 +1,5 @@
 import { useEffect, useState } from "react";
+import { formatRating } from "../api";
 
 /**
  * Portada con un recuadro de respaldo si no hay imagen o no carga.
@@ -40,5 +41,27 @@ export default function Cover({
       decoding="async"
       onError={() => setTried((t) => t + 1)}
     />
+  );
+}
+
+/**
+ * Nota de IGDB o TMDB sobre la portada, arriba a la derecha: así no ocupa sitio en la tarjeta.
+ * Sin nota no se pinta nada, salvo con `empty` (al filtrar u ordenar por nota, para ver quién no tiene).
+ */
+export function CoverRating({
+  rating,
+  source,
+  empty,
+}: {
+  rating: number | null | undefined;
+  source: string;
+  empty?: boolean;
+}) {
+  const text = formatRating(rating);
+  if (!text && !empty) return null;
+  return (
+    <span className={`cover-rating ${text ? "" : "none"}`} title={text ? `Nota de ${source}` : "Sin nota"}>
+      <span aria-hidden="true">★</span> {text ?? "—"}
+    </span>
   );
 }

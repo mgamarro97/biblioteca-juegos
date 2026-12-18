@@ -24,7 +24,7 @@ import {
   Wish,
   Key,
 } from "../api";
-import Cover from "./Cover";
+import Cover, { CoverRating } from "./Cover";
 import { notify } from "./Notice";
 
 /** Qué abrir al pulsar un elemento del panel: su categoría, su pestaña y, si se puede, su ficha. */
@@ -261,19 +261,20 @@ export default function Dashboard({ games, wishes, onOpen, onItemChanged, onErro
     id: string;
     /** Temporada nueva de una serie que ya sigues. */
     season?: number;
+    rating?: number | null;
   };
   const upcomingAll: Upcoming[] = [
-    ...wishes.map((w) => ({ key: `estreno:${wishKey(w)}`, title: w.title, kind: w.kind, date: w.releaseDate ?? "", cover: w.coverUrl, wish: true, id: keyOf(w) })),
+    ...wishes.map((w) => ({ key: `estreno:${wishKey(w)}`, title: w.title, kind: w.kind, date: w.releaseDate ?? "", cover: w.coverUrl, wish: true, id: keyOf(w), rating: w.meta?.rating })),
     ...games
       .filter((g) => g.status !== "completado" && g.status !== "completado_100" && g.status !== "abandonado")
-      .map((g) => ({ key: `estreno:${keyOf(g)}`, title: g.title, kind: g.kind, date: g.releaseDate ?? "", cover: g.coverUrl, wish: false, id: keyOf(g) })),
+      .map((g) => ({ key: `estreno:${keyOf(g)}`, title: g.title, kind: g.kind, date: g.releaseDate ?? "", cover: g.coverUrl, wish: false, id: keyOf(g), rating: g.meta?.rating })),
     // Temporadas nuevas anunciadas (con fecha) de las series que sigues.
     ...games
       .filter((g) => g.kind === "serie")
       .flatMap((g) => {
         const up = announcedSeason(g);
         return up?.airDate
-          ? [{ key: `estreno:${keyOf(g)}:T${up.number}`, title: g.title, kind: g.kind, date: up.airDate, cover: g.coverUrl, wish: false, id: keyOf(g), season: up.number }]
+          ? [{ key: `estreno:${keyOf(g)}:T${up.number}`, title: g.title, kind: g.kind, date: up.airDate, cover: g.coverUrl, wish: false, id: keyOf(g), season: up.number, rating: g.meta?.rating }]
           : [];
       }),
   ]
@@ -392,7 +393,10 @@ export default function Dashboard({ games, wishes, onOpen, onItemChanged, onErro
                   ✕
                 </button>
                 <button className="dash-card" title="Abrir en gg.deals" onClick={() => openExternal(ggDealsUrl(w))}>
-                  <Cover url={w.coverUrl} title={w.title} />
+                  <span className="cover-box">
+                    <Cover url={w.coverUrl} title={w.title} />
+                    <CoverRating rating={w.meta?.rating} source="IGDB" />
+                  </span>
                   <div className="dash-body">
                     <span className="title" title={w.title}>{w.title}</span>
                     <span className={`dash-price ${deal.level}`}>
@@ -465,7 +469,10 @@ export default function Dashboard({ games, wishes, onOpen, onItemChanged, onErro
                       : onOpen({ kind: x.kind, tab: "biblioteca", id: x.id })
                   }
                 >
-                  <Cover url={x.cover} title={x.title} />
+                  <span className="cover-box">
+                    <Cover url={x.cover} title={x.title} />
+                    <CoverRating rating={x.rating} source={x.kind === "juego" ? "IGDB" : "TMDB"} />
+                  </span>
                   {untilText(x.date) && <span className="dash-badge soon">{untilText(x.date)}</span>}
                   <div className="dash-body">
                     <span className="dash-kind">
@@ -653,7 +660,10 @@ function PlayingCard({
       )}
       {menu === "quitar" && <RemoveMenu anchor={actions} kind="juego" onHide={onHide} onStatus={onStatus} onClose={close} />}
       <button className="dash-card" onClick={onOpen}>
-        <Cover url={g.coverUrl} title={g.title} fallback={g.meta?.coverUrl} />
+        <span className="cover-box">
+          <Cover url={g.coverUrl} title={g.title} fallback={g.meta?.coverUrl} />
+          <CoverRating rating={g.meta?.rating} source="IGDB" />
+        </span>
         <div className="dash-body">
           <span className="title" title={g.title}>{g.title}</span>
           <span className="meta">
@@ -731,7 +741,10 @@ function SeriesCard({
       </div>
       {menuOpen && <RemoveMenu anchor={actions} kind="serie" onHide={onHide} onStatus={onStatus} onClose={close} />}
       <button className="dash-card" onClick={onOpen}>
-        <Cover url={g.coverUrl} title={g.title} fallback={g.meta?.coverUrl} />
+        <span className="cover-box">
+          <Cover url={g.coverUrl} title={g.title} fallback={g.meta?.coverUrl} />
+          <CoverRating rating={g.meta?.rating} source="TMDB" />
+        </span>
         <span className={`dash-badge ${pending ? "new" : "uptodate"}`}>
           {pending === 0 ? "Al día" : pending === 1 ? "1 capítulo" : `${pending} capítulos`}
         </span>
