@@ -16,6 +16,7 @@ Lo que ha ido cambiando en Media Tracker, de lo más nuevo a lo más antiguo.
 - Los avisos llegan también como **notificación de Windows**, aunque la app esté minimizada junto al reloj.
 - Bajadas de precio solo a partir de un 75 % de descuento (lo puedes cambiar en Ajustes).
 - Aviso en las tarjetas de series cuando se anuncia una **temporada nueva**.
+- El aviso de **temporada nueva** va ahora en una franja sobre la portada, así la tarjeta no crece.
 - **Novedades**: este registro de cambios, en un icono nuevo al lado de Ajustes.
 
 ### Biblioteca

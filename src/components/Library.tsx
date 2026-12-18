@@ -547,7 +547,18 @@ const GameCard = memo(function GameCard({
         className={`card ${selected ? "selected" : ""} ${g.status === "completado_100" ? "gold" : ""}`}
         onClick={() => onSelect(id)}
       >
-        <Cover url={g.coverUrl} title={g.title} fallback={g.meta?.coverUrl} />
+        <div className="cover-box">
+          <Cover url={g.coverUrl} title={g.title} fallback={g.meta?.coverUrl} />
+          {/* Sobre la portada, para que la tarjeta no crezca. */}
+          {announced && (
+            <span className="season-band" title={`Nueva temporada anunciada: temporada ${announced.number}`}>
+              <small>Nueva temporada</small>
+              <span>
+                <span aria-hidden="true">✦</span> {announcedLabel(announced)}
+              </span>
+            </span>
+          )}
+        </div>
         <div className="card-body">
           <span className="title" title={g.title}>
             {isGame && allAchievements(g) && (
@@ -582,11 +593,6 @@ const GameCard = memo(function GameCard({
           {step?.kind === "uptodate" && (
             <span className="up-to-date" title="Has visto todo lo emitido">
               Al día{newEpisodeDate(g, step.date) ? ` · nuevo cap. ${shortDate(step.date)}` : ""}
-            </span>
-          )}
-          {announced && (
-            <span className="announced" title={`Nueva temporada anunciada: temporada ${announced.number}`}>
-              <span aria-hidden="true">✦</span> {announcedLabel(announced)}
             </span>
           )}
           {showsWatchOnCard(g) && (
