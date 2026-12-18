@@ -2,6 +2,7 @@ import { FormEvent, memo, useCallback, useEffect, useLayoutEffect, useMemo, useR
 import { memory, useRemembered } from "../hooks/useRemembered";
 import {
   api,
+  compareRelease,
   lastPlayedKey,
   availability,
   AVAILABILITY_FILTERS,
@@ -100,12 +101,9 @@ function premiereDate(g: Game): string | null {
   return isUpcoming(g.releaseDate) ? (g.releaseDate ?? null) : null;
 }
 
-/** Por fecha de estreno, de la más cercana a la más lejana; las que no tienen fecha, al final. */
+/** Por fecha de estreno, de la más cercana a la más lejana (solo mes o año = su último día); sin fecha, al final. */
 function byPremiere(a: Game, b: Game): number {
-  const da = premiereDate(a);
-  const db = premiereDate(b);
-  if (da && db) return da.localeCompare(db);
-  return Number(!da) - Number(!db);
+  return compareRelease(premiereDate(a), premiereDate(b));
 }
 
 export default function Library({

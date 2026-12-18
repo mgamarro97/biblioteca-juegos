@@ -932,6 +932,25 @@ export function isUpcoming(date: string | null | undefined): boolean {
 }
 
 /**
+ * Orden por fecha de estreno: una fecha incompleta cuenta como el último día posible ("2027-03" → 31 de
+ * marzo, "2027" → 31 de diciembre), así lo que solo tiene mes o año va detrás de lo que seguro sale antes.
+ * Si dos acaban el mismo día, primero la más concreta; las que no tienen fecha, al final.
+ */
+export function compareRelease(a: string | null | undefined, b: string | null | undefined): number {
+  const ea = a ? releaseEnd(a) : null;
+  const eb = b ? releaseEnd(b) : null;
+  if (ea == null || eb == null) return Number(ea == null) - Number(eb == null);
+  return ea - eb || b!.split("-").length - a!.split("-").length;
+}
+
+/** Último día que abarca una fecha "AAAA", "AAAA-MM" o "AAAA-MM-DD" (como número para comparar). */
+function releaseEnd(date: string): number | null {
+  const [y, m, d] = date.split("-").map(Number);
+  if (!y) return null;
+  return new Date(y, m ? (d ? m - 1 : m) : 12, d || 0).getTime();
+}
+
+/**
  * Cuándo se jugó por última vez, en segundos, para ordenar:
  * - Steam da la fecha exacta; en Epic se apunta al sincronizar si las horas han subido.
  * - Los del Excel usan el año de su última hoja (o el de completado) como 1 de enero de ese año,

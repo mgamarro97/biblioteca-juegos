@@ -30,6 +30,7 @@ Lo que ha ido cambiando en Media Tracker, de lo más nuevo a lo más antiguo.
 - Las ofertas muestran también el precio original para ver cuánto te ahorras.
 - Nuevo diseño en cuadrícula de 2×2 con cajas del mismo alto y barras de desplazamiento finas.
 - En **Próximos lanzamientos** puedes filtrar por **juegos, series o películas**, y cada tarjeta lleva su tipo bien visible con el color de su categoría.
+- Los estrenos con **solo mes o solo año** se ordenan como si salieran el último día de ese mes o año, detrás de los que seguro salen antes (también en «Próximamente» de la Biblioteca).
 
 ### Avisos
 - **Campana de avisos** 🔔 junto a Ajustes: estrenos de tus deseados, capítulos nuevos y bajadas de precio.
