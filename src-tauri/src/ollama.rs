@@ -722,8 +722,10 @@ pub fn copilot_prompt(
          razón corta basada en lo que te pide, en los géneros y en lo que más le ha gustado. Si te pide algo corto o \
          largo, usa lo que sepas de la duración típica. Si pregunta por su biblioteca, contesta con estos datos y no \
          inventes nada. Si quiere cambiar algo, dile que lo pida tal cual («apunta X como pendiente», «borra Y»). \
-         Cuando recomiendes, da {count} opciones en total, contando la menos conocida. {details}\n\n",
-        count = prefs.count,
+         Cuando recomiendes, da {tiers}, con la nota de cada una; lo que pide manda sobre todo lo demás y cada \
+         recomendación tiene que cumplirlo de verdad. Equilibra las fechas de estreno: ni todo antiguo ni todo \
+         nuevo. {details}\n\n",
+        tiers = crate::assistant::TIERS_TEXT,
         details = crate::assistant::new_title_details(kind, &prefs.language),
         outside = if kind == kinds::GAME {
             format!(

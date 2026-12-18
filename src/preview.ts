@@ -352,7 +352,7 @@ let previewCandidates: MetaCandidates[] = [
 const onlyInApp = (what: string) => Promise.reject(`${what} solo funciona en la app instalada. Esto es una vista previa.`);
 
 let previewProvider: "ollama" | "google" = "ollama";
-let previewReco = { language: "español", count: 6 };
+let previewReco = { language: "español" };
 
 /** Dónde verlo o jugarlo, si está en curso o terminado y el idioma: lo que el Copilot dice de lo nuevo. */
 function previewDetails(kind: string, i: number) {
@@ -487,7 +487,6 @@ export async function previewInvoke<T>(cmd: string, args: Args = {}): Promise<T>
         ggdealsKeySet: previewGg != null,
         ggdealsLastSync: previewGg,
         recommendLanguage: previewReco.language,
-        recommendCount: previewReco.count,
         appVersion: "vista previa",
         consoles: ["PC", "PS2", "PS3", "GBA", "NDS", "3DS", "Wii", "Switch"],
       } satisfies Settings);
@@ -585,7 +584,7 @@ export async function previewInvoke<T>(cmd: string, args: Args = {}): Promise<T>
     case "sync_xbox":
       return onlyInApp("Sincronizar consolas");
     case "save_recommend_settings":
-      previewReco = { language: String(args.language).trim().toLowerCase(), count: Number(args.count) };
+      previewReco = { language: String(args.language).trim().toLowerCase() };
       return r(undefined);
     case "set_ai_provider":
       previewProvider = args.provider === "google" ? "google" : "ollama";
@@ -902,7 +901,7 @@ export async function previewInvoke<T>(cmd: string, args: Args = {}): Promise<T>
             because: i === 0 && done ? done.title : null,
             owned: null as unknown,
             // Solo los juegos traen nota (de IGDB), ya ordenada de mayor a menor.
-            score: args.kind === "juego" ? [87, 85, 78][i] : null,
+            score: args.kind === "juego" ? [91, 88, 82][i] : null,
             lesserKnown: false,
             ...previewDetails(String(args.kind), i),
           }));
@@ -915,8 +914,8 @@ export async function previewInvoke<T>(cmd: string, args: Args = {}): Promise<T>
         };
         const gem = gems[String(args.kind)];
         if (gem) recs.push({ title: gem[0], year: gem[1], reason: gem[2], because: null, owned: null, score: gem[3], lesserKnown: true, ...previewDetails(String(args.kind), 3) });
-        // El número de recomendaciones de Ajustes, contando la menos conocida (que va al final).
-        while (recs.length > previewReco.count) recs.splice(recs.length - 2, 1);
+        // Siempre cinco, con la menos conocida al final.
+        while (recs.length > 5) recs.splice(recs.length - 2, 1);
         return r([
           {
             action: "recommend",

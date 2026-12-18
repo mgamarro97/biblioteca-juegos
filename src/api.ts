@@ -451,8 +451,6 @@ export interface Settings {
   ggdealsLastSync: number | null;
   /** Idioma en el que quiere ver o jugar lo recomendado («español», «inglés»…). */
   recommendLanguage: string;
-  /** Cuántas recomendaciones da el Copilot de cada vez, contando la menos conocida. */
-  recommendCount: number;
   appVersion: string;
   consoles: string[];
 }
@@ -784,8 +782,7 @@ export const api = {
   /** Quita varios de golpe (mismas reglas que deleteItem). Devuelve cuántos se quitaron. */
   deleteItems: (items: Key[]) => invoke<number>("delete_items", { items }),
   saveTmdbSettings: (key: string) => invoke<void>("save_tmdb_settings", { key }),
-  saveRecommendSettings: (language: string, count: number) =>
-    invoke<void>("save_recommend_settings", { language, count }),
+  saveRecommendSettings: (language: string) => invoke<void>("save_recommend_settings", { language }),
   saveIgdbSettings: (clientId: string, clientSecret: string) =>
     invoke<void>("save_igdb_settings", { clientId, clientSecret }),
   searchMetadata: (kind: Kind, title: string) => invoke<GameMeta[]>("search_metadata", { kind, title }),

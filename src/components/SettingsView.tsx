@@ -63,9 +63,9 @@ export default function SettingsView({ onChanged, onError }: Props) {
   // Sube tras cada búsqueda para que el contador de GitHub se vuelva a leer.
   const [ghRefresh, setGhRefresh] = useState(0);
 
-  const saveReco = async (language: string, count: number) => {
+  const saveReco = async (language: string) => {
     try {
-      await api.saveRecommendSettings(language, count);
+      await api.saveRecommendSettings(language);
       await load();
     } catch (e) {
       onError(errorText(e));
@@ -1322,38 +1322,21 @@ export default function SettingsView({ onChanged, onError }: Props) {
           está en curso o terminado y si está en tu idioma o con subtítulos.
         </p>
         {settings && (
-          <div className="row">
-            <label>
-              Idioma{" "}
-              <select
-                value={settings.recommendLanguage}
-                onChange={(e) => saveReco(e.target.value, settings.recommendCount)}
-                aria-label="Idioma"
-              >
-                {[...new Set([...RECO_LANGUAGES, settings.recommendLanguage])].map((l) => (
-                  <option key={l} value={l}>
-                    {l[0].toUpperCase() + l.slice(1)}
-                  </option>
-                ))}
-              </select>
-            </label>
-            <label>
-              Recomendaciones de cada vez{" "}
-              <select
-                value={settings.recommendCount}
-                onChange={(e) => saveReco(settings.recommendLanguage, Number(e.target.value))}
-                aria-label="Recomendaciones de cada vez"
-              >
-                {[3, 4, 5, 6, 7, 8, 9, 10].map((n) => (
-                  <option key={n} value={n}>
-                    {n}
-                  </option>
-                ))}
-              </select>
-            </label>
-          </div>
+          <label>
+            Idioma{" "}
+            <select value={settings.recommendLanguage} onChange={(e) => saveReco(e.target.value)} aria-label="Idioma">
+              {[...new Set([...RECO_LANGUAGES, settings.recommendLanguage])].map((l) => (
+                <option key={l} value={l}>
+                  {l[0].toUpperCase() + l.slice(1)}
+                </option>
+              ))}
+            </select>
+          </label>
         )}
-        <p className="hint">Contando siempre una 💎 menos conocida, que va al final.</p>
+        <p className="hint">
+          Siempre te da 5: dos con más de 85 de nota media entre prensa y usuarios, dos con más de 78 y, al final, una
+          💎 menos conocida con más de 68. Lo que le pides manda: si dices «rol en primera persona», todas lo son. Y mezcla épocas: ni todo antiguo ni todo nuevo.
+        </p>
       </Section>
 
       <h3 className="settings-group">La app</h3>
