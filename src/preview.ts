@@ -357,6 +357,23 @@ function fakeHltb(g: Game): Game["hltb"] {
   };
 }
 
+/** Ficha inventada de un deseado a partir del título (uno de cada cinco, sin nota). */
+function fakeWishMeta(w: Wish): GameMeta {
+  const h = [...w.title].reduce((a, c) => (a * 31 + c.charCodeAt(0)) >>> 0, 7);
+  return {
+    igdbId: h % 100000,
+    name: w.title,
+    coverUrl: null,
+    releaseYear: w.releaseDate ? Number(w.releaseDate.slice(0, 4)) : null,
+    genres: w.kind === "juego" ? ["Aventura", "Rol"] : ["Drama"],
+    summary: `${w.title} es ${w.kind === "juego" ? "un juego" : w.kind === "serie" ? "una serie" : "una película"} de ejemplo: en la app, aquí sale la descripción de ${w.kind === "juego" ? "IGDB" : "TMDB"}.`,
+    platforms: w.kind === "juego" ? ["PC", "PlayStation 5"] : [],
+    videos: w.kind === "juego" ? [{ id: "dQw4w9WgXcQ", name: "Tráiler de lanzamiento" }] : null,
+    rating: h % 5 === 0 ? null : 55 + (h % 40),
+    ratingRead: true,
+  };
+}
+
 function save() {
   try {
     if (state) localStorage.setItem(STORE, JSON.stringify(state));
@@ -610,7 +627,8 @@ export async function previewInvoke<T>(cmd: string, args: Args = {}): Promise<T>
       return r({ keys, games: structuredClone(games) });
     }
     case "list_wishlist":
-      return r(s.wishes);
+      // Copia, como en la app: con el mismo array, los useMemo no verían las fichas nuevas.
+      return r(structuredClone(s.wishes));
     case "list_tags": {
       const counts = new Map<string, number>();
       s.games.forEach((g) => g.tags.forEach((t) => counts.set(t, (counts.get(t) ?? 0) + 1)));
@@ -675,7 +693,34 @@ export async function previewInvoke<T>(cmd: string, args: Args = {}): Promise<T>
         g.hltb = fakeHltb({ ...g, title: g.title + " " }) ?? fakeHltb({ ...g, title: g.title + "  " });
         found = !!g.hltb;
       });
+      const w = s.wishes.find((x) => x.platform === args.platform && x.externalId === args.externalId);
+      if (w) {
+        w.hltb = fakeHltb({ title: w.title + " " } as Game) ?? fakeHltb({ title: w.title + "  " } as Game);
+        found = !!w.hltb;
+        save();
+      }
       return r(found);
+    }
+    case "fetch_wish_meta": {
+      // Fichas inventadas: en la app vienen de IGDB o TMDB.
+      let found = 0;
+      for (const w of s.wishes) {
+        if (w.kind !== args.kind || w.meta) continue;
+        w.meta = fakeWishMeta(w);
+        found++;
+      }
+      save();
+      return r(found);
+    }
+    case "wish_details": {
+      await new Promise((ok) => setTimeout(ok, 500));
+      const w = s.wishes.find((x) => x.platform === args.platform && x.externalId === args.externalId);
+      if (w) {
+        w.meta ??= fakeWishMeta(w);
+        if (w.kind === "juego") w.hltb ??= fakeHltb({ title: w.title } as Game);
+        save();
+      }
+      return r(undefined);
     }
     case "nintendo_login_url":
       return r("https://accounts.nintendo.com/");

@@ -91,6 +91,8 @@ Lo que ha ido cambiando en Media Tracker, de lo más nuevo a lo más antiguo.
 - Fecha de salida y de la versión 1.0 de cada deseado.
 - Lo que solo está en tu Excel ya no cuenta como «Ya en tu biblioteca».
 - «Ya en tu biblioteca» mira también la **fecha de salida**: un remake ya no se confunde con el original del mismo nombre.
+- Al pulsar un deseado se abre su **ficha**: tráileres, nota, descripción, tienda y precio (o dónde verla), fecha de salida y duración de HowLongToBeat. La flecha ↗ de la tarjeta sigue abriendo la tienda.
+- Los deseados se pueden **ordenar por nota** (los que no tienen, al final), **precio**, **fecha de lanzamiento** y **nombre**, en los dos sentidos.
 
 ### Asistente y chat
 - La barra ✨ es ahora un botón flotante abajo a la izquierda (también con Ctrl+K).

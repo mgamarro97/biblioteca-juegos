@@ -1,11 +1,14 @@
 import { FormEvent, useMemo, useState } from "react";
-import { api, availability, isPcWish, modifiedText, money, priceText, regularAbove, AVAILABILITY_FILTERS, DEFAULT_CONSOLES, errorText, Game, isExcel, isOwn, Kind, platformsOf, openExternal, PLATFORM_LABELS, Wish, watchSummary } from "../api";
+import { api, availability, compareRelease, isPcWish, modifiedText, priceNumber, priceText, AVAILABILITY_FILTERS, DEFAULT_CONSOLES, errorText, formatRating, Game, isExcel, isOwn, Kind, platformsOf, openExternal, PLATFORM_LABELS, Wish, watchSummary } from "../api";
 import Cover from "./Cover";
+import DealPrices from "./DealPrices";
+import WishDetail from "./WishDetail";
 import { EarlyAccessBadge, ReleaseLabel, TrailerPlayer } from "./Trailer";
 import { InTopbar, PlusButton } from "./Topbar";
-import MultiFilter, { CheckFilter, passes } from "./MultiFilter";
+import MultiFilter, { CheckFilter, passes, SortMenu, type SortOption } from "./MultiFilter";
 import { SearchBox } from "./SearchBox";
 import { useIncremental } from "../hooks/useIncremental";
+import { useRemembered } from "../hooks/useRemembered";
 import { notify } from "./Notice";
 
 interface Props {
@@ -46,59 +49,61 @@ function inLibrary(owned: Map<string, (number | null)[]>, w: Wish) {
   return y === null || years.some((g) => g === null || Math.abs(g - y) <= 1);
 }
 
-/** Lo más barato en tienda oficial y en keyshop; el mínimo histórico, al pasar el ratón. */
-/** Cómo está un precio respecto a su mínimo histórico, al estilo de las etiquetas de gg.deals. */
-function priceLevel(now: string | null, low: string | null): { cls: string; tag: string | null } {
-  const n = now ? parseFloat(now) : NaN;
-  const l = low ? parseFloat(low) : NaN;
-  if (isNaN(n) || isNaN(l) || l <= 0) return { cls: "", tag: null };
-  if (n <= l + 0.01) return { cls: "lvl-low", tag: n < l - 0.01 ? "Nuevo mínimo" : "Mínimo histórico" };
-  if (n <= l * 1.15) return { cls: "lvl-near", tag: "Cerca del mínimo" };
-  return { cls: "lvl-high", tag: null };
+type Sort = "prioridad" | "nota" | "precio" | "lanzamiento" | "nombre" | "modificado";
+
+const SORTS: (SortOption<Sort> & { games?: boolean })[] = [
+  { id: "prioridad", label: "Tu prioridad", ways: ["Lo más prioritario primero", "Lo menos prioritario primero"] },
+  { id: "nota", label: "Nota", ways: ["Mejor nota primero", "Peor nota primero"] },
+  { id: "precio", label: "Precio", ways: ["Más barato primero", "Más caro primero"], games: true },
+  { id: "lanzamiento", label: "Fecha de lanzamiento", ways: ["Lo más nuevo primero", "Lo más antiguo primero"] },
+  { id: "nombre", label: "Nombre", ways: ["A → Z", "Z → A"] },
+  { id: "modificado", label: "Última modificación", ways: ["Lo último primero", "Lo más antiguo primero"] },
+];
+
+/** Lo que paga hoy: lo más barato de gg.deals (tienda o keyshop) o, sin eso, el precio de la tienda. */
+function priceOf(w: Wish): number | null {
+  const deal = [w.deal?.retail, w.deal?.keyshop].map((p) => (p ? parseFloat(p) : NaN)).filter((n) => !isNaN(n));
+  return deal.length ? Math.min(...deal) : priceNumber(w.price);
 }
 
-function DealPrices({ w }: { w: Wish }) {
-  const d = w.deal!;
-  const cur = d.currency;
-  const hist = [
-    d.histRetail && `tienda ${money(d.histRetail, cur)}`,
-    d.histKeyshop && `keyshop ${money(d.histKeyshop, cur)}`,
-  ].filter(Boolean);
-  const tip = `${hist.length ? `Mínimo histórico: ${hist.join(" · ")}. ` : ""}Abrir en gg.deals`;
-  const open = (e: React.MouseEvent) => {
-    // El precio abre gg.deals, no la tienda de la tarjeta.
-    e.stopPropagation();
-    if (d.url) openExternal(d.url);
+/** Ordena con lo que no tiene dato siempre al final, en los dos sentidos. `desc` es el sentido normal. */
+function byValue<T extends number | string>(get: (w: Wish) => T | null | undefined, desc: boolean, reversed: boolean) {
+  const down = desc !== reversed;
+  return (a: Wish, b: Wish) => {
+    const x = get(a) ?? null;
+    const y = get(b) ?? null;
+    if (x == null || y == null) return x == null ? (y == null ? 0 : 1) : -1;
+    const c = x < y ? -1 : x > y ? 1 : 0;
+    return down ? -c : c;
   };
-  if (!d.retail && !d.keyshop) return <span className="hint">Sin precio en gg.deals</span>;
-  const retail = priceLevel(d.retail, d.histRetail);
-  const keyshop = priceLevel(d.keyshop, d.histKeyshop);
-  // La mejor etiqueta de las dos: primero mínimo histórico, luego cerca del mínimo.
-  const best = [retail, keyshop].find((l) => l.cls === "lvl-low") ?? [retail, keyshop].find((l) => l.cls === "lvl-near");
-  // Precio normal de la tienda, para comparar con la oferta más barata.
-  const cheapest = [d.retail, d.keyshop].filter((p): p is string => !!p).sort((a, b) => parseFloat(a) - parseFloat(b))[0];
-  const regular = regularAbove(w, cheapest);
-  return (
-    <button type="button" className="deal" title={tip} onClick={open}>
-      {d.retail && (
-        <span className={retail.cls}>
-          <small>Tienda</small> {money(d.retail, cur)}
-        </span>
-      )}
-      {d.keyshop && (
-        <span className={keyshop.cls}>
-          <small>Keyshop</small> {money(d.keyshop, cur)}
-        </span>
-      )}
-      {regular && (
-        <span className="old-price" title="Precio normal en la tienda">
-          {regular}
-        </span>
-      )}
-      {best?.tag && <span className={`deal-tag ${best.cls}`}>{best.tag}</span>}
-    </button>
-  );
 }
+
+function sortWishes(list: Wish[], sort: Sort, reversed: boolean): Wish[] {
+  const out = [...list];
+  switch (sort) {
+    case "prioridad":
+      // Ya vienen en tu orden de prioridad.
+      return reversed ? out.reverse() : out;
+    case "nota":
+      return out.sort(byValue((w) => w.meta?.rating, true, reversed));
+    case "precio":
+      return out.sort(byValue(priceOf, false, reversed));
+    case "lanzamiento":
+      // Como en el inicio y la biblioteca; sin fecha, al final en los dos sentidos.
+      return out.sort((a, b) => {
+        const c = compareRelease(a.releaseDate, b.releaseDate);
+        // Sentido normal, lo más nuevo primero: se invierte solo entre los que tienen fecha.
+        return a.releaseDate && b.releaseDate && !reversed ? -c : c;
+      });
+    case "nombre":
+      return out.sort((a, b) => (reversed ? -1 : 1) * a.title.localeCompare(b.title, "es", { sensitivity: "base" }));
+    case "modificado":
+      return out.sort(byValue((w) => w.modifiedAt || null, true, reversed));
+  }
+}
+
+/** Tipos a los que ya se han buscado las fichas que faltaban en esta sesión (para ordenar por nota). */
+const metaFetched = new Set<Kind>();
 
 export default function Wishlist({ kind, wishes, games, onChanged, onError }: Props) {
   const isGame = kind === "juego";
@@ -107,7 +112,10 @@ export default function Wishlist({ kind, wishes, games, onChanged, onError }: Pr
   const [extra, setExtra] = useState<string[]>([]);
   const avail = extra.filter((e) => e !== "descuento");
   const onlyDiscount = extra.includes("descuento");
-  const [sort, setSort] = useState<"prioridad" | "modificado">("prioridad");
+  // Se recuerdan por categoría al cambiar de vista, como en la Biblioteca.
+  const [sort, setSort] = useRemembered<Sort>(`${kind}:deseados:sort`, "prioridad");
+  const [reversed, setReversed] = useRemembered(`${kind}:deseados:reversed`, false);
+  const [selected, setSelected] = useState<string | null>(null);
   const [query, setQuery] = useState("");
   const [adding, setAdding] = useState(false);
   const [busy, setBusy] = useState(false);
@@ -138,10 +146,31 @@ export default function Wishlist({ kind, wishes, games, onChanged, onError }: Pr
       ),
     [wishes, platform, q, extra],
   );
-  const sorted = useMemo(
-    () => (sort === "modificado" ? [...shown].sort((a, b) => (b.modifiedAt ?? 0) - (a.modifiedAt ?? 0)) : shown),
-    [shown, sort],
-  );
+  const sorted = useMemo(() => sortWishes(shown, sort, reversed), [shown, sort, reversed]);
+  const keyOf = (w: Wish) => `${w.platform}:${w.externalId}`;
+  const current = wishes.find((w) => keyOf(w) === selected) ?? null;
+
+  // Fichas que faltan (nota, descripción, vídeos), sin esperarlas: la primera vez van una a una y con
+  // muchos deseados tardan. Sin IGDB o TMDB conectados no hace nada.
+  const loadMeta = () => {
+    metaFetched.add(kind);
+    api
+      .fetchWishMeta(kind)
+      .then(async (n) => {
+        if (n) {
+          notify("ok", `Notas encontradas para ${n} ${n === 1 ? "deseado" : "deseados"}.`);
+          await onChanged();
+        }
+      })
+      .catch(() => {});
+  };
+
+  const changeSort = (s: Sort, r: boolean) => {
+    setSort(s);
+    setReversed(r);
+    // Para ordenar por nota hace falta la ficha: se buscan las que faltan, una vez por sesión.
+    if (s === "nota" && !metaFetched.has(kind) && wishes.some((w) => w.kind === kind && !w.meta)) loadMeta();
+  };
   const { visible, sentinel } = useIncremental(sorted);
 
   const run = async (f: () => Promise<string | void>) => {
@@ -161,6 +190,7 @@ export default function Wishlist({ kind, wishes, games, onChanged, onError }: Pr
     run(async () => {
       if (!isGame) {
         const r = await api.syncWatch(kind);
+        loadMeta();
         return `Actualizado dónde ver ${r.updated} títulos.`;
       }
       let steam = "";
@@ -170,6 +200,7 @@ export default function Wishlist({ kind, wishes, games, onChanged, onError }: Pr
         notify("error", errorText(e));
       }
       const prices = await api.syncPrices();
+      loadMeta();
       return `${steam} ${priceText(prices)}`.trim();
     });
 
@@ -190,7 +221,8 @@ export default function Wishlist({ kind, wishes, games, onChanged, onError }: Pr
   };
 
   return (
-    <section className={`list kind-${kind}`}>
+    <div className={`library kind-${kind} ${current ? "with-detail" : ""}`}>
+    <section className="list">
       <div className="filters">
         <SearchBox value={query} onChange={setQuery} />
         {platforms.length > 1 && (
@@ -209,10 +241,7 @@ export default function Wishlist({ kind, wishes, games, onChanged, onError }: Pr
             onChange={setExtra}
           />
         )}
-        <select value={sort} onChange={(e) => setSort(e.target.value as "prioridad" | "modificado")} aria-label="Orden">
-          <option value="prioridad">Orden: tu prioridad</option>
-          <option value="modificado">Orden: última modificación</option>
-        </select>
+        <SortMenu options={SORTS.filter((o) => isGame || !o.games)} value={sort} reversed={reversed} onChange={changeSort} />
         <button onClick={sync} disabled={busy}>
           {busy ? "Un momento…" : isGame ? "Sincronizar deseados" : "Actualizar dónde verlo"}
         </button>
@@ -284,26 +313,28 @@ export default function Wishlist({ kind, wishes, games, onChanged, onError }: Pr
       <div className="grid">
         {visible.map((w) => (
           <div
-            key={`${w.platform}:${w.externalId}`}
-            className={`card ${w.storeUrl ? "opens" : ""}`}
-            title={
-              [w.storeUrl && "Abrir en la tienda", modifiedText(w.modifiedAt) && `Última modificación: ${modifiedText(w.modifiedAt)}`]
-                .filter(Boolean)
-                .join(" · ") || undefined
-            }
-            role={w.storeUrl ? "link" : undefined}
-            tabIndex={w.storeUrl ? 0 : undefined}
-            onClick={() => w.storeUrl && openExternal(w.storeUrl)}
-            onKeyDown={(e) => e.key === "Enter" && w.storeUrl && openExternal(w.storeUrl)}
+            key={keyOf(w)}
+            className={`card ${keyOf(w) === selected ? "selected" : ""}`}
+            title={["Ver la ficha", modifiedText(w.modifiedAt) && `Última modificación: ${modifiedText(w.modifiedAt)}`].filter(Boolean).join(" · ")}
+            role="button"
+            tabIndex={0}
+            onClick={() => setSelected(keyOf(w))}
+            onKeyDown={(e) => e.key === "Enter" && setSelected(keyOf(w))}
           >
             <div className="cover-box">
               <Cover url={w.coverUrl} title={w.title} />
               <EarlyAccessBadge kind={kind} earlyAccess={w.earlyAccess} />
             </div>
             {w.storeUrl && (
-              <span className="open-hint" aria-hidden>
+              <button
+                type="button"
+                className="open-hint"
+                title="Abrir en la tienda"
+                aria-label="Abrir en la tienda"
+                onClick={(e) => (e.stopPropagation(), openExternal(w.storeUrl!))}
+              >
                 ↗
-              </span>
+              </button>
             )}
             {isGame && isPcWish(w) && w.onSteam === false && (
               <span className="corner-flag" title="No está en Steam">
@@ -327,6 +358,11 @@ export default function Wishlist({ kind, wishes, games, onChanged, onError }: Pr
                 )}
               </span>
               {!isGame && watchSummary(w.watch) && <span className="watch">{watchSummary(w.watch)}</span>}
+              {formatRating(w.meta?.rating) && (
+                <span className="rating small" title={`Nota de ${isGame ? "IGDB" : "TMDB"}`}>
+                  <span aria-hidden="true">★</span> {formatRating(w.meta?.rating)}
+                </span>
+              )}
               <ReleaseLabel date={w.releaseDate} kind={kind} earlyAccess={w.earlyAccess} compact />
               {inLibrary(owned, w) && <span className="status s-completado">Ya en tu biblioteca</span>}
               {w.notes && <span className="note">{w.notes}</span>}
@@ -344,5 +380,9 @@ export default function Wishlist({ kind, wishes, games, onChanged, onError }: Pr
       <div ref={sentinel} className="grid-sentinel" />
       {playing?.trailerUrl && <TrailerPlayer url={playing.trailerUrl} title={playing.title} onClose={() => setPlaying(null)} />}
     </section>
+    {current && (
+      <WishDetail key={selected} kind={kind} wish={current} onClose={() => setSelected(null)} onChanged={onChanged} onError={onError} />
+    )}
+    </div>
   );
 }

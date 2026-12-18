@@ -482,8 +482,12 @@ details.section { padding: 12px 16px; margin-bottom: 10px; }
 .deal-tag.lvl-low { background: rgba(74, 222, 128, .15); color: #4ade80; }
 .deal-tag.lvl-near { background: rgba(250, 204, 21, .15); color: #facc15; }
 .card.opens { position: relative; cursor: pointer; }
-.card .open-hint { position: absolute; top: 8px; left: 8px; z-index: 2; width: 26px; height: 26px; border-radius: 8px; background: rgba(15, 17, 21, .85); color: var(--text); font-size: 15px; display: flex; align-items: center; justify-content: center; opacity: 0; transition: opacity .15s; pointer-events: none; }
-.card.opens:hover .open-hint, .card.opens:focus-visible .open-hint { opacity: 1; }
+/* Deseados: el clic en la tarjeta abre la ficha; la flecha, la tienda. */
+.card .open-hint { position: absolute; top: 8px; left: 8px; z-index: 2; width: 26px; height: 26px; padding: 0; border: none; border-radius: 8px; background: rgba(15, 17, 21, .85); color: var(--text); font-size: 15px; display: flex; align-items: center; justify-content: center; opacity: 0; transition: opacity .15s; cursor: pointer; }
+.card:hover .open-hint, .card:focus-within .open-hint { opacity: 1; }
+.card .open-hint:hover { background: var(--kind, #2dd4bf); color: #0b1418; }
+.card .rating.small { font-size: 12px; }
+.wish-detail .deal { align-self: flex-start; }
 
 /* Panel de inicio: lo que tienes a medias, de las tres categorías. */
 .kind-tabs button.k-inicio:hover { color: var(--text); }
