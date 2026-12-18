@@ -134,3 +134,107 @@ export function passes(hidden: string[], values: string[], none?: string): boole
   if (values.length === 0) return none != null && !hidden.includes(none);
   return values.some((v) => !hidden.includes(v));
 }
+
+interface ChoiceProps<T extends string | number> {
+  label: string;
+  /** Opción que no filtra (va la primera): con ella el botón no se resalta. */
+  none: [T, string];
+  options: [T, string][];
+  value: T;
+  onChange: (value: T) => void;
+}
+
+/** Desplegable de una sola opción (p. ej. «Nota: 8 o más»): elegir una cierra el menú. */
+export function ChoiceFilter<T extends string | number>({ label, none, options, value, onChange }: ChoiceProps<T>) {
+  const { open, setOpen, box } = usePopup();
+  const current = options.find(([id]) => id === value);
+  return (
+    <div className="multi-filter" ref={box}>
+      <Trigger
+        label={current ? `${label}: ${current[1]}` : label}
+        on={current != null}
+        open={open}
+        onClick={() => setOpen((o) => !o)}
+      />
+      {open && (
+        <div className="multi-pop" role="radiogroup" aria-label={label}>
+          {[none, ...options].map(([id, text]) => (
+            <label key={String(id)} className="check" title={text}>
+              <input
+                type="radio"
+                name={label}
+                checked={id === value}
+                onChange={() => {
+                  onChange(id);
+                  setOpen(false);
+                }}
+              />
+              <span className="multi-text">{text}</span>
+            </label>
+          ))}
+        </div>
+      )}
+    </div>
+  );
+}
+
+export interface SortOption<T extends string> {
+  id: T;
+  label: string;
+  /** Cómo se lee cada sentido: [normal, invertido], p. ej. ["A → Z", "Z → A"]. */
+  ways: [string, string];
+}
+
+interface SortProps<T extends string> {
+  options: SortOption<T>[];
+  value: T;
+  /** `true` = al revés de su sentido normal. */
+  reversed: boolean;
+  onChange: (value: T, reversed: boolean) => void;
+}
+
+/** Menú de orden: elegir otro criterio lo pone en su sentido normal; volver a pulsar el elegido
+ * (o la flecha del botón) le da la vuelta. */
+export function SortMenu<T extends string>({ options, value, reversed, onChange }: SortProps<T>) {
+  const { open, setOpen, box } = usePopup();
+  const current = options.find((o) => o.id === value) ?? options[0];
+  const way = current.ways[reversed ? 1 : 0];
+  return (
+    <div className="multi-filter sort-menu" ref={box}>
+      <div className="sort-trigger">
+        <Trigger label={`Orden: ${current.label.toLowerCase()}`} on={false} open={open} onClick={() => setOpen((o) => !o)} />
+        <button
+          type="button"
+          className="sort-dir"
+          onClick={() => onChange(current.id, !reversed)}
+          title={`${way}. Pulsa para invertir.`}
+          aria-label={`Sentido: ${way}. Pulsa para invertir.`}
+        >
+          {reversed ? "↑" : "↓"}
+        </button>
+      </div>
+      {open && (
+        <div className="multi-pop" role="menu" aria-label="Orden">
+          {options.map((o) => {
+            const on = o.id === current.id;
+            return (
+              <button
+                key={o.id}
+                type="button"
+                role="menuitemradio"
+                aria-checked={on}
+                className={`sort-option ${on ? "on" : ""}`}
+                onClick={() => onChange(o.id, on ? !reversed : false)}
+                title={on ? "Pulsa otra vez para invertir el orden" : o.ways[0]}
+              >
+                <span className="multi-text">{o.label}</span>
+                <small>{o.ways[on && reversed ? 1 : 0]}</small>
+              </button>
+            );
+          })}
+          <span className="hint small">Pulsa otra vez el elegido para invertirlo.</span>
+        </div>
+      )}
+    </div>
+  );
+}
