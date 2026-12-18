@@ -39,6 +39,9 @@ Lo que ha ido cambiando en Media Tracker, de lo más nuevo a lo más antiguo.
 - Aviso en las tarjetas de series cuando se anuncia una **temporada nueva**.
 - El aviso de **temporada nueva** va ahora en una franja sobre la portada, con el día de estreno si ya se sabe, así la tarjeta no crece.
 - La campana avisa de **temporada nueva** (cuando se anuncia y cuando empieza) en vez de «capítulo nuevo».
+- El **capítulo nuevo** de las series que llevas al día va en la misma franja que la temporada nueva, con su número y fecha («✦ T2 E11 · 15 ene 2027»).
+- Los avisos de capítulo y temporada nuevos dicen la fecha igual que las tarjetas: «Nueva temporada: ✦ T4 · 5 mar 2027».
+- Las tarjetas de series ya estrenadas ya no muestran la fecha de estreno: queda en la ficha.
 - **Novedades**: este registro de cambios, en un icono nuevo al lado de Ajustes.
 
 ### Biblioteca

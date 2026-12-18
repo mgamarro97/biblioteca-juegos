@@ -84,7 +84,7 @@ interface ReleaseProps {
   date: string | null | undefined;
   kind: Kind;
   earlyAccess?: boolean | null;
-  /** En las tarjetas, los juegos que ya salieron no muestran la fecha. */
+  /** En las tarjetas, los juegos y series que ya salieron no muestran la fecha. */
   compact?: boolean;
 }
 
@@ -109,7 +109,8 @@ export function ReleaseLabel({ date, kind, earlyAccess, compact }: ReleaseProps)
     );
   }
   if (!text) return null;
-  if (compact && kind === "juego" && !upcoming) return null;
+  // En las tarjetas, juegos y series ya estrenados no muestran la fecha: queda en la ficha.
+  if (compact && kind !== "pelicula" && !upcoming) return null;
   const verb = kind === "juego" ? (upcoming ? "Sale" : "Salió") : upcoming ? "Se estrena" : "Estrenada";
   // Con día: "el 25 de…"; con solo mes o año: "en marzo de 2026", "en 2027".
   const prep = date!.split("-").length === 3 ? "el" : "en";

@@ -189,7 +189,7 @@ Como los catálogos cambian, en Series y Películas hay un botón **Actualizar d
 Las tarjetas muestran dónde verlo en todas las series y películas, también en las ya vistas (en esas solo si hay
 datos).
 
-Con TMDB también se sabe si una serie tiene una **temporada nueva anunciada** («✦ T4 anunciada» en la tarjeta y en la
+Con TMDB también se sabe si una serie tiene una **temporada nueva anunciada** («✦ T4 · 5 mar 2027» en la tarjeta y en la
 ficha). Se mira al pulsar Actualizar dónde verlo, al actualizar la ficha y, en segundo plano, una vez por semana en
 todas las series salvo las abandonadas. Sin TMDB, lo intenta la búsqueda web al actualizar la ficha.
 

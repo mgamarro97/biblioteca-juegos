@@ -13,6 +13,21 @@ function when(ts: number): string {
   return d.toLocaleDateString("es-ES", { day: "numeric", month: "short" });
 }
 
+/** Capítulos y temporadas: "Nuevo capítulo: ✦ T2 E7", con la marca como en la franja de la tarjeta.
+ * Los avisos guardados con el texto antiguo se muestran tal cual. */
+function AlertText({ alert: a }: { alert: Alert }) {
+  const m = a.kind === "capitulo" || a.kind === "temporada" ? /^(.*?): (T\d.*)$/.exec(a.text) : null;
+  if (!m) return <span className="alert-text">{a.text}</span>;
+  return (
+    <span className="alert-text">
+      {m[1]}:{" "}
+      <b className="alert-mark">
+        <span aria-hidden="true">✦</span> {m[2]}
+      </b>
+    </span>
+  );
+}
+
 /** Campana 🔔 de la barra superior: estrenos, capítulos y temporadas nuevas y bajadas de precio. */
 export default function AlertsBell({
   wishes,
@@ -141,7 +156,7 @@ export default function AlertsBell({
                     </span>
                     <span className="alert-body">
                       <span className="alert-title">{a.title}</span>
-                      <span className="alert-text">{a.text}</span>
+                      <AlertText alert={a} />
                     </span>
                     <span className="alert-when">{when(a.createdAt)}</span>
                   </li>

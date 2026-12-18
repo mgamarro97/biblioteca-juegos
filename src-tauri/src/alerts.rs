@@ -73,6 +73,24 @@ fn day_month(date: &str) -> String {
     )
 }
 
+/// "5 mar 2027" o "mar 2027": como `shortDate` de la interfaz, para que el aviso y la tarjeta digan
+/// la fecha igual. Lo que no se entienda, tal cual.
+fn short_date(date: &str) -> String {
+    const MONTHS: [&str; 12] = [
+        "ene", "feb", "mar", "abr", "may", "jun", "jul", "ago", "sept", "oct", "nov", "dic",
+    ];
+    let parts: Vec<&str> = date.split('-').collect();
+    let month = parts
+        .get(1)
+        .and_then(|m| m.parse::<usize>().ok())
+        .and_then(|m| MONTHS.get(m.wrapping_sub(1)));
+    match (parts.as_slice(), month) {
+        ([y, _, d], Some(m)) => format!("{} {m} {y}", d.trim_start_matches('0')),
+        ([y, _], Some(m)) => format!("{m} {y}"),
+        _ => date.to_string(),
+    }
+}
+
 /// Estreno: la fecha completa (AAAA-MM-DD) cae después de la última comprobación y no más tarde
 /// que hoy. Las fechas solo con año o mes no avisan: no se sabe el día.
 pub fn release(
@@ -143,13 +161,14 @@ pub fn episode(
     }
     let text = if now.1 > before.1 + 1 {
         format!(
-            "{} capítulos nuevos: hasta T{} E{}",
+            "{} capítulos nuevos: T{} E{} a E{}",
             now.1 - before.1,
             now.0,
+            before.1 + 1,
             now.1
         )
     } else {
-        format!("Capítulo nuevo: T{} E{}", now.0, now.1)
+        format!("Nuevo capítulo: T{} E{}", now.0, now.1)
     };
     Some(NewAlert {
         key: format!("{EPISODE}:{platform}:{external_id}:{}", episode_value(now)),
@@ -175,11 +194,11 @@ pub fn season_start(
     }
     let text = if now.1 > 1 {
         format!(
-            "Empieza la temporada {}: {} capítulos ya disponibles",
+            "Nueva temporada: T{} · {} capítulos ya disponibles",
             now.0, now.1
         )
     } else {
-        format!("Empieza la temporada {}", now.0)
+        format!("Nueva temporada: T{} · ya disponible", now.0)
     };
     Some(NewAlert {
         key: format!("{SEASON}:{platform}:{external_id}:{}", now.0),
@@ -204,11 +223,12 @@ pub fn season_announced(
     if up.number <= before {
         return None;
     }
+    // Mismo formato que la franja de la tarjeta: "T4 · 5 mar 2027".
     let date = up
         .air_date
         .as_deref()
-        .filter(|d| d.len() == 10)
-        .map(|d| format!(": se estrena el {}/{}", day_month(d), &d[..4]))
+        .filter(|d| d.len() >= 7)
+        .map(|d| format!(" · {}", short_date(d)))
         .unwrap_or_default();
     Some(NewAlert {
         key: format!("{SEASON}:{platform}:{external_id}:anunciada:{}", up.number),
@@ -216,7 +236,7 @@ pub fn season_announced(
         platform: platform.into(),
         external_id: external_id.into(),
         title: title.into(),
-        text: format!("Temporada {} anunciada{date}", up.number),
+        text: format!("Nueva temporada: T{}{date}", up.number),
     })
 }
 
@@ -388,11 +408,11 @@ mod tests {
         assert!(e(Some("1:3"), (1, 3)).is_none());
         assert_eq!(
             e(Some("1:3"), (1, 4)).unwrap().text,
-            "Capítulo nuevo: T1 E4"
+            "Nuevo capítulo: T1 E4"
         );
         assert_eq!(
             e(Some("1:3"), (1, 6)).unwrap().text,
-            "3 capítulos nuevos: hasta T1 E6"
+            "3 capítulos nuevos: T1 E4 a E6"
         );
         assert!(
             e(Some("1:8"), (2, 1)).is_none(),
@@ -406,13 +426,13 @@ mod tests {
         assert!(s(None, (2, 1)).is_none(), "la primera vez solo se apunta");
         assert!(s(Some("2:1"), (2, 3)).is_none());
         let one = s(Some("1:8"), (2, 1)).unwrap();
-        assert_eq!(one.text, "Empieza la temporada 2");
+        assert_eq!(one.text, "Nueva temporada: T2 · ya disponible");
         assert_eq!(one.kind, SEASON);
         assert_eq!(one.key, "temporada:tmdb:9:2");
         // Estreno con todos los capítulos de golpe: sigue siendo temporada nueva.
         assert_eq!(
             s(Some("1:8"), (2, 8)).unwrap().text,
-            "Empieza la temporada 2: 8 capítulos ya disponibles"
+            "Nueva temporada: T2 · 8 capítulos ya disponibles"
         );
     }
 
@@ -431,11 +451,15 @@ mod tests {
         );
         assert!(a(Some("4"), &up(4, None)).is_none());
         let n = a(Some("0"), &up(4, Some("2027-03-05"))).unwrap();
-        assert_eq!(n.text, "Temporada 4 anunciada: se estrena el 5/3/2027");
+        assert_eq!(n.text, "Nueva temporada: T4 · 5 mar 2027");
         assert_eq!(n.kind, SEASON);
         assert_eq!(
             a(Some("3"), &up(4, Some("2027-03"))).unwrap().text,
-            "Temporada 4 anunciada"
+            "Nueva temporada: T4 · mar 2027"
+        );
+        assert_eq!(
+            a(Some("4"), &up(5, None)).unwrap().text,
+            "Nueva temporada: T5"
         );
     }
 
