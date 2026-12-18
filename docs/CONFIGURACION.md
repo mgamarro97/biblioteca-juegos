@@ -129,7 +129,7 @@ pasan a la tienda al enlazarlos.
 ## 3. Conectar IGDB
 
 IGDB es la base de datos de juegos de Twitch. De ahí salen las portadas, el año, los géneros y las consolas, también de
-PS2, PS3, GBA, NDS, 3DS y Switch. Es gratis.
+PS2, PS3, GBA, NDS, 3DS, Wii y Switch. Es gratis.
 
 1. Necesitas una cuenta de Twitch con la verificación en dos pasos activada
    (<https://www.twitch.tv/settings/security>).

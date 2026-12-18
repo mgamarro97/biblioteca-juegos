@@ -28,6 +28,7 @@ Lo que ha ido cambiando en Media Tracker, de lo más nuevo a lo más antiguo.
 - Los filtros de casillas empiezan con todo marcado.
 - Para sumar horas basta con una sola casilla.
 - Años plegables en la biblioteca y pestañas de categoría (Ctrl+1, Ctrl+2, Ctrl+3).
+- **Wii** en la lista de consolas, también al leer las fichas de IGDB.
 
 ### Fichas
 - Ficha ordenada por secciones: progreso, duración, dónde ver, tráiler, sobre el juego y notas.

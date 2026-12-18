@@ -134,7 +134,7 @@ suma de horas, la última vez jugado más reciente y el desglose por tienda en l
 ## Fichas y portadas (IGDB)
 
 Las portadas, el año, los géneros y las consolas salen de [IGDB](https://www.igdb.com), que cubre PC y consolas
-(PS2, PS3, GBA, NDS, 3DS, Switch…). Hace falta una aplicación de desarrollador de Twitch, gratuita:
+(PS2, PS3, GBA, NDS, 3DS, Wii, Switch…). Hace falta una aplicación de desarrollador de Twitch, gratuita:
 
 1. Entra en <https://dev.twitch.tv/console/apps/create> (necesita una cuenta de Twitch con verificación en dos pasos).
 2. Nombre cualquiera, URL de redirección `http://localhost`, categoría "Application Integration", tipo "Confidential".
