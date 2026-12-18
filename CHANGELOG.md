@@ -36,6 +36,7 @@ Lo que ha ido cambiando en Media Tracker, de lo más nuevo a lo más antiguo.
 - **Selección múltiple**: con «Seleccionar» (o Ctrl+clic) marca varias tarjetas y **cámbiales el estado** o **quítalas** de golpe.
 - **Jugar** a los juegos instalados de Steam y Epic desde la tarjeta o la ficha, con un filtro «Instalados».
 - Los juegos de Steam con todos los logros pasan solos a **«Completado al 100%»**.
+- Los juegos de **Xbox y PlayStation** con todos los logros o trofeos también pasan solos a **«Completado al 100%»**.
 - Las películas pendientes salen en una sección **«Por ver»**, antes de los años.
 - Las series se agrupan **por estado** en vez de por año: Viendo, Pendiente, Terminada y el resto.
 - Las series ya no tienen el estado «En emisión»: las que lo tenían pasan a **Viendo**.
