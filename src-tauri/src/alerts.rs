@@ -1,4 +1,5 @@
-//! Avisos de la campana 🔔: estrenos, capítulos nuevos y bajadas de precio de los deseados.
+//! Avisos de la campana 🔔: estrenos, capítulos nuevos, temporadas nuevas y bajadas de precio de los
+//! deseados.
 //!
 //! Aquí solo está la lógica de cuándo avisar, sin red ni base de datos, para poder probarla.
 //! Los capítulos y los precios comparan con el último valor visto (tabla `alert_seen`): la
@@ -6,11 +7,15 @@
 
 use serde::{Deserialize, Serialize};
 
-use crate::episodes::EpisodeGuide;
+use crate::episodes::{EpisodeGuide, UpcomingSeason};
 use crate::ggdeals::Prices;
 
 pub const RELEASE: &str = "estreno";
 pub const EPISODE: &str = "capitulo";
+/// Temporada nueva: anunciada o que empieza.
+pub const SEASON: &str = "temporada";
+/// Clave de `alert_seen` con la última temporada anunciada vista.
+pub const ANNOUNCED: &str = "temporada_anunciada";
 pub const PRICE: &str = "precio";
 /// Clave de `alert_seen` con el precio más alto visto en tiendas oficiales.
 pub const PRICE_NORMAL: &str = "precio_normal";
@@ -28,6 +33,10 @@ pub struct Config {
     pub notify: bool,
     /// Al cerrar con la X, la app sigue en segundo plano con un icono junto al reloj.
     pub background: bool,
+    /// Sincroniza solas las tiendas conectadas al abrir la app y cada 6 horas.
+    pub auto_sync: bool,
+    /// Al cerrar un juego de Steam o Epic en este PC, actualiza las horas de ese juego.
+    pub sync_on_close: bool,
 }
 
 impl Default for Config {
@@ -39,6 +48,8 @@ impl Default for Config {
             price_pct: 75,
             notify: true,
             background: true,
+            auto_sync: true,
+            sync_on_close: true,
         }
     }
 }
@@ -112,7 +123,13 @@ pub fn episode_value(mark: (i64, i64)) -> String {
     format!("{}:{}", mark.0, mark.1)
 }
 
-/// Capítulo nuevo respecto al último visto (`seen`, como lo deja `episode_value`).
+fn parse_mark(seen: Option<&str>) -> Option<(i64, i64)> {
+    let (s, e) = seen?.split_once(':')?;
+    Some((s.parse().ok()?, e.parse().ok()?))
+}
+
+/// Capítulo nuevo de la misma temporada respecto al último visto (`seen`, como lo deja
+/// `episode_value`). El salto a otra temporada lo avisa `season_start`, como temporada nueva.
 pub fn episode(
     platform: &str,
     external_id: &str,
@@ -120,14 +137,11 @@ pub fn episode(
     seen: Option<&str>,
     now: (i64, i64),
 ) -> Option<NewAlert> {
-    let (s, e) = seen?.split_once(':')?;
-    let before: (i64, i64) = (s.parse().ok()?, e.parse().ok()?);
-    if now <= before {
+    let before = parse_mark(seen)?;
+    if now.0 != before.0 || now.1 <= before.1 {
         return None;
     }
-    let text = if now.0 > before.0 && now.1 == 1 {
-        format!("Empieza la temporada {}", now.0)
-    } else if now.0 == before.0 && now.1 > before.1 + 1 {
+    let text = if now.1 > before.1 + 1 {
         format!(
             "{} capítulos nuevos: hasta T{} E{}",
             now.1 - before.1,
@@ -144,6 +158,65 @@ pub fn episode(
         external_id: external_id.into(),
         title: title.into(),
         text,
+    })
+}
+
+/// Empieza una temporada nueva respecto a lo último visto, aunque se estrene con varios capítulos.
+pub fn season_start(
+    platform: &str,
+    external_id: &str,
+    title: &str,
+    seen: Option<&str>,
+    now: (i64, i64),
+) -> Option<NewAlert> {
+    let before = parse_mark(seen)?;
+    if now.0 <= before.0 {
+        return None;
+    }
+    let text = if now.1 > 1 {
+        format!(
+            "Empieza la temporada {}: {} capítulos ya disponibles",
+            now.0, now.1
+        )
+    } else {
+        format!("Empieza la temporada {}", now.0)
+    };
+    Some(NewAlert {
+        key: format!("{SEASON}:{platform}:{external_id}:{}", now.0),
+        kind: SEASON,
+        platform: platform.into(),
+        external_id: external_id.into(),
+        title: title.into(),
+        text,
+    })
+}
+
+/// Temporada nueva anunciada respecto a la última anunciada vista (`seen`, su número). La primera vez
+/// solo se apunta.
+pub fn season_announced(
+    platform: &str,
+    external_id: &str,
+    title: &str,
+    seen: Option<&str>,
+    up: &UpcomingSeason,
+) -> Option<NewAlert> {
+    let before: i64 = seen?.parse().ok()?;
+    if up.number <= before {
+        return None;
+    }
+    let date = up
+        .air_date
+        .as_deref()
+        .filter(|d| d.len() == 10)
+        .map(|d| format!(": se estrena el {}/{}", day_month(d), &d[..4]))
+        .unwrap_or_default();
+    Some(NewAlert {
+        key: format!("{SEASON}:{platform}:{external_id}:anunciada:{}", up.number),
+        kind: SEASON,
+        platform: platform.into(),
+        external_id: external_id.into(),
+        title: title.into(),
+        text: format!("Temporada {} anunciada{date}", up.number),
     })
 }
 
@@ -321,11 +394,49 @@ mod tests {
             e(Some("1:3"), (1, 6)).unwrap().text,
             "3 capítulos nuevos: hasta T1 E6"
         );
-        assert_eq!(
-            e(Some("1:8"), (2, 1)).unwrap().text,
-            "Empieza la temporada 2"
+        assert!(
+            e(Some("1:8"), (2, 1)).is_none(),
+            "el salto de temporada se avisa como temporada nueva"
         );
-        assert_eq!(e(Some("1:8"), (2, 1)).unwrap().key, "capitulo:tmdb:9:2:1");
+    }
+
+    #[test]
+    fn season_start_is_a_new_season_not_an_episode() {
+        let s = |seen: Option<&str>, now| season_start("tmdb", "9", "Serie", seen, now);
+        assert!(s(None, (2, 1)).is_none(), "la primera vez solo se apunta");
+        assert!(s(Some("2:1"), (2, 3)).is_none());
+        let one = s(Some("1:8"), (2, 1)).unwrap();
+        assert_eq!(one.text, "Empieza la temporada 2");
+        assert_eq!(one.kind, SEASON);
+        assert_eq!(one.key, "temporada:tmdb:9:2");
+        // Estreno con todos los capítulos de golpe: sigue siendo temporada nueva.
+        assert_eq!(
+            s(Some("1:8"), (2, 8)).unwrap().text,
+            "Empieza la temporada 2: 8 capítulos ya disponibles"
+        );
+    }
+
+    #[test]
+    fn season_announced_compares_with_last_seen() {
+        let up = |number, date: Option<&str>| UpcomingSeason {
+            number,
+            air_date: date.map(Into::into),
+        };
+        let a = |seen: Option<&str>, u: &UpcomingSeason| {
+            season_announced("tmdb", "9", "Serie", seen, u)
+        };
+        assert!(
+            a(None, &up(4, None)).is_none(),
+            "la primera vez solo se apunta"
+        );
+        assert!(a(Some("4"), &up(4, None)).is_none());
+        let n = a(Some("0"), &up(4, Some("2027-03-05"))).unwrap();
+        assert_eq!(n.text, "Temporada 4 anunciada: se estrena el 5/3/2027");
+        assert_eq!(n.kind, SEASON);
+        assert_eq!(
+            a(Some("3"), &up(4, Some("2027-03"))).unwrap().text,
+            "Temporada 4 anunciada"
+        );
     }
 
     fn prices(retail: &str, keyshop: &str, hist: &str) -> Prices {

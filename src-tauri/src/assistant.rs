@@ -159,7 +159,6 @@ fn statuses(kind: &str) -> &'static [(&'static str, &'static str)] {
             ("sin_empezar", "pendiente, por ver"),
             ("jugando", "viendo, en curso"),
             ("en_pausa", "en pausa"),
-            ("live_service", "en emisión, la sigue según salen capítulos"),
             ("completado", "terminada, vista"),
             ("abandonado", "abandonada, dejada"),
         ],
@@ -222,7 +221,7 @@ fn prompt(kind: &str, message: &str, titles: &[&str], this_year: i32) -> String 
     p.push_str(
         "- completed_year: año en que lo terminó (0 si no lo dice; «este año» es el año actual).\n\
          - hours: horas jugadas (-1 si no lo dice).\n\
-         - console: consola o plataforma (PC, PS5, Switch, PS2, GBA, NDS, 3DS, PS3…), o \"\".\n\
+         - console: consola o plataforma (PC, PS5, Switch, PS2, GBA, NDS, 3DS, Wii, PS3…), o \"\".\n\
          - season / episode: temporada y capítulo por el que va (0 si no lo dice).\n\
          - tags_add / tags_remove: etiquetas que poner o quitar.\n\
          - notes: nota que quiera guardar, o \"\".\n\
@@ -1122,6 +1121,7 @@ mod tests {
             summary: None,
             platforms: vec![],
             aliases: vec![],
+            videos: None,
         });
         let r = resolve(kinds::SERIES, raw("update", "Frieren"), &with_meta);
         assert_eq!(r.error.as_deref(), Some("no hay ningún cambio que hacer"));

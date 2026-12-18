@@ -33,6 +33,11 @@ nueva, y en **Ajustes (⚙) → Actualizaciones** está **Buscar actualización*
 descarga el instalador, lo instala encima y vuelve a abrir la app. Tus datos están aparte (en `%APPDATA%`) y no se
 tocan. Cada cambio subido a `main` o a `fase-1-steam-excel` publica una versión nueva (`0.1.N`) automáticamente.
 
+GitHub deja **60 consultas por hora** a cada conexión a internet sin clave. Buscar una actualización gasta una e
+instalarla, dos. En **Ajustes → Actualizaciones** verás cuántas llevas, cuántas quedan y a qué hora se renuevan; si
+llegas al límite, el mensaje de error te dice en cuántos minutos puedes volver a intentarlo. Otros programas de tu
+casa que consulten GitHub también gastan de las mismas 60.
+
 **Opción B: compilar en tu PC**
 
 Requisitos:
@@ -57,6 +62,10 @@ npm run tauri build    # crea el instalador en src-tauri/target/release/bundle
    o `https://steamcommunity.com/profiles/7656119…`. Vale pegar la URL entera.
 3. En la app, ve a **Ajustes (⚙) → Steam**, pega la clave y el perfil y pulsa **Guardar**.
 4. Pulsa **Sincronizar biblioteca y deseados**.
+
+Al sincronizar también se leen los logros de los juegos que has jugado desde la última vez. Si un juego tiene
+todos los logros, queda como **Completado al 100%** (con el año de la última partida si no tenía año). Solo se
+marca al llegar al 100%: si después le cambias el estado a mano, se respeta.
 
 Si Steam no devuelve juegos o deseados, revisa la privacidad de tu perfil en
 <https://steamcommunity.com/my/edit/settings>: "Detalles de juegos" debe estar en Público. Con la clave de tu propia
@@ -120,7 +129,7 @@ pasan a la tienda al enlazarlos.
 ## 3. Conectar IGDB
 
 IGDB es la base de datos de juegos de Twitch. De ahí salen las portadas, el año, los géneros y las consolas, también de
-PS2, PS3, GBA, NDS, 3DS y Switch. Es gratis.
+PS2, PS3, GBA, NDS, 3DS, Wii y Switch. Es gratis.
 
 1. Necesitas una cuenta de Twitch con la verificación en dos pasos activada
    (<https://www.twitch.tv/settings/security>).
@@ -205,7 +214,10 @@ deseados, con los mismos filtros, estados, notas y etiquetas. Con **Añadir** pu
 Excel ni en ninguna tienda; lo añadido a mano se puede quitar desde su ficha.
 
 
-- Series y películas: con TMDB conectado, pulsa **Buscar fichas de series** o **de películas**.
+- Series y películas: con TMDB conectado, pulsa **Buscar fichas de series** o **de películas** (también lo hace
+  **Actualizar todo**). Se comparan el nombre en español, en inglés y el original. Las que no coinciden con ninguno
+  quedan en **Ajustes → TMDB → Pendientes de elegir ficha** y en la propia ficha («¿Es alguna de estas?») con las 3
+  fichas más parecidas: elige la buena con un clic o pulsa **No es ninguna** y no se vuelven a proponer.
 - Juegos: con IGDB conectado, pulsa **Buscar fichas de juegos que faltan**. Tarda unos minutos con 300 juegos (IGDB permite 4
   consultas por segundo). Solo guarda coincidencias exactas de nombre, también con nombres en otros idiomas.
 - Para los que no encuentre, abre el juego en la biblioteca y pulsa **Buscar ficha y portada**: puedes cambiar el
@@ -257,6 +269,9 @@ enlace con **Editar**.
   (si no las tiene), dónde verlo (series y películas), el tráiler y la fecha de salida. Cada parte va por su lado:
   si una falla, las demás se guardan, y debajo del botón se ve qué se ha conseguido y qué no.
 - La miniatura del tráiler abre el visor (Esc para cerrar); **Abrir en YouTube** lo abre en el navegador.
+- En los juegos con ficha de IGDB salen también los vídeos de esa ficha (tráileres primero, luego gameplays y
+  demás). Si hay más de uno se ven en carrusel: flechas a los lados, puntos debajo, y en el visor ← y → pasan de
+  vídeo. No hace falta el modelo de IA. Para fichas elegidas antes de esta versión, pulsa **Actualizar todo**.
 - La fecha de salida sale en todas las tarjetas y fichas. Si la ficha de IGDB o TMDB tiene la fecha exacta, manda
   sobre la de la búsqueda; si solo tiene el año, se usa el año.
 - Las fechas futuras se resaltan ("Sale en marzo de 2027", "Se estrena el …").
@@ -342,6 +357,22 @@ las bibliotecas de Steam (`steamapps`, en todos los discos que tengas añadidos)
 - Si un juego de Steam no está instalado, la ficha muestra **Instalar con Steam**, que abre el diálogo de instalación.
 - Hace falta tener el juego sincronizado desde esa tienda (un juego solo del Excel no sabe qué id tiene en Steam).
 
+### Horas al día sin pulsar Sincronizar
+
+En **Ajustes → La app → Horas al día** hay dos casillas, encendidas por defecto:
+
+- **Cada 6 horas**: cada tienda conectada (Steam, Epic, PlayStation, Xbox y Nintendo) se sincroniza sola si han pasado
+  6 horas desde la última vez. Se mira al abrir la app y cada 15 minutos, también con la app minimizada o en segundo
+  plano junto al reloj. Si una tienda falla (sin red, sesión caducada), se vuelve a probar a las 6 horas; el error se
+  ve al pulsar Sincronizar a mano.
+- **Al cerrar un juego del PC**: la app mira cada 15 segundos qué juegos de Steam o Epic instalados están abiertos
+  (algún programa en marcha dentro de su carpeta). Al cerrarlo, pide a la tienda solo las horas de ese juego (y en
+  Steam, sus logros). La tienda tarda un poco en apuntar la partida, así que pregunta al minuto, a los 5 y a los 15
+  minutos, y avisa con un mensaje: «Hades: +1,2 h jugadas (28,3 h en total)».
+
+Las consolas no tienen forma de avisar de que se ha cerrado un juego: sus horas llegan con la sincronización de cada
+6 horas.
+
 ### Avisos (campana 🔔)
 
 La campana de arriba a la derecha junta lo que conviene saber. Se comprueba al abrir la app (a los pocos segundos) y
@@ -355,6 +386,9 @@ Al cerrar con la X la app **sigue en segundo plano** con su icono junto al reloj
   completa (día, mes y año); las fechas de los deseados de juegos se rellenan solas una vez al día.
 - **Capítulos nuevos** de las series que estás viendo, en pausa o al día. Necesita **TMDB** y que la serie tenga su
   ficha; la guía de capítulos se lee como mucho una vez al día por serie (antes si ya tocaba un capítulo anunciado).
+- **Temporadas nuevas** de todas tus series salvo las abandonadas: cuando se anuncia una y cuando empieza (aunque se
+  estrene con varios capítulos de golpe, sale como temporada nueva, no como capítulo nuevo). Va con el mismo interruptor
+  que los capítulos.
 - **Ofertas** de los juegos deseados de PC: cuando el mejor precio de gg.deals está al menos un **75 %** por debajo del
   precio normal (el porcentaje se cambia en Ajustes → Avisos). El precio normal es el de Steam sin rebaja en los
   deseados de Steam y, en el resto, el más alto que se ha visto en tiendas oficiales. Cada precio avisa una sola vez y

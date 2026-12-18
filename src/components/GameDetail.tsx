@@ -8,6 +8,7 @@ import {
   nextStep,
   shortDate,
   announcedSeason,
+  newEpisodeDate,
   modifiedText,
   Game,
   GameMeta,
@@ -26,6 +27,7 @@ import {
 import Cover from "./Cover";
 import { ReleaseLabel, TrailerBox } from "./Trailer";
 import { installGame, playGame, useInstalled } from "../hooks/useInstalled";
+import { MetaChoiceList, useItemCandidates } from "./MetaCandidates";
 
 interface Props {
   kind: Kind;
@@ -88,6 +90,7 @@ export default function GameDetail({ kind, game, allTags, onClose, onChanged, on
   const [refreshing, setRefreshing] = useState(false);
   const [refreshMsg, setRefreshMsg] = useState<string | null>(null);
   const [suggested, setSuggested] = useState<string | null>(null);
+  const candidates = useItemCandidates(k, !game.meta && kind !== "juego");
 
   const refreshAll = async () => {
     setRefreshing(true);
@@ -375,7 +378,7 @@ export default function GameDetail({ kind, game, allTags, onClose, onChanged, on
           {guide
             ? `${guide.seasons.length} temporada${guide.seasons.length === 1 ? "" : "s"} · ${
                 step.kind === "uptodate"
-                  ? `vas al día${step.date ? `, nuevo capítulo el ${shortDate(step.date)}` : ""}`
+                  ? `vas al día${newEpisodeDate(game, step.date) ? `, nuevo capítulo el ${shortDate(step.date)}` : ""}`
                   : guide.ended
                     ? "serie terminada"
                     : "sigue en emisión"
@@ -452,6 +455,7 @@ export default function GameDetail({ kind, game, allTags, onClose, onChanged, on
         externalId={game.externalId}
         title={game.title}
         trailerUrl={game.trailerUrl}
+        videos={game.meta?.videos ?? []}
         releaseDate={game.releaseDate}
         onChanged={onChanged}
         onError={onError}
@@ -477,6 +481,19 @@ export default function GameDetail({ kind, game, allTags, onClose, onChanged, on
           ))}
         </select>
       </label>
+      )}
+      {candidates.items.length > 0 && searchText == null && (
+        <div className="meta-candidates">
+          <p className="hint">
+            No encontramos {kind === "serie" ? "esta serie" : "esta película"} con el mismo nombre en TMDB. ¿Es alguna de estas?
+          </p>
+          <MetaChoiceList items={candidates.items} isGame={false} onChoose={choose} />
+          <div className="actions">
+            <button onClick={() => run(async () => (await api.dismissMetaCandidates(k), candidates.reload()))}>
+              No es ninguna
+            </button>
+          </div>
+        </div>
       )}
       <div className="meta-search">
         {searchText == null ? (
@@ -504,23 +521,7 @@ export default function GameDetail({ kind, game, allTags, onClose, onChanged, on
               <p className="hint">Sin resultados. Prueba con {isGame ? "el nombre en inglés" : "el título original"}.</p>
             )}
             {results && results.length > 0 && (
-              <ul className="results">
-                {results.map((m) => (
-                  <li key={m.igdbId}>
-                    <button onClick={() => choose(m)}>
-                      {m.coverUrl ? <img src={m.coverUrl} alt="" /> : <span className="thumb" />}
-                      <span>
-                        <strong>{m.name}</strong>
-                        <small>
-                          {[m.releaseYear, m.platforms.join(", "), ...(isGame ? [] : (m.aliases ?? []))]
-                            .filter(Boolean)
-                            .join(" · ") || (isGame ? "Otras plataformas" : "Sin fecha")}
-                        </small>
-                      </span>
-                    </button>
-                  </li>
-                ))}
-              </ul>
+              <MetaChoiceList items={results} isGame={isGame} onChoose={choose} />
             )}
           </>
         )}

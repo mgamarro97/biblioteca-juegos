@@ -1,6 +1,7 @@
 mod ai;
 mod alerts;
 mod assistant;
+mod autosync;
 mod covers;
 mod db;
 mod epic;
@@ -16,6 +17,7 @@ mod installed;
 mod kinds;
 mod nintendo;
 mod ollama;
+mod playing;
 mod psn;
 mod sources;
 mod steam;
@@ -42,6 +44,9 @@ struct AppState {
     tmdb: tmdb::Tmdb,
     /// Evita dos comprobaciones de avisos a la vez (la de fondo y «Comprobar ahora»).
     alerts_lock: tokio::sync::Mutex<()>,
+    /// Una sincronización de tiendas a la vez (a mano, la de cada 6 horas o la de un juego recién
+    /// cerrado): Epic, PlayStation y Xbox cambian el token en cada inicio de sesión.
+    sync_lock: tokio::sync::Mutex<()>,
 }
 
 const KEY_STEAM_API: &str = "steam.api_key";
@@ -49,6 +54,8 @@ const KEY_GGDEALS: &str = "ggdeals.api_key";
 const KEY_GGDEALS_SYNC: &str = "ggdeals.last_sync";
 const KEY_STEAM_ID: &str = "steam.id";
 const KEY_STEAM_SYNC: &str = "steam.last_sync";
+/// Ya se revisaron una vez los juegos de Steam con todos los logros (para marcarlos al 100%).
+const KEY_STEAM_100: &str = "steam.completed_100_checked";
 const KEY_EPIC_REFRESH: &str = "epic.refresh_token";
 const KEY_EPIC_ACCOUNT: &str = "epic.account_id";
 const KEY_EPIC_NAME: &str = "epic.display_name";
@@ -207,10 +214,17 @@ struct SyncResult {
     linked: usize,
     /// No se pudieron leer los logros (por ejemplo, perfil privado).
     achievements_error: Option<String>,
+    /// Juegos marcados como «Completado al 100%» por tener todos los logros.
+    completed100: usize,
 }
 
 #[tauri::command]
 async fn sync_steam(state: State<'_, AppState>) -> AppResult<SyncResult> {
+    let _sync = state.sync_lock.lock().await;
+    sync_steam_now(&state).await
+}
+
+async fn sync_steam_now(state: &AppState) -> AppResult<SyncResult> {
     let key = state
         .db
         .get_setting(KEY_STEAM_API)?
@@ -228,27 +242,46 @@ async fn sync_steam(state: State<'_, AppState>) -> AppResult<SyncResult> {
         Ok(items) => (state.db.replace_wishlist(steam::PLATFORM, &items)?, None),
         Err(e) => (0, Some(e.to_string())),
     };
-    update_wish_dates(&state).await;
+    update_wish_dates(state).await;
     state
         .db
         .set_setting(KEY_STEAM_SYNC, &db::now().to_string())?;
     let linked = import_excel::reconcile(&state.db)?;
-    let achievements_error = sync_achievements(&state, &key, &id)
-        .await
-        .err()
-        .map(|e| e.to_string());
+    let (completed100, achievements_error) = match sync_achievements(state, &key, &id).await {
+        Ok((n, e)) => (n, e.map(|e| e.to_string())),
+        Err(e) => (0, Some(e.to_string())),
+    };
     Ok(SyncResult {
         games,
         wishlist,
         wishlist_error,
         linked,
         achievements_error,
+        completed100,
     })
 }
 
-/// Lee los logros de Steam de los juegos jugados desde la última vez (8 a la vez).
-async fn sync_achievements(state: &AppState, key: &str, steam_id: &str) -> AppResult<usize> {
+/// Lee los logros de Steam de los juegos jugados desde la última vez (8 a la vez) y marca como
+/// «Completado al 100%» los que acaban de llegar a todos. Devuelve cuántos se han marcado y, si lo
+/// hubo, el error al leer los logros (los ya leídos se marcan igualmente).
+async fn sync_achievements(
+    state: &AppState,
+    key: &str,
+    steam_id: &str,
+) -> AppResult<(usize, Option<AppError>)> {
     use futures_util::stream::{self, StreamExt};
+    // Solo se marcan los que pasan a tenerlos todos: si luego cambias el estado a mano, se respeta.
+    // La primera vez no hay «antes», así que también se marcan los que ya estaban completos.
+    let first_time = state.db.get_setting(KEY_STEAM_100)?.is_none();
+    let before: std::collections::HashSet<String> = if first_time {
+        Default::default()
+    } else {
+        state
+            .db
+            .all_achievements_ids(steam::PLATFORM)?
+            .into_iter()
+            .collect()
+    };
     let due = state.db.achievements_due(steam::PLATFORM)?;
     type Fetched = (String, AppResult<Option<(i64, i64)>>);
     let results: Vec<Fetched> = stream::iter(due)
@@ -263,7 +296,7 @@ async fn sync_achievements(state: &AppState, key: &str, steam_id: &str) -> AppRe
         .buffer_unordered(8)
         .collect()
         .await;
-    let mut done = 0;
+    let mut error = None;
     for (appid, r) in results {
         match r {
             Ok(Some((unlocked, total))) => {
@@ -273,12 +306,21 @@ async fn sync_achievements(state: &AppState, key: &str, steam_id: &str) -> AppRe
             }
             Ok(None) => state.db.set_achievements(steam::PLATFORM, &appid, 0, 0)?,
             // Perfil privado: es igual para todos los juegos.
-            Err(e @ AppError::Steam(_)) => return Err(e),
+            Err(e @ AppError::Steam(_)) => {
+                error = Some(e);
+                break;
+            }
             Err(_) => continue,
         }
-        done += 1;
     }
-    Ok(done)
+    let mut marked = 0;
+    for appid in state.db.all_achievements_ids(steam::PLATFORM)? {
+        if !before.contains(&appid) && state.db.mark_completed_100(steam::PLATFORM, &appid)? {
+            marked += 1;
+        }
+    }
+    state.db.set_setting(KEY_STEAM_100, "1")?;
+    Ok((marked, error))
 }
 
 /// Página de Epic donde se inicia sesión y se copia el código.
@@ -321,6 +363,11 @@ fn disconnect_epic(state: State<'_, AppState>) -> AppResult<()> {
 
 #[tauri::command]
 async fn sync_epic(state: State<'_, AppState>) -> AppResult<SyncResult> {
+    let _sync = state.sync_lock.lock().await;
+    sync_epic_now(&state).await
+}
+
+async fn sync_epic_now(state: &AppState) -> AppResult<SyncResult> {
     let refresh = state
         .db
         .get_setting(KEY_EPIC_REFRESH)?
@@ -368,6 +415,7 @@ async fn sync_epic(state: State<'_, AppState>) -> AppResult<SyncResult> {
         wishlist_error: None,
         linked,
         achievements_error: None,
+        completed100: 0,
     })
 }
 
@@ -403,6 +451,11 @@ fn disconnect_psn(state: State<'_, AppState>) -> AppResult<()> {
 
 #[tauri::command]
 async fn sync_psn(state: State<'_, AppState>) -> AppResult<SyncResult> {
+    let _sync = state.sync_lock.lock().await;
+    sync_psn_now(&state).await
+}
+
+async fn sync_psn_now(state: &AppState) -> AppResult<SyncResult> {
     let refresh = state
         .db
         .get_setting(KEY_PSN_REFRESH)?
@@ -446,6 +499,7 @@ async fn sync_psn(state: State<'_, AppState>) -> AppResult<SyncResult> {
         wishlist_error: None,
         linked,
         achievements_error,
+        completed100: 0,
     })
 }
 
@@ -493,6 +547,11 @@ fn disconnect_nintendo(state: State<'_, AppState>) -> AppResult<()> {
 
 #[tauri::command]
 async fn sync_nintendo(state: State<'_, AppState>) -> AppResult<SyncResult> {
+    let _sync = state.sync_lock.lock().await;
+    sync_nintendo_now(&state).await
+}
+
+async fn sync_nintendo_now(state: &AppState) -> AppResult<SyncResult> {
     let session = state
         .db
         .get_setting(KEY_NINTENDO_SESSION)?
@@ -513,6 +572,7 @@ async fn sync_nintendo(state: State<'_, AppState>) -> AppResult<SyncResult> {
         wishlist_error: None,
         linked,
         achievements_error: None,
+        completed100: 0,
     })
 }
 
@@ -547,6 +607,11 @@ fn disconnect_xbox(state: State<'_, AppState>) -> AppResult<()> {
 
 #[tauri::command]
 async fn sync_xbox(state: State<'_, AppState>) -> AppResult<SyncResult> {
+    let _sync = state.sync_lock.lock().await;
+    sync_xbox_now(&state).await
+}
+
+async fn sync_xbox_now(state: &AppState) -> AppResult<SyncResult> {
     let refresh = state
         .db
         .get_setting(KEY_XBOX_REFRESH)?
@@ -624,6 +689,7 @@ async fn sync_xbox(state: State<'_, AppState>) -> AppResult<SyncResult> {
         wishlist_error: None,
         linked,
         achievements_error: None,
+        completed100: 0,
     })
 }
 
@@ -1329,6 +1395,56 @@ struct MetaSummary {
     not_found: usize,
 }
 
+/// Serie o película sin ficha con las fichas parecidas que encontró TMDB.
+#[derive(Serialize)]
+#[serde(rename_all = "camelCase")]
+struct MetaCandidates {
+    platform: String,
+    external_id: String,
+    title: String,
+    kind: String,
+    candidates: Vec<GameMeta>,
+}
+
+/// Series y películas sin ficha con candidatos pendientes de elegir.
+#[tauri::command]
+fn list_meta_candidates(state: State<'_, AppState>) -> AppResult<Vec<MetaCandidates>> {
+    let pending = state.db.pending_candidates()?;
+    if pending.is_empty() {
+        return Ok(Vec::new());
+    }
+    let games = state.db.list_games()?;
+    Ok(pending
+        .into_iter()
+        .filter_map(|(platform, external_id, candidates)| {
+            // Solo los que siguen en la biblioteca (al juntar tiendas, el id puede cambiar).
+            let g = games.iter().find(|g| {
+                (g.platform == platform && g.external_id == external_id)
+                    || g.sources
+                        .iter()
+                        .any(|s| s.platform == platform && s.external_id == external_id)
+            })?;
+            Some(MetaCandidates {
+                title: g.title.clone(),
+                kind: g.kind.clone(),
+                platform,
+                external_id,
+                candidates,
+            })
+        })
+        .collect())
+}
+
+/// El usuario dice que no es ninguna de las fichas propuestas: no se vuelven a proponer.
+#[tauri::command]
+fn dismiss_meta_candidates(
+    state: State<'_, AppState>,
+    platform: String,
+    external_id: String,
+) -> AppResult<()> {
+    state.db.dismiss_candidates(&platform, &external_id)
+}
+
 /// Busca la ficha de todos los elementos de un tipo que no tienen (IGDB para juegos,
 /// TMDB para series y películas). Solo guarda coincidencias exactas de nombre.
 #[tauri::command]
@@ -1378,7 +1494,17 @@ async fn fetch_missing_metadata(
                 }
                 summary.found += 1;
             }
-            None => summary.not_found += 1,
+            None => {
+                summary.not_found += 1;
+                // Series y películas: guarda las más parecidas para que el usuario elija.
+                if kind != kinds::GAME {
+                    state.db.set_candidates(
+                        &g.platform,
+                        &g.external_id,
+                        &tmdb::candidates(&found, &g.title),
+                    )?;
+                }
+            }
         }
         // IGDB admite 4 peticiones por segundo; TMDB, unas 40.
         tokio::time::sleep(Duration::from_millis(if kind == kinds::GAME {
@@ -1495,7 +1621,22 @@ async fn search_any(
         }
     } else {
         match state.db.get_setting(KEY_TMDB)? {
-            Some(key) => state.tmdb.search(&state.http, &key, kind, title).await,
+            Some(key) => {
+                let mut found = state
+                    .tmdb
+                    .search(&state.http, &key, kind, title, "es-ES")
+                    .await?;
+                // Sin coincidencia exacta, prueba también con los nombres en inglés (una petición más).
+                if igdb::pick_best(&found, title, None).is_none()
+                    && let Ok(english) = state
+                        .tmdb
+                        .search(&state.http, &key, kind, title, "en-US")
+                        .await
+                {
+                    tmdb::merge_english(&mut found, english);
+                }
+                Ok(found)
+            }
             None if required => Err(AppError::Invalid(
                 "Conecta TMDB en Ajustes para buscar fichas de series y películas".into(),
             )),
@@ -1513,7 +1654,7 @@ async fn save_tmdb_settings(state: State<'_, AppState>, key: String) -> AppResul
     }
     state
         .tmdb
-        .search(&state.http, &key, kinds::MOVIE, "Akira")
+        .search(&state.http, &key, kinds::MOVIE, "Akira", "es-ES")
         .await?;
     state.db.set_setting(KEY_TMDB, &key)
 }
@@ -1877,7 +2018,7 @@ fn setup_tray(app: &tauri::App) -> tauri::Result<()> {
         .show_menu_on_left_click(false)
         .on_menu_event(|app, e| match e.id.as_ref() {
             "abrir" => show_main(app),
-            "salir" => app.exit(0),
+            "salir" => quit_now(app),
             _ => {}
         })
         .on_tray_icon_event(|tray, e| {
@@ -1895,6 +2036,15 @@ fn setup_tray(app: &tauri::App) -> tauri::Result<()> {
     }
     tray.build(app)?;
     Ok(())
+}
+
+/// Cierra la app al momento, como hace el actualizador oficial de Tauri. El cierre normal
+/// (`app.exit`) desmonta la ventana, WebView2 y la bandeja poco a poco y a veces se quedaba
+/// colgado en Windows. SQLite ya tiene todo guardado; solo se quita antes el icono de la
+/// bandeja para que no quede uno fantasma junto al reloj.
+fn quit_now(app: &tauri::AppHandle) -> ! {
+    let _ = app.remove_tray_by_id("principal");
+    std::process::exit(0)
 }
 
 /// La primera vez que la X deja la app en segundo plano se explica, para que no parezca que no se cierra.
@@ -2014,6 +2164,33 @@ async fn run_alert_check(state: &AppState) -> AppResult<Vec<alerts::NewAlert>> {
             .for_each(|_| async {})
             .await;
     }
+    // Guías sacadas de una búsqueda web cuyo capítulo o temporada anunciada ya debería haber salido:
+    // se vuelven a buscar (TMDB primero, si ya hay ficha), de una en una para no gastar cuota.
+    if search_available(&state.db)? {
+        let stale: Vec<GameView> = state
+            .db
+            .list_games()?
+            .into_iter()
+            .filter(|g| g.kind == kinds::SERIES && wants_episodes(g.status.as_deref()))
+            .filter(|g| {
+                g.episodes
+                    .as_ref()
+                    .is_some_and(|e| episodes::search_guide_is_stale(e, &today, now))
+            })
+            .collect();
+        for g in stale {
+            let tmdb_id = g.meta.as_ref().map(|m| m.igdb_id);
+            let year = g.meta.as_ref().and_then(|m| m.release_year);
+            let ok = update_episodes(state, &g.platform, &g.external_id, tmdb_id, &g.title, year)
+                .await
+                .unwrap_or(false);
+            // Si falla, se apunta igualmente para no repetir la búsqueda en cada comprobación.
+            if let (false, Some(mut old)) = (ok, g.episodes) {
+                old.updated_at = now;
+                let _ = state.db.set_episodes(&g.platform, &g.external_id, &old);
+            }
+        }
+    }
     if config.prices && state.db.get_setting(KEY_GGDEALS)?.is_some() {
         let last = state
             .db
@@ -2064,31 +2241,70 @@ async fn run_alert_check(state: &AppState) -> AppResult<Vec<alerts::NewAlert>> {
             }
         }
     }
+    // Temporadas nuevas (anunciadas o que empiezan): de todas las series menos las abandonadas.
+    // Capítulos sueltos: solo de las que sigues.
     for g in games
         .iter()
-        .filter(|g| g.kind == kinds::SERIES && follows_series(g.status.as_deref()))
+        .filter(|g| g.kind == kinds::SERIES && wants_episodes(g.status.as_deref()))
     {
-        let Some(mark) = g.episodes.as_ref().and_then(alerts::last_aired) else {
+        let Some(guide) = g.episodes.as_ref() else {
             continue;
         };
-        let seen = state
-            .db
-            .alert_seen(&g.platform, &g.external_id, alerts::EPISODE)?;
-        if config.episodes {
-            found.extend(alerts::episode(
+        let mark = alerts::last_aired(guide);
+        if let Some(mark) = mark {
+            let seen = state
+                .db
+                .alert_seen(&g.platform, &g.external_id, alerts::EPISODE)?;
+            if config.episodes {
+                if follows_series(g.status.as_deref()) {
+                    found.extend(alerts::episode(
+                        &g.platform,
+                        &g.external_id,
+                        &g.title,
+                        seen.as_deref(),
+                        mark,
+                    ));
+                }
+                found.extend(alerts::season_start(
+                    &g.platform,
+                    &g.external_id,
+                    &g.title,
+                    seen.as_deref(),
+                    mark,
+                ));
+            }
+            // Se apunta aunque el aviso esté apagado: al encenderlo no avisa de lo ya emitido.
+            state.db.set_alert_seen(
+                &g.platform,
+                &g.external_id,
+                alerts::EPISODE,
+                &alerts::episode_value(mark),
+            )?;
+        }
+        // Se apunta la temporada más alta conocida, para avisar cuando se anuncie la siguiente.
+        let known = guide
+            .upcoming
+            .as_ref()
+            .map(|u| u.number)
+            .or(mark.map(|m| m.0))
+            .unwrap_or(0);
+        if let Some(up) = guide.upcoming.as_ref().filter(|_| config.episodes) {
+            let seen = state
+                .db
+                .alert_seen(&g.platform, &g.external_id, alerts::ANNOUNCED)?;
+            found.extend(alerts::season_announced(
                 &g.platform,
                 &g.external_id,
                 &g.title,
                 seen.as_deref(),
-                mark,
+                up,
             ));
         }
-        // Se apunta aunque el aviso esté apagado: al encenderlo no avisa de lo ya emitido.
         state.db.set_alert_seen(
             &g.platform,
             &g.external_id,
-            alerts::EPISODE,
-            &alerts::episode_value(mark),
+            alerts::ANNOUNCED,
+            &known.to_string(),
         )?;
     }
     for w in &wishes {
@@ -2342,6 +2558,26 @@ async fn refresh(state: &AppState, platform: &str, external_id: &str) -> AppResu
                 },
             ),
             Err(e) => report.missing.push(format!("ficha ({e})")),
+        }
+    } else if kind == kinds::GAME
+        && !item.is_wish
+        && let Some(m) = meta.as_mut()
+        && let Some((id, secret)) = igdb_credentials(&state.db)?
+    {
+        // Ficha elegida antes: se vuelven a leer sus vídeos (puede haber tráileres nuevos).
+        match state
+            .igdb
+            .videos(&state.http, &id, &secret, m.igdb_id)
+            .await
+        {
+            Ok(videos) => {
+                if !videos.is_empty() {
+                    report.updated.push("vídeos de IGDB".into());
+                }
+                m.videos = Some(videos);
+                state.db.set_meta(&platform, &external_id, m)?;
+            }
+            Err(e) => report.missing.push(format!("vídeos de IGDB ({e})")),
         }
     }
 
@@ -2843,6 +3079,12 @@ async fn check_update(
     update::check(&state.http, &app.package_info().version.to_string()).await
 }
 
+/// Consultas a GitHub que quedan esta hora (las usa el buscador de actualizaciones).
+#[tauri::command]
+async fn github_rate_limit(state: State<'_, AppState>) -> AppResult<update::RateLimit> {
+    update::rate_limit(&state.http).await
+}
+
 /// Juegos de Steam y Epic instalados en este equipo (lee los ficheros de cada launcher).
 #[tauri::command]
 async fn installed_games() -> Vec<installed::Installed> {
@@ -2885,12 +3127,8 @@ async fn install_update(app: tauri::AppHandle, state: State<'_, AppState>) -> Ap
     };
     let path = update::download(&state.http, &url, &info.latest).await?;
     update::launch_installer(&path)?;
-    // Se sale en seco, como el actualizador oficial de Tauri. Con `app.exit` la app se cerraba
-    // poco a poco (ventana, WebView2, icono de la bandeja) y a veces seguía viva cuando el
-    // instalador iba a sustituirla: el instalador se quedaba esperando y no volvía a abrirla.
-    // SQLite ya tiene todo guardado; solo se quita antes el icono para que no quede uno fantasma.
-    let _ = app.remove_tray_by_id("principal");
-    std::process::exit(0)
+    // Si la app siguiera viva, el instalador se quedaría esperando a que se cerrara.
+    quit_now(&app)
 }
 
 /// Mensajes que se mandan al modelo: los últimos, para no gastar de más (el cupo de Gemini
@@ -3043,6 +3281,7 @@ pub fn run() {
                 igdb: igdb::Igdb::new(),
                 tmdb: tmdb::Tmdb::new(),
                 alerts_lock: tokio::sync::Mutex::new(()),
+                sync_lock: tokio::sync::Mutex::new(()),
             });
             // Cada petición a Gemini se apunta para ver el uso del plan gratuito en Ajustes.
             let handle = app.handle().clone();
@@ -3054,6 +3293,7 @@ pub fn run() {
             });
             setup_tray(app)?;
             spawn_alert_loop(app.handle().clone());
+            autosync::spawn(app.handle().clone());
             Ok(())
         })
         .on_window_event(|window, event| {
@@ -3062,10 +3302,15 @@ pub fn run() {
                 let background = alerts_config(&state.db)
                     .map(|c| c.background)
                     .unwrap_or(true);
-                if window.label() == "main" && background {
-                    api.prevent_close();
-                    let _ = window.hide();
-                    tray_hint(window.app_handle(), &state.db);
+                if window.label() == "main" {
+                    if background {
+                        api.prevent_close();
+                        let _ = window.hide();
+                        tray_hint(window.app_handle(), &state.db);
+                    } else {
+                        // Sin segundo plano la X cierra la app del todo, también al momento.
+                        quit_now(window.app_handle());
+                    }
                 }
             }
         })
@@ -3127,6 +3372,8 @@ pub fn run() {
             add_item,
             delete_item,
             search_metadata,
+            list_meta_candidates,
+            dismiss_meta_candidates,
             apply_metadata,
             clear_metadata,
             set_console,
@@ -3151,6 +3398,7 @@ pub fn run() {
             assistant_plan,
             assistant_apply,
             check_update,
+            github_rate_limit,
             install_update,
             installed_games,
             launch_game,

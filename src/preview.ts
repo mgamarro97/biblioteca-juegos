@@ -1,7 +1,7 @@
 // Modo vista previa: cuando la interfaz se abre en un navegador normal (fuera de la app),
 // los comandos se resuelven aquí con datos de ejemplo guardados en localStorage.
 // Sirve para enseñar y revisar la UI sin instalar nada.
-import type { Alert, AlertsConfig, Game, GeminiUsage, ImportPreview, ImportSummary, Kind, OllamaStatus, PriceSync, Settings, SyncResult, Tag, Wish } from "./api";
+import type { Alert, AlertsConfig, Game, GameMeta, GeminiUsage, ImportPreview, ImportSummary, Kind, MetaCandidates, OllamaStatus, PriceSync, Settings, SyncResult, Tag, Wish } from "./api";
 
 const kindOf = (platform: string): Kind =>
   platform.endsWith("_serie") ? "serie" : platform.endsWith("_pelicula") ? "pelicula" : "juego";
@@ -20,7 +20,24 @@ interface State {
 const SAMPLE: State = {
   games: [
     sample("steam", "2379780", "Balatro", 21000, "completado_100", 2025, ["roguelike"]),
-    sample("steam", "1145350", "Hades II", 13000, "live_service", 2025, ["roguelike"]),
+    {
+      ...sample("steam", "1145350", "Hades II", 13000, "live_service", 2025, ["roguelike"]),
+      // Varios vídeos de IGDB: la ficha los muestra en carrusel.
+      meta: {
+        igdbId: 1,
+        name: "Hades II",
+        coverUrl: null,
+        releaseYear: 2025,
+        genres: ["Roguelike", "Acción"],
+        summary: "Melínoe, princesa del inframundo, se enfrenta al Titán del Tiempo.",
+        platforms: ["PC", "Switch"],
+        videos: [
+          { id: "l-iHDj3EwdI", name: "Launch Trailer" },
+          { id: "jFzLUiUoq5A", name: "Early Access Trailer" },
+          { id: "Hq4b0V0QqNc", name: "Gameplay" },
+        ],
+      },
+    },
     sample("steam", "1030300", "Hollow Knight: Silksong", 8300, "completado_100", 2025, ["metroidvania"]),
     sample("steam", "2246340", "Monster Hunter Wilds", 2350, "completado", 2025, []),
     sample("manual", "nier automata", "NieR: Automata", 2085, "jugando", null, []),
@@ -30,8 +47,11 @@ const SAMPLE: State = {
     { ...sample("steam", "1086940", "Baldur's Gate 3", 4150, "jugando", null, []), lastPlayed: daysAgo(12) },
     // Series en curso con su guía, para ver el panel de inicio y el +1.
     serie("the bear", "The Bear", "jugando", 3, 4, [10, 10, 10], true, null),
-    serie("severance", "Severance", "live_service", 2, 10, [9, 10], false, "2027-01-15"),
+    serie("severance", "Severance", "jugando", 2, 10, [9, 10], false, "2027-01-15"),
     serie("andor", "Andor", "en_pausa", 1, 9, [12, 12], true, null),
+    // Pendiente y abandonada, para ver todas las secciones por estado.
+    serie("shogun", "Shōgun", "sin_empezar", 1, 0, [10], true, null),
+    serie("lost", "Lost", "abandonado", 2, 5, [25, 24], true, null),
     // Temporadas nuevas anunciadas: una terminada con fecha y una pendiente sin fecha (sin año: «Próximamente»).
     {
       ...serie("ted lasso", "Ted Lasso", "completado", 3, 12, [10, 12, 12], false, null),
@@ -57,6 +77,8 @@ const SAMPLE: State = {
       },
     },
     sample("manual_serie", "frieren", "Frieren", 0, "completado", 2026, []),
+    // Sin coincidencia exacta en TMDB: tiene fichas parecidas pendientes de elegir.
+    sample("manual_serie", "daemons", "Daemons of the Shadow Realm", 0, "jugando", null, []),
     // Películas: las que aún no se han estrenado salen en «Próximamente»; las pendientes, en «Por ver».
     { ...sample("manual_pelicula", "proyecto hail mary", "Proyecto Hail Mary", 0, "sin_empezar", null, []), releaseDate: inDays(40) },
     sample("manual_pelicula", "dune 2", "Dune: Parte dos", 0, "sin_empezar", null, []),
@@ -302,15 +324,41 @@ async function update(args: Args, f: (g: Game) => void) {
   save();
 }
 
+const candidateMeta = (igdbId: number, name: string, year: number, aliases: string[] = []): GameMeta => ({
+  igdbId,
+  name,
+  coverUrl: null,
+  releaseYear: year,
+  genres: ["Animación", "Acción"],
+  summary: null,
+  platforms: [],
+  aliases,
+});
+// Candidatos de ficha que dejaría «Buscar fichas de series» para los títulos sin nombre exacto.
+let previewCandidates: MetaCandidates[] = [
+  {
+    platform: "manual_serie",
+    externalId: "daemons",
+    title: "Daemons of the Shadow Realm",
+    kind: "serie",
+    candidates: [
+      candidateMeta(245789, "Yomi no Tsugai", 2026, ["黄泉のツガイ", "Daemons of the Shadow Realm"]),
+      candidateMeta(120089, "Shadow Realm", 2021),
+      candidateMeta(98123, "Daemon Hunters", 2019),
+    ],
+  },
+];
+
 const onlyInApp = (what: string) => Promise.reject(`${what} solo funciona en la app instalada. Esto es una vista previa.`);
 
 let previewProvider: "ollama" | "google" = "ollama";
 let previewGg: number | null = null;
-let previewAlertsConfig: AlertsConfig = { releases: true, episodes: true, prices: true, pricePct: 75, notify: true, background: true };
+let previewAlertsConfig: AlertsConfig = { releases: true, episodes: true, prices: true, pricePct: 75, notify: true, background: true, autoSync: true, syncOnClose: true };
 const hoursAgo = (h: number) => Math.floor(Date.now() / 1000) - h * 3600;
 let previewAlerts: Alert[] = [
   { id: 3, kind: "precio", itemKind: "juego", platform: "steam", externalId: "1245620", title: "Elden Ring", text: "−80 %: 11,99 € (precio normal 59,99 €) · mínimo histórico", createdAt: hoursAgo(1), read: false },
   { id: 2, kind: "capitulo", itemKind: "serie", platform: "propio_serie", externalId: "severance", title: "Severance", text: "Capítulo nuevo: T2 E7", createdAt: hoursAgo(2), read: false },
+  { id: 4, kind: "temporada", itemKind: "serie", platform: "manual_serie", externalId: "ted lasso", title: "Ted Lasso", text: "Temporada 4 anunciada: se estrena el 5/3/2027", createdAt: hoursAgo(3), read: false },
   { id: 1, kind: "estreno", itemKind: "pelicula", platform: "propio_pelicula", externalId: "dune 3", title: "Dune: Parte tres", text: "Se estrena hoy", createdAt: hoursAgo(3), read: true },
 ];
 
@@ -403,7 +451,7 @@ export async function previewInvoke<T>(cmd: string, args: Args = {}): Promise<T>
         xboxAccount: null,
         xboxLastSync: null,
         igdbConfigured: false,
-        tmdbConfigured: false,
+        tmdbConfigured: true,
         watchSearchConfigured: false,
         aiProvider: previewProvider,
         // Con Gemini elegido se simula una clave guardada, para ver el uso del plan gratuito.
@@ -412,7 +460,7 @@ export async function previewInvoke<T>(cmd: string, args: Args = {}): Promise<T>
         ggdealsKeySet: previewGg != null,
         ggdealsLastSync: previewGg,
         appVersion: "vista previa",
-        consoles: ["PC", "PS2", "PS3", "GBA", "NDS", "3DS", "Switch"],
+        consoles: ["PC", "PS2", "PS3", "GBA", "NDS", "3DS", "Wii", "Switch"],
       } satisfies Settings);
     case "list_games":
       return r([...s.games].sort((a, b) => a.title.localeCompare(b.title, "es", { sensitivity: "base" })));
@@ -669,8 +717,20 @@ export async function previewInvoke<T>(cmd: string, args: Args = {}): Promise<T>
       return r(undefined);
     case "save_igdb_settings":
       return onlyInApp("Conectar IGDB");
-    case "search_metadata":
+    case "list_meta_candidates":
+      return r(previewCandidates);
+    case "dismiss_meta_candidates":
+      previewCandidates = previewCandidates.filter((c) => !(c.platform === args.platform && c.externalId === args.externalId));
+      return r(undefined);
     case "apply_metadata":
+      // En la vista previa solo se pueden elegir los candidatos ya encontrados.
+      if (previewCandidates.some((c) => c.platform === args.platform && c.externalId === args.externalId)) {
+        await update(args, (g) => (g.meta = args.meta as GameMeta));
+        previewCandidates = previewCandidates.filter((c) => !(c.platform === args.platform && c.externalId === args.externalId));
+        return r(undefined);
+      }
+      return onlyInApp("Buscar fichas en IGDB");
+    case "search_metadata":
       return onlyInApp("Buscar fichas en IGDB");
     case "fetch_missing_metadata":
       return onlyInApp("Buscar fichas en IGDB");
@@ -712,6 +772,8 @@ export async function previewInvoke<T>(cmd: string, args: Args = {}): Promise<T>
     case "save_alerts_config":
       previewAlertsConfig = args.config as AlertsConfig;
       return r(undefined);
+    case "github_rate_limit":
+      return r({ limit: 60, remaining: 57, used: 3, reset: Math.floor(Date.now() / 1000) + 41 * 60 });
     case "check_update":
     case "install_update":
       return onlyInApp("Buscar actualizaciones");

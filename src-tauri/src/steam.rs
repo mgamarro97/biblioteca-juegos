@@ -296,6 +296,33 @@ pub async fn fetch_owned_games(
     Ok(games)
 }
 
+/// Horas de un solo juego (al cerrarlo), sin pedir la biblioteca entera ni las portadas.
+pub async fn fetch_owned_game(
+    client: &reqwest::Client,
+    key: &str,
+    steam_id: &str,
+    appid: &str,
+) -> AppResult<Option<SyncedGame>> {
+    let body = client
+        .get(format!("{API}/IPlayerService/GetOwnedGames/v1/"))
+        .query(&[
+            ("key", key),
+            ("steamid", steam_id),
+            ("include_played_free_games", "1"),
+            ("appids_filter[0]", appid),
+            ("format", "json"),
+        ])
+        .send()
+        .await?
+        .error_for_status()
+        .map_err(map_status)?
+        .text()
+        .await?;
+    Ok(parse_owned_games(&body)?
+        .into_iter()
+        .find(|g| g.external_id == appid))
+}
+
 /// Cambia la portada clásica por la que da la tienda, si la da.
 pub fn apply_store_covers(games: &mut [SyncedGame], details: &[StoreItem]) {
     for g in games {

@@ -118,6 +118,9 @@ src-tauri/src/             Rust (Tauri 2, rusqlite, reqwest + rustls, tokio)
   `tauri.conf.json`, `package.json` y `Cargo.toml`.
 - El actualizador busca el `-setup.exe` de la última release.
 - Commits y PR en español; describe qué cambia para el usuario.
+- Cada cambio visible añade una línea sencilla en `CHANGELOG.md`, bajo la versión en curso. La app la
+  muestra tal cual en el icono de Novedades (`src/components/Changelog.tsx`): solo `##` versión, `###` grupo,
+  `- ` novedad y `**negrita**`.
 
 ## Documentación
 

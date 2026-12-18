@@ -28,14 +28,13 @@ const KIND_STATUS: Record<Kind, Partial<Record<Status, string>>> = {
     jugando: "Viendo",
     completado: "Terminada",
     abandonado: "Abandonada",
-    live_service: "En emisión",
   },
   pelicula: { completado: "Vista", abandonado: "Abandonada" },
 };
 
 const KIND_STATUSES: Record<Kind, Status[]> = {
   juego: ["sin_empezar", "jugando", "en_pausa", "completado", "completado_100", "abandonado", "live_service"],
-  serie: ["sin_empezar", "jugando", "en_pausa", "live_service", "completado", "abandonado"],
+  serie: ["sin_empezar", "jugando", "en_pausa", "completado", "abandonado"],
   pelicula: ["sin_empezar", "completado", "abandonado"],
 };
 
@@ -164,6 +163,15 @@ export function announcedSeason(g: Pick<Game, "status" | "episodes">): { number:
   return g.episodes?.upcoming ?? null;
 }
 
+/** Fecha del próximo capítulo si no es el estreno de la temporada anunciada (eso es temporada nueva, no
+ * capítulo nuevo). */
+export function newEpisodeDate(g: Pick<Game, "status" | "episodes">, date: string | null | undefined): string | null {
+  if (!date) return null;
+  const up = announcedSeason(g);
+  if (up && (!up.airDate || date >= up.airDate)) return null;
+  return date;
+}
+
 /** "T5 anunciada · mar 2027" (mes y año para que quepa en la tarjeta); con fecha pasada o sin ella, solo
  * "T5 anunciada". */
 export function announcedLabel(up: { number: number; airDate: string | null }): string {
@@ -242,6 +250,23 @@ export interface GameMeta {
   summary: string | null;
   platforms: string[];
   aliases?: string[];
+  /** Vídeos de YouTube de la ficha de IGDB, con los tráileres primero. `null` si no se han leído. */
+  videos?: Video[] | null;
+}
+
+export interface Video {
+  /** Identificador del vídeo en YouTube. */
+  id: string;
+  name: string | null;
+}
+
+/** Serie o película sin ficha con las fichas parecidas que encontró TMDB, para elegir la buena. */
+export interface MetaCandidates {
+  platform: string;
+  externalId: string;
+  title: string;
+  kind: Kind;
+  candidates: GameMeta[];
 }
 
 export interface Wish {
@@ -282,7 +307,7 @@ export interface Deal {
 }
 
 /** Aviso de la campana 🔔. */
-export type AlertKind = "estreno" | "capitulo" | "precio";
+export type AlertKind = "estreno" | "capitulo" | "temporada" | "precio";
 export interface Alert {
   id: number;
   kind: AlertKind;
@@ -305,6 +330,19 @@ export interface AlertsConfig {
   notify: boolean;
   /** La X deja la app en segundo plano, junto al reloj. */
   background: boolean;
+  /** Sincroniza solas las tiendas conectadas al abrir la app y cada 6 horas. */
+  autoSync: boolean;
+  /** Al cerrar un juego de Steam o Epic en este PC, actualiza sus horas. */
+  syncOnClose: boolean;
+}
+
+/** Horas nuevas de un juego recién cerrado (evento «library-changed»). */
+export interface Played {
+  platform: string;
+  externalId: string;
+  title: string;
+  minutes: number;
+  added: number;
 }
 
 export interface PriceSync {
@@ -573,12 +611,23 @@ export interface UpdateInfo {
   installerUrl: string | null;
 }
 
+/** Consultas a la API de GitHub (sin clave: 60 por hora y conexión). */
+export interface GitHubRateLimit {
+  limit: number;
+  remaining: number;
+  used: number;
+  /** Cuándo se renueva (segundos Unix). */
+  reset: number;
+}
+
 export interface SyncResult {
   games: number;
   wishlist: number;
   wishlistError: string | null;
   achievementsError?: string | null;
   linked: number;
+  /** Juegos marcados como «Completado al 100%» por tener todos los logros (solo Steam). */
+  completed100?: number;
 }
 
 /** Horas que se muestran: las manuales mandan sobre las de la tienda. */
@@ -628,7 +677,7 @@ export function launchTarget(g: Game, installed: Set<string>): Key | null {
 /** Copia de Steam que se puede instalar desde la app. */
 export const installTarget = (g: Game): Key | null => storeKeys(g).find((k) => k.platform === "steam") ?? null;
 
-export const DEFAULT_CONSOLES = ["PC", "PS2", "PS3", "GBA", "NDS", "3DS", "Switch"];
+export const DEFAULT_CONSOLES = ["PC", "PS2", "PS3", "GBA", "NDS", "3DS", "Wii", "Switch"];
 
 /** Backlog: pendientes (del Excel o marcados así) y juegos de tienda sin estado ni horas. */
 export const inBacklog = (g: Game) =>
@@ -711,6 +760,8 @@ export const api = {
   searchMetadata: (kind: Kind, title: string) => invoke<GameMeta[]>("search_metadata", { kind, title }),
   applyMetadata: (k: Key, meta: GameMeta) => invoke<void>("apply_metadata", { ...k, meta }),
   clearMetadata: (k: Key) => invoke<void>("clear_metadata", { ...k }),
+  listMetaCandidates: () => invoke<MetaCandidates[]>("list_meta_candidates"),
+  dismissMetaCandidates: (k: Key) => invoke<void>("dismiss_meta_candidates", { ...k }),
   setConsole: (k: Key, console: string | null) => invoke<void>("set_console", { ...k, console }),
   syncWatch: (kind: Kind) => invoke<{ updated: number; withoutMeta: number }>("sync_watch", { kind }),
   refreshWatch: (k: Key) => invoke<void>("refresh_watch", { ...k }),
@@ -744,6 +795,7 @@ export const api = {
   saveAlertsConfig: (config: AlertsConfig) => invoke<void>("save_alerts_config", { config }),
   checkUpdate: () => invoke<UpdateInfo>("check_update"),
   installUpdate: () => invoke<void>("install_update"),
+  githubRateLimit: () => invoke<GitHubRateLimit>("github_rate_limit"),
   installedGames: () => invoke<Key[]>("installed_games"),
   launchGame: (k: Key) => invoke<void>("launch_game", { ...k }),
   installGame: (k: Key) => invoke<void>("install_game", { ...k }),

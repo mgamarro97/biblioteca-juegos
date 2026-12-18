@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useLayoutEffect, useRef, useState } from "react";
 import {
   announcedSeason,
+  newEpisodeDate,
   api,
   effectiveMinutes,
   errorText,
@@ -632,7 +633,16 @@ function SeriesCard({
 }) {
   const [busy, setBusy] = useState(false);
   const step = nextStep(g);
-  const next = step.kind === "next" ? `Siguiente: T${step.season} · Cap. ${step.episode}` : step.kind === "uptodate" && step.date ? `Nuevo cap.: ${shortDate(step.date)}` : null;
+  const announced = announcedSeason(g);
+  // El estreno de la temporada anunciada es temporada nueva, no capítulo nuevo.
+  const next =
+    step.kind === "next"
+      ? `Siguiente: T${step.season} · Cap. ${step.episode}`
+      : step.kind === "uptodate" && newEpisodeDate(g, step.date)
+        ? `Nuevo cap.: ${shortDate(step.date)}`
+        : step.kind === "uptodate" && announced
+          ? `Nueva temporada: T${announced.number}${announced.airDate ? ` · ${shortDate(announced.airDate)}` : ""}`
+          : null;
   const close = useCallback(() => setMenuOpen(false), [setMenuOpen]);
   const actions = useRef<HTMLDivElement>(null);
   return (

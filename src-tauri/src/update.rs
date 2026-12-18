@@ -67,10 +67,91 @@ fn request(http: &reqwest::Client, url: &str, accept: &str) -> reqwest::RequestB
         .header("X-GitHub-Api-Version", "2022-11-28")
 }
 
-fn status_error(status: reqwest::StatusCode) -> AppError {
+/// Consultas a la API de GitHub sin clave: GitHub deja 60 por hora y por conexión (IP).
+#[derive(Debug, Serialize, Deserialize, PartialEq)]
+#[serde(rename_all = "camelCase")]
+pub struct RateLimit {
+    pub limit: u32,
+    pub remaining: u32,
+    pub used: u32,
+    /// Cuándo se renueva (segundos Unix).
+    pub reset: i64,
+}
+
+#[derive(Deserialize)]
+struct RateLimitResponse {
+    resources: RateResources,
+}
+
+#[derive(Deserialize)]
+struct RateResources {
+    core: RateCore,
+}
+
+#[derive(Deserialize)]
+struct RateCore {
+    limit: u32,
+    remaining: u32,
+    #[serde(default)]
+    used: Option<u32>,
+    reset: i64,
+}
+
+fn parse_rate_limit(json: &str) -> AppResult<RateLimit> {
+    let r: RateLimitResponse = serde_json::from_str(json)
+        .map_err(|e| AppError::Invalid(format!("Respuesta de GitHub inesperada: {e}")))?;
+    let c = r.resources.core;
+    Ok(RateLimit {
+        limit: c.limit,
+        remaining: c.remaining,
+        used: c.used.unwrap_or(c.limit.saturating_sub(c.remaining)),
+        reset: c.reset,
+    })
+}
+
+/// Cuántas consultas quedan. Preguntar esto no gasta ninguna.
+pub async fn rate_limit(http: &reqwest::Client) -> AppResult<RateLimit> {
+    let resp = request(
+        http,
+        "https://api.github.com/rate_limit",
+        "application/vnd.github+json",
+    )
+    .timeout(Duration::from_secs(20))
+    .send()
+    .await?;
+    if !resp.status().is_success() {
+        return Err(AppError::Invalid(format!(
+            "GitHub respondió {} al mirar el límite de consultas.",
+            resp.status()
+        )));
+    }
+    parse_rate_limit(&resp.text().await?)
+}
+
+/// Segundos Unix de `x-ratelimit-reset` si la respuesta dice que no quedan consultas.
+fn exhausted_until(headers: &reqwest::header::HeaderMap) -> Option<i64> {
+    let get = |k: &str| headers.get(k)?.to_str().ok()?.trim().parse::<i64>().ok();
+    (get("x-ratelimit-remaining")? == 0).then(|| get("x-ratelimit-reset"))?
+}
+
+fn limit_message(reset: Option<i64>, now: i64) -> String {
+    match reset {
+        Some(r) => {
+            let mins = ((r - now).max(0) + 59) / 60;
+            format!(
+                "Has llegado al límite de consultas a GitHub (60 por hora). Se renueva en {} min.",
+                mins.max(1)
+            )
+        }
+        None => "GitHub limita las consultas: prueba de nuevo en un rato.".into(),
+    }
+}
+
+fn status_error(resp: &reqwest::Response) -> AppError {
+    let status = resp.status();
     AppError::Invalid(match status.as_u16() {
         404 => "No encuentro ninguna versión publicada en GitHub.".into(),
-        403 | 429 => "GitHub limita las consultas: prueba de nuevo en un rato.".into(),
+        403 | 429 => limit_message(exhausted_until(resp.headers()), crate::db::now()),
         _ => format!("GitHub respondió {status} al buscar actualizaciones."),
     })
 }
@@ -82,7 +163,7 @@ pub async fn check(http: &reqwest::Client, current: &str) -> AppResult<UpdateInf
         .send()
         .await?;
     if !resp.status().is_success() {
-        return Err(status_error(resp.status()));
+        return Err(status_error(&resp));
     }
     let r: Release = resp.json().await?;
     Ok(info_from(current, r))
@@ -120,7 +201,7 @@ pub async fn download(
         .send()
         .await?;
     if !resp.status().is_success() {
-        return Err(status_error(resp.status()));
+        return Err(status_error(&resp));
     }
     let bytes = resp.bytes().await?;
     // Un .exe empieza por "MZ": si no, GitHub ha devuelto otra cosa.
@@ -204,6 +285,41 @@ mod tests {
             "media-tracker-0.3.40-1700000000-setup.exe"
         );
         assert_ne!(installer_name("0.3.40", 1), installer_name("0.3.40", 2));
+    }
+
+    #[test]
+    fn reads_rate_limit() {
+        let r = parse_rate_limit(
+            r#"{"resources":{"core":{"limit":60,"remaining":0,"reset":1765000000,"used":60,"resource":"core"},
+                "search":{"limit":10,"remaining":10,"reset":1765000060,"used":0}},
+               "rate":{"limit":60,"remaining":0,"reset":1765000000,"used":60}}"#,
+        )
+        .unwrap();
+        assert_eq!(
+            r,
+            RateLimit {
+                limit: 60,
+                remaining: 0,
+                used: 60,
+                reset: 1765000000
+            }
+        );
+        // Sin "used" (respuestas antiguas) se calcula.
+        let r = parse_rate_limit(r#"{"resources":{"core":{"limit":60,"remaining":45,"reset":1}}}"#)
+            .unwrap();
+        assert_eq!(r.used, 15);
+    }
+
+    #[test]
+    fn limit_error_says_when_it_renews() {
+        let mut h = reqwest::header::HeaderMap::new();
+        h.insert("x-ratelimit-remaining", "0".parse().unwrap());
+        h.insert("x-ratelimit-reset", "1000".parse().unwrap());
+        assert_eq!(exhausted_until(&h), Some(1000));
+        assert!(limit_message(Some(1000), 1000 - 61).ends_with("en 2 min."));
+        h.insert("x-ratelimit-remaining", "12".parse().unwrap());
+        assert_eq!(exhausted_until(&h), None);
+        assert!(limit_message(None, 0).contains("en un rato"));
     }
 
     #[test]
