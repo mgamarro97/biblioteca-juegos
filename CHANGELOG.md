@@ -22,6 +22,8 @@ Lo que ha ido cambiando en Media Tracker, de lo más nuevo a lo más antiguo.
 - **Jugar** a los juegos instalados de Steam y Epic desde la tarjeta o la ficha, con un filtro «Instalados».
 - Los juegos de Steam con todos los logros pasan solos a **«Completado al 100%»**.
 - Las películas pendientes salen en una sección **«Por ver»**, antes de los años.
+- Las series se agrupan **por estado** en vez de por año: Viendo, Pendiente, Terminada y el resto.
+- Las series ya no tienen el estado «En emisión»: las que lo tenían pasan a **Viendo**.
 - Las series y películas que aún no se han estrenado tienen su propia sección **«Próximamente»**.
 - «Dónde ver» también en las tarjetas de series y películas ya vistas.
 - Filtro **«Aún no disponible»** para lo que todavía no ha salido.

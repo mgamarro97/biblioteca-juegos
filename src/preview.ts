@@ -47,8 +47,11 @@ const SAMPLE: State = {
     { ...sample("steam", "1086940", "Baldur's Gate 3", 4150, "jugando", null, []), lastPlayed: daysAgo(12) },
     // Series en curso con su guía, para ver el panel de inicio y el +1.
     serie("the bear", "The Bear", "jugando", 3, 4, [10, 10, 10], true, null),
-    serie("severance", "Severance", "live_service", 2, 10, [9, 10], false, "2027-01-15"),
+    serie("severance", "Severance", "jugando", 2, 10, [9, 10], false, "2027-01-15"),
     serie("andor", "Andor", "en_pausa", 1, 9, [12, 12], true, null),
+    // Pendiente y abandonada, para ver todas las secciones por estado.
+    serie("shogun", "Shōgun", "sin_empezar", 1, 0, [10], true, null),
+    serie("lost", "Lost", "abandonado", 2, 5, [25, 24], true, null),
     // Temporadas nuevas anunciadas: una terminada con fecha y una pendiente sin fecha (sin año: «Próximamente»).
     {
       ...serie("ted lasso", "Ted Lasso", "completado", 3, 12, [10, 12, 12], false, null),

@@ -159,7 +159,6 @@ fn statuses(kind: &str) -> &'static [(&'static str, &'static str)] {
             ("sin_empezar", "pendiente, por ver"),
             ("jugando", "viendo, en curso"),
             ("en_pausa", "en pausa"),
-            ("live_service", "en emisión, la sigue según salen capítulos"),
             ("completado", "terminada, vista"),
             ("abandonado", "abandonada, dejada"),
         ],
