@@ -1,0 +1,97 @@
+# Novedades
+
+Lo que ha ido cambiando en Media Tracker, de lo más nuevo a lo más antiguo.
+
+## Versión 0.3
+
+### Panel de inicio
+- **Nueva pantalla de inicio** con lo que tienes entre manos: juegos en curso, capítulos por ver, series «Al día» y deseados en su precio más bajo.
+- Caja de **próximos lanzamientos**, ordenada por fecha, con las temporadas nuevas anunciadas de tus series.
+- Puedes **sumar tiempo** o **quitar elementos** desde el propio panel, y las ofertas abren gg.deals directamente.
+- Las ofertas muestran también el precio original para ver cuánto te ahorras.
+- Nuevo diseño en cuadrícula de 2×2 con cajas del mismo alto y barras de desplazamiento finas.
+
+### Avisos
+- **Campana de avisos** 🔔 junto a Ajustes: estrenos de tus deseados, capítulos nuevos y bajadas de precio.
+- Los avisos llegan también como **notificación de Windows**, aunque la app esté minimizada junto al reloj.
+- Bajadas de precio solo a partir de un 75 % de descuento (lo puedes cambiar en Ajustes).
+- Aviso en las tarjetas de series cuando se anuncia una **temporada nueva**.
+- **Novedades**: este registro de cambios, en un icono nuevo al lado de Ajustes.
+
+### Biblioteca
+- **Jugar** a los juegos instalados de Steam y Epic desde la tarjeta o la ficha, con un filtro «Instalados».
+- Los juegos de Steam con todos los logros pasan solos a **«Completado al 100%»**.
+- Las películas pendientes salen en una sección **«Por ver»**, antes de los años.
+- Las series y películas que aún no se han estrenado tienen su propia sección **«Próximamente»**.
+- «Dónde ver» también en las tarjetas de series y películas ya vistas.
+- Filtro **«Aún no disponible»** para lo que todavía no ha salido.
+- Los filtros de casillas empiezan con todo marcado.
+- Para sumar horas basta con una sola casilla.
+- Años plegables en la biblioteca y pestañas de categoría (Ctrl+1, Ctrl+2, Ctrl+3).
+
+### Fichas
+- Ficha ordenada por secciones: progreso, duración, dónde ver, tráiler, sobre el juego y notas.
+- **Duración de HowLongToBeat** en la ficha de cada juego.
+- **Tráileres y vídeos de IGDB** en un carrusel dentro de la ficha.
+- Si una serie o película no aparece con su nombre exacto, se busca también en inglés y te propone las fichas más parecidas para elegir.
+- Portadas de Steam más fiables, con IGDB como respaldo.
+
+### Deseados
+- La tarjeta abre la tienda con un clic.
+- Etiquetas y colores de precio comparados con el mínimo histórico, al estilo de gg.deals.
+- Fecha de salida y de la versión 1.0 de cada deseado.
+- Lo que solo está en tu Excel ya no cuenta como «Ya en tu biblioteca».
+
+### Asistente y chat
+- La barra ✨ es ahora un botón flotante abajo a la izquierda (también con Ctrl+K).
+- El asistente arregla fichas incompletas («no muestra datos», «busca el nombre correcto»).
+- **Recomendaciones de títulos parecidos**, comparando con lo que ya has visto y buscando en la web.
+- Ajustes muestra cuánto llevas usado del plan gratuito de Gemini.
+
+### Ajustes y arreglos
+- Ajustes es una sola pantalla común para toda la app.
+- Nintendo vuelve a leer el historial desde su dirección nueva y explica mejor los fallos de conexión.
+- Actualizar la app ya no deja el instalador esperando.
+- Los tráileres encontrados no se pierden al pulsar «Actualizar todo».
+- Gemini ya no confunde un rechazo sin detalles con el cupo agotado.
+- En Ajustes → Actualizaciones ves cuántas **consultas a GitHub** te quedan esta hora y cuándo se renuevan.
+
+## Versión 0.2
+
+- **PlayStation, Xbox y Nintendo** como nuevas fuentes. Si un juego está en varias tiendas, sus horas se suman.
+- **Trofeo** 🏆 en los juegos con todos los logros.
+- Guía de capítulos para el botón +1, con selectores de temporada y capítulo, y nombre de la serie editable.
+- Ajustes por grupos, en secciones desplegables con índice lateral y un indicador de estado en cada conexión.
+- Icono nuevo: un abanico de juegos, series y pelis.
+- Al añadir desde el chat se buscan títulos parecidos y el nombre oficial, y se enlaza mejor con las tiendas.
+
+## Versión 0.1
+
+### Lo básico
+- Biblioteca de **Steam**, importación de tu **Excel** por años y datos propios: estado, notas, horas y etiquetas.
+- **Epic Games** como fuente, con biblioteca, horas y portadas.
+- Los juegos del Excel se enlazan con los de las tiendas al sincronizar.
+- Fichas de **IGDB** y consolas antiguas (PS2, PS3, GBA, NDS, 3DS y Switch).
+- Botón **Actualizar todo** y fecha de salida en todos los elementos.
+- La app se llama ahora **Media Tracker**.
+
+### Series y películas
+- Series y películas con la misma interfaz que los juegos, con pósters verticales y organizadas por año.
+- Temporada y capítulo de cada serie, con un botón **+1 capítulo** al pasar el ratón.
+- **Dónde ver** cada serie o película (TMDB y JustWatch, con búsqueda web de respaldo).
+- **Tráileres** de YouTube con su propio visor.
+
+### Deseados
+- Lista de deseados sincronizada y deseados añadidos a mano.
+- **Precios de gg.deals** y aviso si un juego no está en Steam.
+
+### Inteligencia artificial
+- Pestaña **Backlog** con un chat para decidir a qué jugar, usando un modelo local (Ollama) o **Gemini**.
+- Chat «¿Cuál me pillo?» para elegir qué comprar de tus deseados.
+- **Asistente** de la biblioteca: edita y corrige tus datos escribiendo lo que quieres.
+
+### La app
+- **Actualizaciones desde la propia app**, con un botón para instalar la versión nueva.
+- Más filtros con casillas, orden por «Última modificación» y por última vez jugado.
+- Horas siempre con un decimal, textos más cercanos y avisos que se cierran solos.
+- Guía de configuración paso a paso para cada conexión.

@@ -8,6 +8,7 @@ import {
   nextStep,
   shortDate,
   announcedSeason,
+  newEpisodeDate,
   modifiedText,
   Game,
   GameMeta,
@@ -377,7 +378,7 @@ export default function GameDetail({ kind, game, allTags, onClose, onChanged, on
           {guide
             ? `${guide.seasons.length} temporada${guide.seasons.length === 1 ? "" : "s"} · ${
                 step.kind === "uptodate"
-                  ? `vas al día${step.date ? `, nuevo capítulo el ${shortDate(step.date)}` : ""}`
+                  ? `vas al día${newEpisodeDate(game, step.date) ? `, nuevo capítulo el ${shortDate(step.date)}` : ""}`
                   : guide.ended
                     ? "serie terminada"
                     : "sigue en emisión"

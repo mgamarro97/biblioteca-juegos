@@ -1,6 +1,7 @@
 mod ai;
 mod alerts;
 mod assistant;
+mod autosync;
 mod covers;
 mod db;
 mod epic;
@@ -16,6 +17,7 @@ mod installed;
 mod kinds;
 mod nintendo;
 mod ollama;
+mod playing;
 mod psn;
 mod sources;
 mod steam;
@@ -42,6 +44,9 @@ struct AppState {
     tmdb: tmdb::Tmdb,
     /// Evita dos comprobaciones de avisos a la vez (la de fondo y «Comprobar ahora»).
     alerts_lock: tokio::sync::Mutex<()>,
+    /// Una sincronización de tiendas a la vez (a mano, la de cada 6 horas o la de un juego recién
+    /// cerrado): Epic, PlayStation y Xbox cambian el token en cada inicio de sesión.
+    sync_lock: tokio::sync::Mutex<()>,
 }
 
 const KEY_STEAM_API: &str = "steam.api_key";
@@ -215,6 +220,11 @@ struct SyncResult {
 
 #[tauri::command]
 async fn sync_steam(state: State<'_, AppState>) -> AppResult<SyncResult> {
+    let _sync = state.sync_lock.lock().await;
+    sync_steam_now(&state).await
+}
+
+async fn sync_steam_now(state: &AppState) -> AppResult<SyncResult> {
     let key = state
         .db
         .get_setting(KEY_STEAM_API)?
@@ -232,12 +242,12 @@ async fn sync_steam(state: State<'_, AppState>) -> AppResult<SyncResult> {
         Ok(items) => (state.db.replace_wishlist(steam::PLATFORM, &items)?, None),
         Err(e) => (0, Some(e.to_string())),
     };
-    update_wish_dates(&state).await;
+    update_wish_dates(state).await;
     state
         .db
         .set_setting(KEY_STEAM_SYNC, &db::now().to_string())?;
     let linked = import_excel::reconcile(&state.db)?;
-    let (completed100, achievements_error) = match sync_achievements(&state, &key, &id).await {
+    let (completed100, achievements_error) = match sync_achievements(state, &key, &id).await {
         Ok((n, e)) => (n, e.map(|e| e.to_string())),
         Err(e) => (0, Some(e.to_string())),
     };
@@ -353,6 +363,11 @@ fn disconnect_epic(state: State<'_, AppState>) -> AppResult<()> {
 
 #[tauri::command]
 async fn sync_epic(state: State<'_, AppState>) -> AppResult<SyncResult> {
+    let _sync = state.sync_lock.lock().await;
+    sync_epic_now(&state).await
+}
+
+async fn sync_epic_now(state: &AppState) -> AppResult<SyncResult> {
     let refresh = state
         .db
         .get_setting(KEY_EPIC_REFRESH)?
@@ -436,6 +451,11 @@ fn disconnect_psn(state: State<'_, AppState>) -> AppResult<()> {
 
 #[tauri::command]
 async fn sync_psn(state: State<'_, AppState>) -> AppResult<SyncResult> {
+    let _sync = state.sync_lock.lock().await;
+    sync_psn_now(&state).await
+}
+
+async fn sync_psn_now(state: &AppState) -> AppResult<SyncResult> {
     let refresh = state
         .db
         .get_setting(KEY_PSN_REFRESH)?
@@ -527,6 +547,11 @@ fn disconnect_nintendo(state: State<'_, AppState>) -> AppResult<()> {
 
 #[tauri::command]
 async fn sync_nintendo(state: State<'_, AppState>) -> AppResult<SyncResult> {
+    let _sync = state.sync_lock.lock().await;
+    sync_nintendo_now(&state).await
+}
+
+async fn sync_nintendo_now(state: &AppState) -> AppResult<SyncResult> {
     let session = state
         .db
         .get_setting(KEY_NINTENDO_SESSION)?
@@ -582,6 +607,11 @@ fn disconnect_xbox(state: State<'_, AppState>) -> AppResult<()> {
 
 #[tauri::command]
 async fn sync_xbox(state: State<'_, AppState>) -> AppResult<SyncResult> {
+    let _sync = state.sync_lock.lock().await;
+    sync_xbox_now(&state).await
+}
+
+async fn sync_xbox_now(state: &AppState) -> AppResult<SyncResult> {
     let refresh = state
         .db
         .get_setting(KEY_XBOX_REFRESH)?
@@ -2208,31 +2238,70 @@ async fn run_alert_check(state: &AppState) -> AppResult<Vec<alerts::NewAlert>> {
             }
         }
     }
+    // Temporadas nuevas (anunciadas o que empiezan): de todas las series menos las abandonadas.
+    // Capítulos sueltos: solo de las que sigues.
     for g in games
         .iter()
-        .filter(|g| g.kind == kinds::SERIES && follows_series(g.status.as_deref()))
+        .filter(|g| g.kind == kinds::SERIES && wants_episodes(g.status.as_deref()))
     {
-        let Some(mark) = g.episodes.as_ref().and_then(alerts::last_aired) else {
+        let Some(guide) = g.episodes.as_ref() else {
             continue;
         };
-        let seen = state
-            .db
-            .alert_seen(&g.platform, &g.external_id, alerts::EPISODE)?;
-        if config.episodes {
-            found.extend(alerts::episode(
+        let mark = alerts::last_aired(guide);
+        if let Some(mark) = mark {
+            let seen = state
+                .db
+                .alert_seen(&g.platform, &g.external_id, alerts::EPISODE)?;
+            if config.episodes {
+                if follows_series(g.status.as_deref()) {
+                    found.extend(alerts::episode(
+                        &g.platform,
+                        &g.external_id,
+                        &g.title,
+                        seen.as_deref(),
+                        mark,
+                    ));
+                }
+                found.extend(alerts::season_start(
+                    &g.platform,
+                    &g.external_id,
+                    &g.title,
+                    seen.as_deref(),
+                    mark,
+                ));
+            }
+            // Se apunta aunque el aviso esté apagado: al encenderlo no avisa de lo ya emitido.
+            state.db.set_alert_seen(
+                &g.platform,
+                &g.external_id,
+                alerts::EPISODE,
+                &alerts::episode_value(mark),
+            )?;
+        }
+        // Se apunta la temporada más alta conocida, para avisar cuando se anuncie la siguiente.
+        let known = guide
+            .upcoming
+            .as_ref()
+            .map(|u| u.number)
+            .or(mark.map(|m| m.0))
+            .unwrap_or(0);
+        if let Some(up) = guide.upcoming.as_ref().filter(|_| config.episodes) {
+            let seen = state
+                .db
+                .alert_seen(&g.platform, &g.external_id, alerts::ANNOUNCED)?;
+            found.extend(alerts::season_announced(
                 &g.platform,
                 &g.external_id,
                 &g.title,
                 seen.as_deref(),
-                mark,
+                up,
             ));
         }
-        // Se apunta aunque el aviso esté apagado: al encenderlo no avisa de lo ya emitido.
         state.db.set_alert_seen(
             &g.platform,
             &g.external_id,
-            alerts::EPISODE,
-            &alerts::episode_value(mark),
+            alerts::ANNOUNCED,
+            &known.to_string(),
         )?;
     }
     for w in &wishes {
@@ -3007,6 +3076,12 @@ async fn check_update(
     update::check(&state.http, &app.package_info().version.to_string()).await
 }
 
+/// Consultas a GitHub que quedan esta hora (las usa el buscador de actualizaciones).
+#[tauri::command]
+async fn github_rate_limit(state: State<'_, AppState>) -> AppResult<update::RateLimit> {
+    update::rate_limit(&state.http).await
+}
+
 /// Juegos de Steam y Epic instalados en este equipo (lee los ficheros de cada launcher).
 #[tauri::command]
 async fn installed_games() -> Vec<installed::Installed> {
@@ -3102,6 +3177,7 @@ pub fn run() {
                 igdb: igdb::Igdb::new(),
                 tmdb: tmdb::Tmdb::new(),
                 alerts_lock: tokio::sync::Mutex::new(()),
+                sync_lock: tokio::sync::Mutex::new(()),
             });
             // Cada petición a Gemini se apunta para ver el uso del plan gratuito en Ajustes.
             let handle = app.handle().clone();
@@ -3113,6 +3189,7 @@ pub fn run() {
             });
             setup_tray(app)?;
             spawn_alert_loop(app.handle().clone());
+            autosync::spawn(app.handle().clone());
             Ok(())
         })
         .on_window_event(|window, event| {
@@ -3208,6 +3285,7 @@ pub fn run() {
             assistant_plan,
             assistant_apply,
             check_update,
+            github_rate_limit,
             install_update,
             installed_games,
             launch_game,

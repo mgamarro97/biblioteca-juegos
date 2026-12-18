@@ -1465,6 +1465,36 @@ impl Db {
         Ok(())
     }
 
+    /// Pone al día las horas de un solo juego (al cerrarlo), solo si suben: una tienda que aún no
+    /// ha apuntado la partida no puede bajarlas. Devuelve los minutos que tenía antes, o `None` si
+    /// el juego no está en la biblioteca. Sin fecha de última partida (Epic), se toma la de ahora.
+    pub fn update_playtime(
+        &self,
+        platform: &str,
+        external_id: &str,
+        minutes: i64,
+        last_played: Option<i64>,
+    ) -> AppResult<Option<i64>> {
+        let conn = self.conn();
+        let before: Option<i64> = conn
+            .query_row(
+                "SELECT playtime_minutes FROM games WHERE platform = ?1 AND external_id = ?2",
+                params![platform, external_id],
+                |r| r.get(0),
+            )
+            .optional()?;
+        if before.is_some() {
+            conn.execute(
+                "UPDATE games SET
+                   last_played = COALESCE(?4, ?5),
+                   playtime_minutes = ?3
+                 WHERE platform = ?1 AND external_id = ?2 AND ?3 > playtime_minutes",
+                params![platform, external_id, minutes, last_played, now()],
+            )?;
+        }
+        Ok(before)
+    }
+
     pub fn set_playtime_override(
         &self,
         platform: &str,
@@ -1732,6 +1762,31 @@ mod tests {
             last_played: None,
             cover_url: None,
         }
+    }
+
+    #[test]
+    fn playtime_of_one_game() {
+        let db = Db::open_in_memory().unwrap();
+        db.replace_games("epic", &[game("a", "Hades", 60), game("b", "Otro", 5)])
+            .unwrap();
+        // Sin fecha de la tienda: si suben las horas, la última partida es ahora.
+        assert_eq!(db.update_playtime("epic", "a", 90, None).unwrap(), Some(60));
+        // Si no suben, no se toca nada.
+        assert_eq!(db.update_playtime("epic", "b", 0, None).unwrap(), Some(5));
+        // Con fecha de la tienda (Steam), se usa esa.
+        assert_eq!(
+            db.update_playtime("epic", "b", 7, Some(1_000)).unwrap(),
+            Some(5)
+        );
+        assert_eq!(db.update_playtime("epic", "nada", 10, None).unwrap(), None);
+        let games = db.list_games().unwrap();
+        let a = games.iter().find(|g| g.external_id == "a").unwrap();
+        let b = games.iter().find(|g| g.external_id == "b").unwrap();
+        assert_eq!(a.playtime_minutes, 90);
+        assert!(a.last_played.unwrap() > 1_000);
+        assert_eq!(b.playtime_minutes, 7);
+        assert_eq!(b.last_played, Some(1_000));
+        assert_eq!(games.len(), 2);
     }
 
     #[test]

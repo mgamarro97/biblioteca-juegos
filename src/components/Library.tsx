@@ -16,6 +16,7 @@ import {
   announcedSeason,
   isUpcoming,
   announcedLabel,
+  newEpisodeDate,
   watchedYear,
   Game,
   showsWatchOnCard,
@@ -65,9 +66,22 @@ const POR_VER = "por-ver";
 /** Clave de la sección de lo que aún no se ha estrenado. */
 const PROXIMAMENTE = "proximamente";
 
-/** Aún por estrenar: película o serie con fecha de estreno futura, o serie con temporada nueva anunciada. */
-function comingSoon(g: Game): boolean {
-  return isUpcoming(g.releaseDate) || (g.kind === "serie" && announcedSeason(g) != null);
+/** Serie con temporada nueva anunciada (salvo abandonadas): va a «Próximamente» aunque tenga año. */
+const announcedSerie = (g: Game) => g.kind === "serie" && announcedSeason(g) != null;
+
+/** Fecha de estreno para ordenar «Próximamente»: la de la temporada anunciada o la del título. */
+function premiereDate(g: Game): string | null {
+  const up = g.kind === "serie" ? announcedSeason(g) : null;
+  if (up) return up.airDate;
+  return isUpcoming(g.releaseDate) ? (g.releaseDate ?? null) : null;
+}
+
+/** Por fecha de estreno, de la más cercana a la más lejana; las que no tienen fecha, al final. */
+function byPremiere(a: Game, b: Game): number {
+  const da = premiereDate(a);
+  const db = premiereDate(b);
+  if (da && db) return da.localeCompare(db);
+  return Number(!da) - Number(!db);
 }
 
 export default function Library({
@@ -86,11 +100,11 @@ export default function Library({
     const s = sectionOf(g);
     return s === PROXIMAMENTE ? 2e9 : s === POR_VER ? 1e9 : (watchedYear(g) ?? -1);
   };
-  // Sección de cada tarjeta: sin año y aún por estrenar, «Próximamente»; películas pendientes, «Por ver»;
-  // si no, su año.
+  // Sección de cada tarjeta: series con temporada anunciada y títulos sin año aún por estrenar,
+  // «Próximamente»; películas pendientes, «Por ver»; si no, su año.
   const sectionOf = (g: Game) => {
     const year = watchedYear(g);
-    if (year == null && comingSoon(g)) return PROXIMAMENTE;
+    if (announcedSerie(g) || (year == null && isUpcoming(g.releaseDate))) return PROXIMAMENTE;
     if (kind === "pelicula" && g.status === "sin_empezar") return POR_VER;
     return String(year ?? "sin");
   };
@@ -210,7 +224,11 @@ export default function Library({
     // Series y películas van en secciones por año (el más reciente arriba); dentro, el orden elegido.
     // Antes van las que aún no se han estrenado («Próximamente») y las películas pendientes («Por ver»).
     if (isGame || backlog) return sorted;
-    return sorted.sort((a, b) => sectionRank(b) - sectionRank(a));
+    // «Próximamente» va siempre por fecha de estreno, sea cual sea el orden elegido.
+    return sorted.sort(
+      (a, b) =>
+        sectionRank(b) - sectionRank(a) || (sectionOf(a) === PROXIMAMENTE ? byPremiere(a, b) : 0),
+    );
   }, [games, query, platform, consoleF, service, status, tag, sort, avail, installed, isGame, backlog]);
 
   function sortList(list: Game[], byTitle: (a: Game, b: Game) => number): Game[] {
@@ -738,7 +756,7 @@ const GameCard = memo(function GameCard({
           />
           {step?.kind === "uptodate" && (
             <span className="up-to-date" title="Has visto todo lo emitido">
-              Al día{step.date && step.date !== announced?.airDate ? ` · nuevo cap. ${shortDate(step.date)}` : ""}
+              Al día{newEpisodeDate(g, step.date) ? ` · nuevo cap. ${shortDate(step.date)}` : ""}
             </span>
           )}
           {announced && (
