@@ -36,6 +36,8 @@ const SAMPLE: State = {
           { id: "jFzLUiUoq5A", name: "Early Access Trailer" },
           { id: "Hq4b0V0QqNc", name: "Gameplay" },
         ],
+        rating: 88.4,
+        ratingRead: true,
       },
     },
     sample("steam", "1030300", "Hollow Knight: Silksong", 8300, "completado_100", 2025, ["metroidvania"]),
@@ -46,7 +48,21 @@ const SAMPLE: State = {
     { ...sample("manual", "persona 5 royal", "Persona 5 Royal", 540, "jugando", null, []), console: "Switch", lastPlayed: daysAgo(5) },
     { ...sample("steam", "1086940", "Baldur's Gate 3", 4150, "jugando", null, []), lastPlayed: daysAgo(12) },
     // Series en curso con su guía, para ver el panel de inicio y el +1.
-    serie("the bear", "The Bear", "jugando", 3, 4, [10, 10, 10], true, null),
+    {
+      ...serie("the bear", "The Bear", "jugando", 3, 4, [10, 10, 10], true, null),
+      meta: {
+        igdbId: 136315,
+        name: "The Bear",
+        coverUrl: "https://image.tmdb.org/t/p/w342/sHFlbKS3WLqMnp9t2ghADIJFnuQ.jpg",
+        releaseYear: 2022,
+        genres: ["Drama", "Comedia"],
+        summary: "Carmy, un joven chef de alta cocina, vuelve a Chicago para hacerse cargo del local de sándwiches de su familia tras una tragedia.",
+        platforms: [],
+        rating: 81.2,
+        ratingRead: true,
+      },
+      trailerUrl: "https://www.youtube.com/watch?v=y-cqqAJIXhs",
+    },
     serie("severance", "Severance", "jugando", 2, 10, [9, 10], false, "2027-01-15"),
     serie("andor", "Andor", "en_pausa", 1, 9, [12, 12], true, null),
     // Pendiente y abandonada, para ver todas las secciones por estado.
@@ -81,7 +97,20 @@ const SAMPLE: State = {
     sample("manual_serie", "daemons", "Daemons of the Shadow Realm", 0, "jugando", null, []),
     // Películas: las que aún no se han estrenado salen en «Próximamente»; las pendientes, en «Por ver».
     { ...sample("manual_pelicula", "proyecto hail mary", "Proyecto Hail Mary", 0, "sin_empezar", null, []), releaseDate: inDays(40) },
-    sample("manual_pelicula", "dune 2", "Dune: Parte dos", 0, "sin_empezar", null, []),
+    {
+      ...sample("manual_pelicula", "dune 2", "Dune: Parte dos", 0, "sin_empezar", null, []),
+      meta: {
+        igdbId: 693134,
+        name: "Dune: Parte dos",
+        coverUrl: null,
+        releaseYear: 2024,
+        genres: ["Ciencia ficción", "Aventura"],
+        summary: "Paul Atreides se une a Chani y a los Fremen mientras busca venganza contra quienes destruyeron a su familia.",
+        platforms: [],
+        rating: 81.4,
+        ratingRead: true,
+      },
+    },
     sample("manual_pelicula", "past lives", "Vidas pasadas", 0, "sin_empezar", null, []),
     sample("manual_pelicula", "anora", "Anora", 0, "completado", 2026, []),
     sample("manual_pelicula", "la sociedad de la nieve", "La sociedad de la nieve", 0, "completado", 2025, []),
@@ -807,7 +836,7 @@ export async function previewInvoke<T>(cmd: string, args: Args = {}): Promise<T>
     case "search_metadata":
       return onlyInApp("Buscar fichas en IGDB");
     case "fetch_missing_metadata":
-      return onlyInApp("Buscar fichas en IGDB");
+      return onlyInApp("Buscar fichas y notas en IGDB y TMDB");
     case "link_excel_games":
       return onlyInApp("Enlazar con las tiendas");
     case "fetch_missing_covers":

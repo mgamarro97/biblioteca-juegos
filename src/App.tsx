@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useMemo, useState } from "react";
 import { listen } from "@tauri-apps/api/event";
-import { api, errorText, formatHours, Game, Kind, KINDS, Played, Tag, Wish } from "./api";
+import { api, errorText, formatHours, Game, Kind, KINDS, Played, Wish } from "./api";
 import Library from "./components/Library";
 import BacklogChat, { CHAT_TEXT } from "./components/BacklogChat";
 import Copilot from "./components/Copilot";
@@ -66,7 +66,6 @@ export default function App() {
   };
   const [games, setGames] = useState<Game[]>([]);
   const [wishes, setWishes] = useState<Wish[]>([]);
-  const [tags, setTags] = useState<Tag[]>([]);
   const setError = useCallback((e: string) => notify("error", e), []);
   const [slot, setSlot] = useState<HTMLDivElement | null>(null);
   const [chatOpen, setChatOpenState] = useState(() => {
@@ -124,10 +123,9 @@ export default function App() {
 
   const reload = useCallback(async () => {
     try {
-      const [g, w, t] = await Promise.all([api.listGames(), api.listWishlist(), api.listTags()]);
+      const [g, w] = await Promise.all([api.listGames(), api.listWishlist()]);
       setGames(g);
       setWishes(w);
-      setTags(t);
     } catch (e) {
       setError(errorText(e));
     }
@@ -278,7 +276,6 @@ export default function App() {
                     <Library
                       kind={k}
                       games={own}
-                      tags={tags}
                       onChanged={reload}
                       onError={setError}
                       openRequest={openReq[k] ?? null}

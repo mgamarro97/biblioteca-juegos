@@ -4,6 +4,7 @@
 //! de desarrollador de Twitch (gratuita): con su Client ID y Client Secret se
 //! pide un token de acceso que dura unos dos meses.
 
+use std::collections::HashMap;
 use std::sync::Mutex;
 use std::time::{Duration, Instant};
 
@@ -57,6 +58,16 @@ struct ApiGame {
     alternative_names: Vec<ApiNamed>,
     #[serde(default)]
     videos: Vec<ApiVideo>,
+    /// Nota de la prensa (0-100).
+    aggregated_rating: Option<f64>,
+    /// Nota de los usuarios de IGDB (0-100).
+    rating: Option<f64>,
+}
+
+/// Media de la nota de la prensa y la de los usuarios; si solo hay una, esa.
+fn average(press: Option<f64>, users: Option<f64>) -> Option<f64> {
+    let notes: Vec<f64> = [press, users].into_iter().flatten().collect();
+    (!notes.is_empty()).then(|| notes.iter().sum::<f64>() / notes.len() as f64)
 }
 
 #[derive(Deserialize)]
@@ -66,7 +77,7 @@ struct ApiVideo {
 }
 
 /// Campos que se piden de cada juego.
-const FIELDS: &str = "name,cover.image_id,first_release_date,genres.name,summary,platforms.abbreviation,platforms.name,alternative_names.name,videos.video_id,videos.name";
+const FIELDS: &str = "name,cover.image_id,first_release_date,genres.name,summary,platforms.abbreviation,platforms.name,alternative_names.name,videos.video_id,videos.name,aggregated_rating,rating";
 
 /// Vídeos de YouTube de la ficha, con los tráileres primero (IGDB los da en orden de alta,
 /// mezclados con gameplays y entrevistas). Sin repetidos.
@@ -160,6 +171,8 @@ pub fn parse_games(body: &str) -> AppResult<Vec<GameMeta>> {
                     .collect(),
                 // Se han pedido: aunque no haya ninguno, ya están leídos.
                 videos: Some(videos_from(g.videos)),
+                rating: average(g.aggregated_rating, g.rating),
+                rating_read: true,
             }
         })
         .collect())
@@ -186,18 +199,28 @@ pub fn parse_ratings(body: &str) -> AppResult<Vec<Rated>> {
     let games: Vec<ApiRated> = serde_json::from_str(body)?;
     Ok(games
         .into_iter()
-        .map(|g| {
-            let notes: Vec<f64> = [g.aggregated_rating, g.rating]
-                .into_iter()
-                .flatten()
-                .collect();
-            Rated {
-                names: std::iter::once(g.name)
-                    .chain(g.alternative_names.into_iter().filter_map(|n| n.name))
-                    .collect(),
-                score: (!notes.is_empty()).then(|| notes.iter().sum::<f64>() / notes.len() as f64),
-            }
+        .map(|g| Rated {
+            names: std::iter::once(g.name)
+                .chain(g.alternative_names.into_iter().filter_map(|n| n.name))
+                .collect(),
+            score: average(g.aggregated_rating, g.rating),
         })
+        .collect())
+}
+
+#[derive(Deserialize)]
+struct ApiRatedId {
+    id: i64,
+    aggregated_rating: Option<f64>,
+    rating: Option<f64>,
+}
+
+/// Nota de cada ficha pedida por su id (sin nota si IGDB aún no tiene ninguna).
+pub fn parse_ratings_by_id(body: &str) -> AppResult<HashMap<i64, Option<f64>>> {
+    let games: Vec<ApiRatedId> = serde_json::from_str(body)?;
+    Ok(games
+        .into_iter()
+        .map(|g| (g.id, average(g.aggregated_rating, g.rating)))
         .collect())
 }
 
@@ -352,20 +375,40 @@ impl Igdb {
     }
 
     /// Vídeos de una ficha ya elegida, para las guardadas antes de que la app los leyera.
-    pub async fn videos(
+    /// Vídeos y nota de una ficha ya elegida, para tenerlos al día.
+    pub async fn videos_and_rating(
         &self,
         http: &reqwest::Client,
         client_id: &str,
         secret: &str,
         igdb_id: i64,
-    ) -> AppResult<Vec<Video>> {
-        let body = format!("fields name,videos.video_id,videos.name; where id = {igdb_id};");
+    ) -> AppResult<(Vec<Video>, Option<f64>)> {
+        let body = format!(
+            "fields name,videos.video_id,videos.name,aggregated_rating,rating; where id = {igdb_id};"
+        );
         let games = self.query(http, client_id, secret, body).await?;
         Ok(games
             .into_iter()
             .next()
-            .and_then(|g| g.videos)
+            .map(|g| (g.videos.unwrap_or_default(), g.rating))
             .unwrap_or_default())
+    }
+
+    /// Notas de varias fichas a la vez (hasta 500 por petición). Las que IGDB no devuelve, sin nota.
+    pub async fn ratings(
+        &self,
+        http: &reqwest::Client,
+        client_id: &str,
+        secret: &str,
+        ids: &[i64],
+    ) -> AppResult<HashMap<i64, Option<f64>>> {
+        let list: Vec<String> = ids.iter().map(i64::to_string).collect();
+        let body = format!(
+            "fields aggregated_rating,rating; where id = ({}); limit 500;",
+            list.join(",")
+        );
+        let text = self.post(http, client_id, secret, body).await?;
+        parse_ratings_by_id(&text)
     }
 
     /// Nota media de prensa y usuarios de un juego (0-100), para ordenar las recomendaciones.
@@ -429,6 +472,17 @@ impl Igdb {
 #[cfg(test)]
 mod tests {
     #[test]
+    fn ratings_by_id() {
+        let body = r#"[{"id": 1, "aggregated_rating": 90.0, "rating": 86.0},
+            {"id": 2, "rating": 71.5}, {"id": 3}]"#;
+        let r = super::parse_ratings_by_id(body).unwrap();
+        assert_eq!(r[&1], Some(88.0));
+        assert_eq!(r[&2], Some(71.5));
+        assert_eq!(r[&3], None);
+        assert!(!r.contains_key(&4));
+    }
+
+    #[test]
     fn ratings_average_press_and_users() {
         let body = r#"[
             {"id": 1, "name": "Hades II", "aggregated_rating": 90.0, "rating": 86.0},
@@ -453,7 +507,8 @@ mod tests {
        "genres":[{"id":12,"name":"Role-playing (RPG)"}],"summary":"Isaac...",
        "platforms":[{"id":24,"abbreviation":"GBA","name":"Game Boy Advance"},{"id":41,"abbreviation":"WiiU","name":"Wii U"}],
        "videos":[{"id":70,"name":"Gameplay","video_id":"gp111"},{"id":71,"name":"Launch Trailer","video_id":"tr222"},
-                 {"id":72,"name":"Gameplay repetido","video_id":"gp111"},{"id":73,"video_id":"sin333"},{"id":74,"name":"Reveal trailer","video_id":"tr444"}]},
+                 {"id":72,"name":"Gameplay repetido","video_id":"gp111"},{"id":73,"video_id":"sin333"},{"id":74,"name":"Reveal trailer","video_id":"tr444"}],
+       "aggregated_rating":80.0,"rating":84.0},
       {"id":2,"name":"Golden Sun: The Lost Age","platforms":[{"id":24,"abbreviation":"GBA","name":"Game Boy Advance"}]},
       {"id":3,"name":"Golden Sun","platforms":[{"id":5,"abbreviation":"Wii","name":"Wii"}]},
       {"id":6,"name":"Pokémon Brilliant Diamond","alternative_names":[{"id":1,"name":"Pokémon Diamante Brillante"}],"platforms":[{"id":130,"abbreviation":"Switch","name":"Nintendo Switch"}]},
@@ -472,6 +527,8 @@ mod tests {
         );
         assert_eq!(gs.release_year, Some(2001));
         assert_eq!(gs.release_date.as_deref(), Some("2001-08-01"));
+        assert_eq!((gs.rating, gs.rating_read), (Some(82.0), true));
+        assert_eq!((games[1].rating, games[1].rating_read), (None, true));
         assert_eq!(date_from_unix(0), "1970-01-01");
         assert_eq!(date_from_unix(1_709_251_200), "2024-03-01");
         assert_eq!(gs.genres, vec!["Role-playing (RPG)"]);
@@ -538,6 +595,8 @@ mod tests {
             platforms: Vec::new(),
             aliases: vec!["Daemons of the Shadow Realm".into()],
             videos: None,
+            rating: None,
+            rating_read: false,
         };
         // El nombre en inglés vale: no se propone cambiarlo.
         assert_eq!(suggested_title(&meta, "Daemons of the Shadow Realm"), None);
@@ -580,6 +639,8 @@ mod tests {
             platforms: vec![],
             aliases: vec![],
             videos: None,
+            rating: None,
+            rating_read: false,
         };
         let found = vec![
             meta(1, "Frieren: Más allá del final del viaje"),
