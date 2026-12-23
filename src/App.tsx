@@ -12,7 +12,8 @@ import {
   Played,
   UpdateInfo,
   Wish,
-  watchlistReason,
+  inWatchlistOnly,
+  watchlistSection,
 } from "./api";
 import Library from "./components/Library";
 import BacklogChat, { CHAT_TEXT } from "./components/BacklogChat";
@@ -70,7 +71,8 @@ export default function App() {
     }
   };
   // Ficha que abrir al llegar desde el panel de inicio (un objeto nuevo cada vez, aunque sea la misma).
-  const [openReq, setOpenReq] = useState<Partial<Record<Kind, { id: string }>>>({});
+  // Clave «categoría:pestaña»: la ficha se abre en la pestaña donde está la tarjeta.
+  const [openReq, setOpenReq] = useState<Record<string, { id: string }>>({});
   // Vistas ya abiertas: se quedan montadas (ocultas) para no perder lo que tenías abierto en cada
   // categoría, la conversación de su Copilot ni una respuesta que esté llegando.
   const [opened, setOpened] = useState<Set<string>>(() => new Set());
@@ -111,8 +113,11 @@ export default function App() {
 
   const openFromHome = (t: OpenTarget) => {
     setKind(t.kind);
-    setTabByKind((m) => ({ ...m, [t.kind]: t.tab }));
-    if (t.id) setOpenReq((m) => ({ ...m, [t.kind]: { id: t.id! } }));
+    // Lo que está en «Próximamente» o «Viendo» ya no sale en «Mi lista»: se abre en la Watchlist.
+    const g = t.tab === "biblioteca" && t.id ? games.find((x) => `${x.platform}:${x.externalId}` === t.id) : undefined;
+    const tab: Tab = g && inWatchlistOnly(g) ? "watchlist" : t.tab;
+    setTabByKind((m) => ({ ...m, [t.kind]: tab }));
+    if (t.id) setOpenReq((m) => ({ ...m, [`${t.kind}:${tab}`]: { id: t.id! } }));
   };
 
   // Ctrl+1, 2 y 3 cambian de categoría; Ctrl+0, el inicio.
@@ -202,8 +207,9 @@ export default function App() {
   // Películas: una sola pestaña, "Mi lista", con todas las películas.
   const hasWish = (k: Kind) => k !== "pelicula";
   const hasWatchlist = (k: Kind) => k !== "juego";
+  // En Series y Pelis se empieza por la Watchlist, que es la primera pestaña.
   const tabOf = (k: Kind): Tab => {
-    const t = tabByKind[k] ?? "biblioteca";
+    const t = tabByKind[k] ?? (hasWatchlist(k) ? "watchlist" : "biblioteca");
     if (t === "deseados" && !hasWish(k)) return "biblioteca";
     if (t === "watchlist" && !hasWatchlist(k)) return "biblioteca";
     return t;
@@ -215,7 +221,7 @@ export default function App() {
   );
   const watchlistByKind = useMemo(
     () =>
-      Object.fromEntries(KINDS.map(({ id }) => [id, byKind[id].filter((g) => watchlistReason(g) != null)])) as Record<
+      Object.fromEntries(KINDS.map(({ id }) => [id, byKind[id].filter((g) => watchlistSection(g) != null)])) as Record<
         Kind,
         Game[]
       >,
@@ -225,12 +231,22 @@ export default function App() {
     () => Object.fromEntries(KINDS.map(({ id }) => [id, wishes.filter((w) => w.kind === id)])) as Record<Kind, Wish[]>,
     [wishes],
   );
-  const items = byKind[kind];
+  // «Mi lista» de Series y Pelis: todo menos lo que vive en la Watchlist («Próximamente» y «Viendo»).
+  const libraryByKind = useMemo(
+    () =>
+      Object.fromEntries(
+        KINDS.map(({ id }) => [id, hasWatchlist(id) ? byKind[id].filter((g) => !inWatchlistOnly(g)) : byKind[id]]),
+      ) as Record<Kind, Game[]>,
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+    [byKind],
+  );
+  const items = libraryByKind[kind];
   const wished = wishesByKind[kind];
   const hasWishTab = hasWish(kind);
   const activeTab = tabOf(kind);
-  const libraryLabel = kind === "serie" ? "En curso" : kind === "pelicula" ? "Mi lista" : "Biblioteca";
-  const wishLabel = kind === "juego" ? "Deseados" : "Mi lista";
+  const libraryLabel = kind === "juego" ? "Biblioteca" : "Mi lista";
+  // En series, «Mi lista» es ahora la biblioteca: las series deseadas pasan a llamarse «Deseadas».
+  const wishLabel = kind === "juego" ? "Deseados" : "Deseadas";
 
   const view = `${kind}:${activeTab}`;
   useEffect(() => {
@@ -260,17 +276,17 @@ export default function App() {
           ))}
         </div>
         <nav>
+          {hasWatchlist(kind) && (
+            <button className={activeTab === "watchlist" ? "active" : ""} onClick={() => setTab("watchlist")}>
+              Watchlist <span className="count">{watchlistByKind[kind].length}</span>
+            </button>
+          )}
           <button className={activeTab === "biblioteca" ? "active" : ""} onClick={() => setTab("biblioteca")}>
             {libraryLabel} <span className="count">{items.length}</span>
           </button>
           {hasWishTab && (
             <button className={activeTab === "deseados" ? "active" : ""} onClick={() => setTab("deseados")}>
               {wishLabel} <span className="count">{wished.length}</span>
-            </button>
-          )}
-          {hasWatchlist(kind) && (
-            <button className={activeTab === "watchlist" ? "active" : ""} onClick={() => setTab("watchlist")}>
-              Watchlist <span className="count">{watchlistByKind[kind].length}</span>
             </button>
           )}
         </nav>
@@ -332,11 +348,11 @@ export default function App() {
                   <div className="copilot-view">
                     <Library
                       kind={k}
-                      games={own}
+                      games={libraryByKind[k]}
                       onChanged={reload}
                       onItemChanged={reloadOne}
                       onError={setError}
-                      openRequest={openReq[k] ?? null}
+                      openRequest={openReq[`${k}:biblioteca`] ?? null}
                     />
                     <Copilot kind={k} onChanged={reload} />
                   </div>
@@ -350,6 +366,7 @@ export default function App() {
                     onChanged={reload}
                     onItemChanged={reloadOne}
                     onError={setError}
+                    openRequest={openReq[`${k}:watchlist`] ?? null}
                     watchlist
                   />
                 </Pane>
