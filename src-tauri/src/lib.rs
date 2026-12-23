@@ -24,6 +24,7 @@ mod playing;
 mod psn;
 mod sources;
 mod steam;
+mod throttle;
 mod tmdb;
 mod trailers;
 mod ubisoft;
@@ -3091,6 +3092,16 @@ async fn search_trailer(
     platform: &str,
     external_id: &str,
 ) -> AppResult<TrailerView> {
+    search_trailer_with(state, platform, external_id, true).await
+}
+
+/// Con `web` a false solo vale el tráiler oficial de la ficha (no gasta cuota de la IA).
+async fn search_trailer_with(
+    state: &AppState,
+    platform: &str,
+    external_id: &str,
+    web: bool,
+) -> AppResult<TrailerView> {
     let item = lookup_item(&state.db, platform, external_id)?;
     let kind = kinds::kind_of(platform);
     let manual = item.trailer_url.is_some() && state.db.trailer_is_manual(platform, external_id)?;
@@ -3100,7 +3111,7 @@ async fn search_trailer(
         official_trailer(state, kind, item.meta.as_ref()).await
     };
     // Sin IA configurada (o sin clave) cuenta como «sin búsqueda web»: el oficial se guarda igual.
-    let engine = engine(&state.db).ok().filter(|e| e.can_search());
+    let engine = engine(&state.db).ok().filter(|e| web && e.can_search());
     let Some(engine) = engine else {
         let Some(url) = official else {
             return Err(AppError::Invalid(
@@ -3176,16 +3187,32 @@ struct RefreshReport {
 
 /// Actualiza de una vez todo lo de un título: ficha y portada, dónde verlo, tráiler y fecha de salida.
 /// Cada paso es independiente: si uno falla, los demás siguen.
+/// `bulk`: viene de «Actualizar» con varias fichas seleccionadas. Entonces no se busca el tráiler en
+/// la web, que gasta la cuota diaria de la IA (Gemini) en pocas fichas; se usa el oficial de la ficha.
 #[tauri::command]
 async fn refresh_item(
     state: State<'_, AppState>,
     platform: String,
     external_id: String,
+    bulk: Option<bool>,
 ) -> AppResult<RefreshReport> {
-    refresh(&state, &platform, &external_id).await
+    if bulk == Some(true) {
+        refresh_with(&state, &platform, &external_id, false).await
+    } else {
+        refresh(&state, &platform, &external_id).await
+    }
 }
 
 async fn refresh(state: &AppState, platform: &str, external_id: &str) -> AppResult<RefreshReport> {
+    refresh_with(state, platform, external_id, true).await
+}
+
+async fn refresh_with(
+    state: &AppState,
+    platform: &str,
+    external_id: &str,
+    web: bool,
+) -> AppResult<RefreshReport> {
     let (platform, external_id) = (platform.to_owned(), external_id.to_owned());
     let kind = kinds::kind_of(&platform);
     let mut report = RefreshReport {
@@ -3292,7 +3319,16 @@ async fn refresh(state: &AppState, platform: &str, external_id: &str) -> AppResu
     }
 
     // 3. Dónde verlo (series y películas).
-    if kind != kinds::GAME {
+    // Sin clave o sin ficha de TMDB, dónde verlo y los capítulos salen de la búsqueda web de la IA:
+    // en masa no se hace, por la cuota diaria de Gemini (dos búsquedas por serie).
+    let tmdb_ready =
+        state.db.get_setting(KEY_TMDB)?.is_some() && meta.as_ref().is_some_and(|m| m.igdb_id > 0);
+    let skip_ai = !web && !tmdb_ready && search_available(&state.db)?;
+    if kind != kinds::GAME && skip_ai {
+        report
+            .missing
+            .push("dónde verlo (sin ficha de TMDB: búscalo desde su ficha)".into());
+    } else if kind != kinds::GAME {
         let tmdb_id = meta.as_ref().map(|m| m.igdb_id);
         let year = meta.as_ref().and_then(|m| m.release_year);
         match update_watch(
@@ -3327,7 +3363,11 @@ async fn refresh(state: &AppState, platform: &str, external_id: &str) -> AppResu
             Err(e) => report.missing.push(format!("duración ({e})")),
         }
     }
-    if kind == kinds::SERIES && !item.is_wish {
+    if kind == kinds::SERIES && !item.is_wish && skip_ai {
+        report
+            .missing
+            .push("temporadas y capítulos (sin ficha de TMDB: búscalos desde su ficha)".into());
+    } else if kind == kinds::SERIES && !item.is_wish {
         let tmdb_id = meta.as_ref().map(|m| m.igdb_id);
         let year = meta.as_ref().and_then(|m| m.release_year);
         match update_episodes(state, &platform, &external_id, tmdb_id, &item.title, year).await {
@@ -3341,7 +3381,8 @@ async fn refresh(state: &AppState, platform: &str, external_id: &str) -> AppResu
 
     // 4. Tráiler y fecha de salida. Sin búsqueda web, al menos la fecha de la ficha.
     let exact = meta.as_ref().and_then(|m| m.release_date.clone());
-    if search_available(&state.db)? {
+    let web = web && search_available(&state.db)?;
+    if web {
         match search_trailer(state, &platform, &external_id).await {
             Ok(t) => {
                 if t.url.is_some() {
@@ -3365,8 +3406,11 @@ async fn refresh(state: &AppState, platform: &str, external_id: &str) -> AppResu
         }
     } else {
         // Sin búsqueda web, al menos el tráiler oficial de la ficha (IGDB o TMDB).
-        match search_trailer(state, &platform, &external_id).await {
+        match search_trailer_with(state, &platform, &external_id, false).await {
             Ok(t) if t.url.is_some() => report.updated.push("tráiler".into()),
+            _ if search_available(&state.db)? => report
+                .missing
+                .push("tráiler (sin tráiler oficial: búscalo desde su ficha)".into()),
             _ => report.missing.push(
                 "tráiler (conecta la búsqueda web (Ollama o Google Gemini) en Ajustes)".into(),
             ),

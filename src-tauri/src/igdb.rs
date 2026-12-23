@@ -329,12 +329,15 @@ pub fn pick_lenient<'a>(
 
 pub struct Igdb {
     token: Mutex<Option<(String, Instant)>>,
+    /// IGDB admite 4 peticiones por segundo y 8 abiertas a la vez; se va un poco por debajo.
+    throttle: crate::throttle::Throttle,
 }
 
 impl Igdb {
     pub fn new() -> Self {
         Self {
             token: Mutex::new(None),
+            throttle: crate::throttle::Throttle::new(4, 6),
         }
     }
 
@@ -459,14 +462,24 @@ impl Igdb {
         body: String,
     ) -> AppResult<String> {
         let token = self.token(http, client_id, secret).await?;
-        let res = http
-            .post("https://api.igdb.com/v4/games")
-            .header("Client-ID", client_id)
-            .bearer_auth(token)
-            .body(body)
-            .send()
-            .await?;
-        match res.status().as_u16() {
+        let send = || async {
+            let _turn = self.throttle.wait().await;
+            let res = http
+                .post("https://api.igdb.com/v4/games")
+                .header("Client-ID", client_id)
+                .bearer_auth(&token)
+                .body(body.clone())
+                .send()
+                .await?;
+            AppResult::Ok((res.status().as_u16(), res.text().await?))
+        };
+        let (mut status, mut text) = send().await?;
+        if status == 429 {
+            // Otra parte de la app pudo pedir a la vez: un segundo y se reintenta una vez.
+            tokio::time::sleep(Duration::from_secs(1)).await;
+            (status, text) = send().await?;
+        }
+        match status {
             401 | 403 => {
                 self.forget_token();
                 Err(AppError::Invalid(
@@ -476,7 +489,10 @@ impl Igdb {
             429 => Err(AppError::Invalid(
                 "IGDB está limitando las peticiones. Prueba en un minuto.".into(),
             )),
-            _ => Ok(res.error_for_status()?.text().await?),
+            200..=299 => Ok(text),
+            _ => Err(AppError::Invalid(format!(
+                "IGDB respondió con un error ({status})."
+            ))),
         }
     }
 }
