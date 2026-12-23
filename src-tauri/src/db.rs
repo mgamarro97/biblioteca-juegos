@@ -2359,7 +2359,7 @@ mod tests {
     fn status_is_validated() {
         let db = Db::open_in_memory().unwrap();
         assert!(db.set_status("steam", "1", Some("inventado")).is_err());
-        // En emisión ya no existe para series: pasa a «Viendo». En juegos sigue siendo «como servicio».
+        // En emisión ya no existe para series: pasa a «Viendo». En juegos sigue siendo «pozo de horas».
         assert_eq!(
             status_for("manual_serie", Some("live_service".into())).as_deref(),
             Some("jugando")

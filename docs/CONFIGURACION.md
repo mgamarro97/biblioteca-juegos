@@ -233,7 +233,7 @@ Formato que entiende:
 | Verde | Completado (y el año de la hoja pasa a ser el año de completado) |
 | Amarillo | En curso |
 | Naranja | Abandonado |
-| Azul claro | Juego como servicio |
+| Azul claro | Pozo de horas |
 | Sin color | Pendiente |
 
 - Si la nota dice "PLATINO" o "AL 100%", el juego queda como "Completado al 100%".
