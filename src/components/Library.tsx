@@ -21,6 +21,7 @@ import {
   watchedYear,
   Game,
   inBacklog,
+  PENDING_STATUSES,
   showsWatchOnCard,
   Kind,
   KINDS,
@@ -36,11 +37,12 @@ import {
   watchSummary,
   watchlistDate,
   watchlistSection,
+  inWatchlistOnly,
   announcedEpisode,
   Key,
 } from "../api";
 import Cover, { CoverRating } from "./Cover";
-import { EarlyAccessBadge, ReleaseLabel } from "./Trailer";
+import { EarlyAccessBadge, hasReleaseBand, ReleaseBand, ReleaseLabel } from "./Trailer";
 import GameDetail from "./GameDetail";
 import { InTopbar, PlusButton } from "./Topbar";
 import { useViewActiveRef } from "./KeepAlive";
@@ -90,9 +92,9 @@ interface Props {
   openRequest?: { id: string } | null;
   /** Pestaña Watchlist: lo que llega pronto arriba y lo pendiente debajo; sin añadir ni asistente. */
   watchlist?: boolean;
-  /** Todos los elementos de la categoría: la ficha abierta sigue abierta aunque, al cambiar su estado, la
-   * tarjeta pase a la otra pestaña (Watchlist ↔ Mi lista). */
-  all?: Game[];
+  /** Juegos: pestaña «Pendientes» (pendientes, en pausa y de tienda sin estado ni horas). Sin ella, la
+   * Biblioteca enseña el resto. */
+  pending?: boolean;
 }
 
 /** Clave de la sección de películas pendientes (los años usan su número o «sin»). */
@@ -115,15 +117,27 @@ const SERIE_ORDER: (Status | typeof SIN_ESTADO)[] = [
 
 export default function Library({
   kind,
-  games,
+  games: all,
   onChanged,
   onItemChanged,
   onError,
   openRequest = null,
   watchlist = false,
-  all,
+  pending = false,
 }: Props) {
   const isGame = kind === "juego";
+  // Cada categoría se reparte entre dos pestañas: juegos entre la Biblioteca y «Pendientes»; series y pelis
+  // entre la Watchlist y «Mi lista». La ficha abierta se busca en todos, así no se cierra cuando cambias el
+  // estado y la tarjeta pasa a la otra pestaña.
+  const games = useMemo(
+    () =>
+      isGame
+        ? all.filter((g) => inBacklog(g) === pending)
+        : watchlist
+          ? all.filter((g) => watchlistSection(g) != null)
+          : all.filter((g) => !inWatchlistOnly(g)),
+    [all, isGame, pending, watchlist],
+  );
   // Sección de cada tarjeta. En la Watchlist: «Próximamente», «Viendo» y «Pendientes». En «Mi lista» (ahí ya
   // no llega lo de «Próximamente» ni lo que estás viendo): series por estado; películas pendientes, «Por
   // ver»; si no, su año.
@@ -181,12 +195,13 @@ export default function Library({
       )}
     </InTopbar>
   );
-  const mem = (name: string) => `${kind}:${watchlist ? "watchlist" : "lista"}:${name}`;
+  const mem = (name: string) => `${kind}:${watchlist ? "watchlist" : pending ? "pendientes" : "lista"}:${name}`;
   const foldKey = `plegados-${kind}${watchlist ? "-watchlist" : ""}`;
-  // «Pendientes» (el antiguo Backlog): solo juegos sin empezar o de tienda sin estado ni horas.
-  const [pendingOnly, setPendingOnly] = useRemembered<boolean>(mem("pendientes"), false);
-  const backlog = isGame && pendingOnly;
-  const pendingCount = useMemo(() => (isGame ? games.filter(inBacklog).length : 0), [games, isGame]);
+  // Estados que tienen sentido en esta pestaña: en juegos, Pendiente y En pausa solo en «Pendientes».
+  const statuses = useMemo(
+    () => statusesFor(kind).filter((s) => !isGame || PENDING_STATUSES.includes(s) === pending),
+    [kind, isGame, pending],
+  );
   const [query, setQuery] = useRemembered(mem("query"), "");
   // Filtros de casillas: se guarda lo desmarcado; vacío = todo marcado.
   const [platform, setPlatform] = useRemembered<string[]>(mem("platformOff"), []);
@@ -273,22 +288,21 @@ export default function Library({
         passes(status, g.status ? [g.status] : [], NONE) &&
         (availOnly.length === 0 || availOnly.includes(availability(g))) &&
         (!onlyInstalled || launchTarget(g, installed) != null) &&
-        (!minRating || (g.meta?.rating ?? -1) >= minRating * 10) &&
-        (!backlog || inBacklog(g)),
+        (!minRating || (g.meta?.rating ?? -1) >= minRating * 10),
     );
     const byTitle = (a: Game, b: Game) =>
       a.title.localeCompare(b.title, "es", { sensitivity: "base" });
     const sorted = sortList(list, byTitle);
     // Series (por estado) y películas (por año) van en secciones; dentro, el orden elegido.
     // Antes van las que aún no se han estrenado («Próximamente») y las películas pendientes («Por ver»).
-    if (isGame || backlog) return sorted;
+    if (isGame) return sorted;
     // «Próximamente» va siempre por fecha de estreno, sea cual sea el orden elegido.
     return sorted.sort(
       (a, b) =>
         sectionRank(b) - sectionRank(a) ||
         (sectionOf(a) === PROXIMAMENTE ? compareRelease(watchlistDate(a), watchlistDate(b)) : 0),
     );
-  }, [games, query, platform, consoleF, service, status, sort, reversed, minRating, avail, installed, isGame, backlog]);
+  }, [games, query, platform, consoleF, service, status, sort, reversed, minRating, avail, installed, isGame]);
 
   // A igualdad, siempre por título de la A a la Z.
   function sortList(list: Game[], byTitle: (a: Game, b: Game) => number): Game[] {
@@ -310,7 +324,7 @@ export default function Library({
     }
   }
 
-  const sections = !isGame && !backlog;
+  const sections = !isGame;
   const sectionLabel = (key: string) =>
     key === PROXIMAMENTE
       ? "Próximamente"
@@ -408,7 +422,7 @@ export default function Library({
     [onItemChanged, onError],
   );
   const current =
-    (all ?? games).find((g) => `${g.platform}:${g.externalId}` === selected) ?? null;
+    all.find((g) => `${g.platform}:${g.externalId}` === selected) ?? null;
   const selectedRef = useRef(selected);
   selectedRef.current = selected;
   const hasDetail = current != null;
@@ -564,6 +578,18 @@ export default function Library({
   const willHide = pickedShown.some((g) => !isOwn(g.platform));
   const willDelete = pickedShown.some((g) => isOwn(g.platform));
 
+  if (games.length === 0 && pending && !current) {
+    return (
+      <div className="empty">
+        <p>No tienes juegos pendientes.</p>
+        <p>
+          Aquí salen los juegos que marques como <strong>Pendiente</strong> o <strong>En pausa</strong> y los de tus
+          tiendas que aún no has empezado.
+        </p>
+        {addForm}
+      </div>
+    );
+  }
   if (games.length === 0 && watchlist && !current) {
     return (
       <div className="empty">
@@ -620,19 +646,9 @@ export default function Library({
                 onChange={setService}
               />
             )}
-            {isGame && (
-              <button
-                className={`pending-toggle ${pendingOnly ? "on" : ""}`}
-                aria-pressed={pendingOnly}
-                onClick={() => setPendingOnly(!pendingOnly)}
-                title="Ver solo lo que tienes pendiente (lo que antes era el Backlog)"
-              >
-                Pendientes <span className="count">{pendingCount}</span>
-              </button>
-            )}
             <CheckFilter
               label="Estados"
-              options={[[NONE, "Sin estado"], ...statusesFor(kind).map((s): [string, string] => [s, statusLabel(kind, s)])]}
+              options={[[NONE, "Sin estado"], ...statuses.map((s): [string, string] => [s, statusLabel(kind, s)])]}
               hidden={status}
               onChange={setStatus}
             />
@@ -674,11 +690,10 @@ export default function Library({
             {addForm}
           </div>
         </div>
-        {backlog && (
+        {pending && (
           <p className="hint">
-            Pendientes del Excel o marcados como pendientes, y juegos de tus
-            tiendas sin estado ni horas. Al cambiar el estado o jugar, salen de
-            aquí.
+            Juegos pendientes o en pausa, y los de tus tiendas sin estado ni horas. Al cambiarles el estado o
+            jugarlos, pasan a la Biblioteca.
           </p>
         )}
         <p className="summary">
@@ -849,6 +864,8 @@ const GameCard = memo(function GameCard({
   // Capítulo anunciado de lo que llevas al día (o terminaste): misma franja que la temporada nueva.
   const episodeDate =
     kind === "serie" ? newEpisodeDate(g, step?.kind === "uptodate" ? step.date : step ? null : announcedEpisode(g)) : null;
+  // Lo que aún no se ha estrenado, con la misma franja; si ya hay capítulo o temporada anunciados, mandan esos.
+  const releaseBand = !episodeDate && !announced && hasReleaseBand(g.releaseDate, kind, g.earlyAccess);
   return (
     <div className="card-wrap">
       {onNextEpisode && step && step.kind !== "uptodate" && (
@@ -918,6 +935,7 @@ const GameCard = memo(function GameCard({
               </span>
             )
           )}
+          {releaseBand && <ReleaseBand date={g.releaseDate!} kind={kind} />}
         </div>
         <div className="card-body">
           <span className="title" title={g.title}>
@@ -938,18 +956,21 @@ const GameCard = memo(function GameCard({
             )}
             {isGame && <span>{formatHours(effectiveMinutes(g))}</span>}
           </span>
-          {g.status && (
+          {/* En juegos el estado ya lo dice la pestaña; se ve en la ficha. */}
+          {g.status && !isGame && (
             <span className={`status s-${g.status}`}>
               {statusLabel(kind, g.status)}
               {g.completedYear ? ` · ${g.completedYear}` : ""}
             </span>
           )}
-          <ReleaseLabel
-            date={g.releaseDate}
-            kind={kind}
-            earlyAccess={g.earlyAccess}
-            compact
-          />
+          {!releaseBand && (
+            <ReleaseLabel
+              date={g.releaseDate}
+              kind={kind}
+              earlyAccess={g.earlyAccess}
+              compact
+            />
+          )}
           {step?.kind === "uptodate" && g.status !== "al_dia" && (
             <span className="up-to-date" title="Has visto todo lo emitido">
               Al día

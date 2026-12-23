@@ -66,6 +66,8 @@ const SAMPLE: State = {
     { ...sample("steam", "2868840", "Slay the Spire 2", 1260, "jugando", null, []), earlyAccess: true, lastPlayed: daysAgo(1) },
     sample("manual", "nier automata", "NieR: Automata", 2085, "jugando", null, []),
     sample("manual", "alan wake 2", "Alan Wake 2", 0, "sin_empezar", null, []),
+    // En pausa: sale en la pestaña «Pendientes», no en la Biblioteca.
+    sample("manual", "death stranding", "Death Stranding", 720, "en_pausa", null, []),
     // El original de 2005: el remake de 2023 en Deseados no sale como «Ya en tu biblioteca».
     { ...sample("steam", "254700", "Resident Evil 4", 1200, "completado", 2015, []), releaseDate: "2005-01-11" },
     { ...sample("steam", "1903340", "Clair Obscur: Expedition 33", 1700, "jugando", null, []), lastPlayed: daysAgo(2) },
@@ -91,7 +93,7 @@ const SAMPLE: State = {
     serie("andor", "Andor", "en_pausa", 1, 9, [12, 12], true, null),
     // Al día con lo emitido y esperando el próximo capítulo: sale en la Watchlist.
     serie("mashle", "Mashle", "al_dia", 2, 12, [12, 12], false, inDays(23), [12, 24]),
-    // Serie nueva aún por estrenar: Watchlist, junto a las películas que llegan pronto.
+    // Serie nueva aún por estrenar: Watchlist, con la fecha en la franja de la portada.
     { ...sample("manual_serie", "the wanted man", "The Wanted Man", 0, "sin_empezar", null, []), releaseDate: inDays(19) },
     // Pendiente y abandonada, para ver todas las secciones por estado.
     serie("shogun", "Shōgun", "sin_empezar", 1, 0, [10], true, null),

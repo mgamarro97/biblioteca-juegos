@@ -54,7 +54,8 @@ No lanza ni instala juegos. Todo se guarda en local, en una base SQLite dentro d
 - **Quitar varios de golpe**: en la biblioteca y el backlog, «Seleccionar» (o Ctrl+clic en una tarjeta) marca tarjetas; Mayús+clic marca un tramo y «Marcar todo lo que se ve» toma lo filtrado. Una barra abajo permite **cambiarles el estado** a la vez (al darlos por completados se pone el año actual a los que no tenían) o quitarlos tras confirmar, con las mismas reglas que de uno en uno. **Actualizar** pone al día todas las fichas marcadas como «Actualizar todo» de cada ficha, con barra de progreso, sin pasar de los límites de IGDB (4 peticiones por segundo) y TMDB; en masa el tráiler es solo el oficial de la ficha, y dónde verlo y los capítulos solo salen de TMDB, para no gastar la cuota diaria de la búsqueda web.
 
 **Pendientes y deseados**
-- Filtro **Pendientes** en la Biblioteca de juegos (lo que antes era la pestaña Backlog): juegos sin empezar y de tienda sin estado ni horas.
+- Pestaña **Pendientes** en Juegos, junto a la Biblioteca: los juegos pendientes o en pausa y los de tienda sin estado ni horas. Salen de la Biblioteca y vuelven a ella al cambiarles el estado o jugarlos.
+- En las tarjetas de juegos ya no sale la medalla del estado: se ve en la ficha.
 - **Deseados** de Steam y propios, con los precios más bajos de **gg.deals** en tienda oficial y en keyshop, el mínimo histórico, y un **!** en los juegos de PC que no están en Steam.
 - Cada deseado tiene su **ficha** (tráileres, nota, descripción, tienda y precio o dónde verla, fecha de salida y
   duración de HowLongToBeat) y la lista se ordena por prioridad, nota, precio, fecha de lanzamiento, nombre o última
@@ -186,7 +187,7 @@ puede llevar su consola; si la ficha es de una sola consola se pone sola.
 - Solo se leen las hojas cuyo nombre es un año (2019, 2020…).
 - Columna A: juego. Columna B: horas de ese año. Columna C: notas.
 - El color de fondo del juego es el estado: verde completado, amarillo en curso, naranja abandonado,
-  azul claro juego como servicio, sin color pendiente.
+  azul claro pozo de horas, sin color pendiente.
 - Un juego en verde toma como año de completado el nombre de la hoja. Si la nota dice "PLATINO" o "AL 100%",
   queda como "Completado al 100%".
 - Si un juego aparece en varios años, se suman las horas y manda el estado del último año.
