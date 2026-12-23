@@ -15,7 +15,6 @@ import {
   nextStep,
   shortDate,
   announcedSeason,
-  isUpcoming,
   announcedLabel,
   newEpisodeLabel,
   newEpisodeDate,
@@ -37,7 +36,9 @@ import {
   watchServices,
   watchSummary,
   watchlistDate,
-  watchlistReason,
+  watchlistSection,
+  inWatchlistOnly,
+  announcedEpisode,
   Key,
 } from "../api";
 import Cover, { CoverRating } from "./Cover";
@@ -114,35 +115,6 @@ const SERIE_ORDER: (Status | typeof SIN_ESTADO)[] = [
   SIN_ESTADO,
 ];
 
-/** Fecha del próximo capítulo anunciado de una serie que llevas al día o tienes terminada. */
-function announcedEpisode(g: Game): string | null {
-  if (g.kind !== "serie" || g.status === "abandonado") return null;
-  const date = g.episodes?.nextAirDate;
-  if (!date || !isUpcoming(date)) return null;
-  const caughtUp =
-    g.status === "completado" ||
-    g.status === "completado_100" ||
-    g.status === "al_dia" ||
-    nextStep(g).kind === "uptodate";
-  return caughtUp ? date : null;
-}
-
-/** Serie con temporada nueva anunciada, o al día o terminada con capítulo anunciado (salvo abandonadas):
- * va a «Próximamente» aunque tenga año. */
-const announcedSerie = (g: Game) => g.kind === "serie" && (announcedSeason(g) != null || announcedEpisode(g) != null);
-
-/** Fecha de estreno para ordenar «Próximamente»: la del próximo capítulo, la de la temporada anunciada o la
- * del título. */
-function premiereDate(g: Game): string | null {
-  if (g.kind === "serie" && announcedSerie(g)) return announcedEpisode(g) ?? announcedSeason(g)?.airDate ?? null;
-  return isUpcoming(g.releaseDate) ? (g.releaseDate ?? null) : null;
-}
-
-/** Por fecha de estreno, de la más cercana a la más lejana (solo mes o año = su último día); sin fecha, al final. */
-function byPremiere(a: Game, b: Game): number {
-  return compareRelease(premiereDate(a), premiereDate(b));
-}
-
 export default function Library({
   kind,
   games: all,
@@ -154,15 +126,27 @@ export default function Library({
   pending = false,
 }: Props) {
   const isGame = kind === "juego";
-  // Los juegos se reparten entre la Biblioteca y «Pendientes»; la ficha abierta se busca en todos, así no se
-  // cierra cuando cambias el estado y el juego pasa a la otra pestaña.
-  const games = useMemo(() => (isGame ? all.filter((g) => inBacklog(g) === pending) : all), [all, isGame, pending]);
-  // Sección de cada tarjeta: series con temporada anunciada y títulos sin año aún por estrenar,
-  // «Próximamente»; las demás series, por estado; películas pendientes, «Por ver»; si no, su año.
+  // Cada categoría se reparte entre dos pestañas: juegos entre la Biblioteca y «Pendientes»; series y pelis
+  // entre la Watchlist y «Mi lista». La ficha abierta se busca en todos, así no se cierra cuando cambias el
+  // estado y la tarjeta pasa a la otra pestaña.
+  const games = useMemo(
+    () =>
+      isGame
+        ? all.filter((g) => inBacklog(g) === pending)
+        : watchlist
+          ? all.filter((g) => watchlistSection(g) != null)
+          : all.filter((g) => !inWatchlistOnly(g)),
+    [all, isGame, pending, watchlist],
+  );
+  // Sección de cada tarjeta. En la Watchlist: «Próximamente», «Viendo» y «Pendientes». En «Mi lista» (ahí ya
+  // no llega lo de «Próximamente» ni lo que estás viendo): series por estado; películas pendientes, «Por
+  // ver»; si no, su año.
   const sectionOf = (g: Game) => {
-    if (watchlist) return watchlistReason(g) === "pendiente" ? POR_VER : PROXIMAMENTE;
+    if (watchlist) {
+      const w = watchlistSection(g);
+      return w === "proximamente" ? PROXIMAMENTE : w === "viendo" ? "jugando" : POR_VER;
+    }
     const year = watchedYear(g);
-    if (announcedSerie(g) || (year == null && isUpcoming(g.releaseDate))) return PROXIMAMENTE;
     if (kind === "serie") return g.status ?? SIN_ESTADO;
     if (kind === "pelicula" && g.status === "sin_empezar") return POR_VER;
     return String(year ?? "sin");
@@ -171,6 +155,7 @@ export default function Library({
   // (Viendo, Pendiente, Terminada y el resto) y, en películas, los años del más reciente al más antiguo.
   const sectionRank = (g: Game) => {
     const s = sectionOf(g);
+    if (watchlist) return s === PROXIMAMENTE ? 3 : s === "jugando" ? 2 : 1;
     if (s === PROXIMAMENTE) return 2e9;
     if (s === POR_VER) return 1e9;
     if (kind === "serie") {
@@ -315,11 +300,7 @@ export default function Library({
     return sorted.sort(
       (a, b) =>
         sectionRank(b) - sectionRank(a) ||
-        (sectionOf(a) === PROXIMAMENTE
-          ? watchlist
-            ? compareRelease(watchlistDate(a), watchlistDate(b))
-            : byPremiere(a, b)
-          : 0),
+        (sectionOf(a) === PROXIMAMENTE ? compareRelease(watchlistDate(a), watchlistDate(b)) : 0),
     );
   }, [games, query, platform, consoleF, service, status, sort, reversed, minRating, avail, installed, isGame]);
 
@@ -597,7 +578,7 @@ export default function Library({
   const willHide = pickedShown.some((g) => !isOwn(g.platform));
   const willDelete = pickedShown.some((g) => isOwn(g.platform));
 
-  if (games.length === 0 && pending) {
+  if (games.length === 0 && pending && !current) {
     return (
       <div className="empty">
         <p>No tienes juegos pendientes.</p>
@@ -609,18 +590,19 @@ export default function Library({
       </div>
     );
   }
-  if (games.length === 0 && watchlist) {
+  if (games.length === 0 && watchlist && !current) {
     return (
       <div className="empty">
         <p>Tu watchlist está vacía.</p>
         <p>
-          Aquí salen los estrenos que esperas{kind === "serie" ? ", las series con capítulos nuevos que no estás viendo" : ""} y
-          lo que marques como <strong>Pendiente</strong>.
+          Aquí salen los estrenos que esperas
+          {kind === "serie" ? ", las series con capítulos nuevos anunciados, las que estás viendo" : ""} y lo que
+          marques como <strong>Pendiente</strong>.
         </p>
       </div>
     );
   }
-  if (games.length === 0) {
+  if (games.length === 0 && !current) {
     return (
       <div className="empty">
         <p>No hay nada aquí todavía.</p>

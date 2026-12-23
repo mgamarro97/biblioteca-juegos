@@ -19,14 +19,14 @@ No lanza ni instala juegos. Todo se guarda en local, en una base SQLite dentro d
 - Nombre editable a mano desde la ficha (✎).
 - Estado **Al día** en series: vista entera hasta lo emitido y a la espera de capítulos nuevos (siguen los avisos y el
   +1 la devuelve a Viendo).
-- Pestaña **Watchlist** en Series y Pelis: en «Próximamente», por fecha, lo que aún no se ha estrenado y las series con
-  capítulos o temporada nueva anunciados que no estás viendo (al día, terminadas, en pausa o sin estado); debajo, en
-  «Pendientes», lo marcado como Pendiente. Las abandonadas no salen.
-- Series agrupadas en secciones por estado (Viendo, Al día, Pendiente, Terminada, En pausa, Abandonada) y películas por año,
-  todas plegables. Las series no tienen estado «En emisión» (lo antiguo cuenta como Viendo). Arriba del todo, en «Próximamente» y ordenadas por
-  fecha de estreno, las series con temporada nueva anunciada (sea cual sea su estado, salvo abandonadas), las que llevas al día o
-  tienes terminadas y tienen capítulo nuevo anunciado, y lo que aún no
-  se ha estrenado y no tiene año; en películas, después van las pendientes en «Por ver».
+- Series y Pelis empiezan por la pestaña **Watchlist**: arriba, en «Próximamente» y por fecha, lo que aún no se ha
+  estrenado y las series con temporada nueva o capítulo nuevo anunciados (salvo las que estás viendo con capítulos por
+  ver); luego, en series, las que estás **Viendo**; y debajo, en «Pendientes», lo marcado como Pendiente. Las abandonadas
+  no salen.
+- **Mi lista** (en series antes «En curso») tiene todo lo demás: series agrupadas por estado (Al día, Pendiente,
+  Terminada, En pausa, Abandonada) y películas pendientes en «Por ver» y luego por año, todo plegable. Lo de
+  «Próximamente» y lo que estás viendo ya no sale aquí, sino en la Watchlist. Las series deseadas están en **Deseadas**.
+  Las series no tienen estado «En emisión» (lo antiguo cuenta como Viendo).
 - Portadas y fichas de IGDB (juegos) y TMDB (series y películas), con dónde verlas en streaming. Las series y
   películas cuyo nombre no coincide exactamente (por ejemplo, escrito en inglés) se proponen con las 3 fichas más
   parecidas para elegir con un clic.
