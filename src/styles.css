@@ -657,6 +657,8 @@ details.section { padding: 12px 16px; margin-bottom: 10px; }
 .bulk-bar button.danger { align-self: center; }
 .bulk-bar .bulk-warn { color: var(--muted); font-size: 13px; flex: 1 1 260px; }
 .bulk-bar button.link { background: none; border: none; color: var(--accent); margin-left: auto; }
+.bulk-bar .bulk-progress { display: inline-flex; align-items: center; gap: 8px; color: var(--muted); font-size: 13px; }
+.bulk-bar .bulk-progress progress { width: 160px; height: 8px; accent-color: var(--kind); }
 
 /* Candidatos de ficha para series y películas sin coincidencia exacta. */
 .pending-meta-title { margin: 14px 0 4px; font-size: 13px; color: var(--muted); font-weight: 600; }

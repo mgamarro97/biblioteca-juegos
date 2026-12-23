@@ -217,6 +217,8 @@ pub fn parse_providers(body: &str, tmdb_id: i64, country: &str, now: i64) -> App
 
 pub struct Tmdb {
     genres: Mutex<HashMap<&'static str, HashMap<i64, String>>>,
+    /// TMDB corta hacia 40-50 peticiones por segundo y 20 conexiones: se queda bastante por debajo.
+    throttle: crate::throttle::Throttle,
 }
 
 fn with_auth(req: reqwest::RequestBuilder, key: &str) -> reqwest::RequestBuilder {
@@ -288,7 +290,13 @@ impl Tmdb {
     pub fn new() -> Self {
         Self {
             genres: Mutex::new(HashMap::new()),
+            throttle: crate::throttle::Throttle::new(20, 8),
         }
+    }
+
+    async fn send(&self, req: reqwest::RequestBuilder) -> reqwest::Result<reqwest::Response> {
+        let _turn = self.throttle.wait().await;
+        req.send().await
     }
 
     async fn genres(
@@ -307,7 +315,7 @@ impl Tmdb {
         }
         let req = with_auth(http.get(format!("{API}/genre/{path}/list")), key)
             .query(&[("language", "es-ES")]);
-        let map: HashMap<i64, String> = match req.send().await {
+        let map: HashMap<i64, String> = match self.send(req).await {
             Ok(res) if res.status().is_success() => res
                 .json::<GenreList>()
                 .await
@@ -333,12 +341,11 @@ impl Tmdb {
         country: &str,
     ) -> AppResult<WatchInfo> {
         let path = path_for(kind)?;
-        let res = with_auth(
+        let req = with_auth(
             http.get(format!("{API}/{path}/{tmdb_id}/watch/providers")),
             key,
-        )
-        .send()
-        .await?;
+        );
+        let res = self.send(req).await?;
         if res.status().as_u16() == 401 {
             return Err(AppError::Invalid(
                 "TMDB rechazó la clave. Revísala en Ajustes.".into(),
@@ -361,10 +368,9 @@ impl Tmdb {
         tmdb_id: i64,
     ) -> AppResult<Option<String>> {
         let path = path_for(kind)?;
-        let res = with_auth(http.get(format!("{API}/{path}/{tmdb_id}/videos")), key)
-            .query(&[("language", "es-ES"), ("include_video_language", "es,en")])
-            .send()
-            .await?;
+        let req = with_auth(http.get(format!("{API}/{path}/{tmdb_id}/videos")), key)
+            .query(&[("language", "es-ES"), ("include_video_language", "es,en")]);
+        let res = self.send(req).await?;
         if res.status().as_u16() == 401 {
             return Err(AppError::Invalid(
                 "TMDB rechazó la clave. Revísala en Ajustes.".into(),
@@ -382,9 +388,8 @@ impl Tmdb {
         tmdb_id: i64,
     ) -> AppResult<Option<f64>> {
         let path = path_for(kind)?;
-        let res = with_auth(http.get(format!("{API}/{path}/{tmdb_id}")), key)
-            .send()
-            .await?;
+        let req = with_auth(http.get(format!("{API}/{path}/{tmdb_id}")), key);
+        let res = self.send(req).await?;
         match res.status().as_u16() {
             401 => Err(AppError::Invalid(
                 "TMDB rechazó la clave. Revísala en Ajustes.".into(),
@@ -403,10 +408,9 @@ impl Tmdb {
         key: &str,
         tmdb_id: i64,
     ) -> AppResult<crate::episodes::EpisodeGuide> {
-        let res = with_auth(http.get(format!("{API}/tv/{tmdb_id}")), key)
-            .query(&[("language", "es-ES")])
-            .send()
-            .await?;
+        let req =
+            with_auth(http.get(format!("{API}/tv/{tmdb_id}")), key).query(&[("language", "es-ES")]);
+        let res = self.send(req).await?;
         if res.status().as_u16() == 401 {
             return Err(AppError::Invalid(
                 "TMDB rechazó la clave. Revísala en Ajustes.".into(),
@@ -430,7 +434,7 @@ impl Tmdb {
             ("language", language),
             ("include_adult", "false"),
         ]);
-        let res = req.send().await?;
+        let res = self.send(req).await?;
         match res.status().as_u16() {
             401 => Err(AppError::Invalid(
                 "TMDB rechazó la clave. Revísala en Ajustes.".into(),

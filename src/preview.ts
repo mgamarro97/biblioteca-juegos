@@ -1152,8 +1152,8 @@ export async function previewInvoke<T>(cmd: string, args: Args = {}): Promise<T>
       return r(actions.map((a) => ({ summary: a.summary, ok: true, detail: "(vista previa: en la app busca la ficha en TMDB o IGDB)" })));
     }
     case "refresh_item": {
-      // Simula la espera para ver el indicador y el aviso del resultado.
-      await new Promise((ok) => setTimeout(ok, 1500));
+      // Simula la espera para ver el indicador y el aviso del resultado (en masa, más corta).
+      await new Promise((ok) => setTimeout(ok, args.bulk ? 700 : 1500));
       const g = s.games.find((x) => x.platform === args.platform && x.externalId === args.externalId);
       const updated = ["ficha", "portada", ...(g?.kind === "juego" ? ["duración (HowLongToBeat)"] : ["dónde verlo"])];
       return r({ updated, missing: ["tráiler"], suggestedTitle: null });
