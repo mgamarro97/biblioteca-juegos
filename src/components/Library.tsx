@@ -90,6 +90,9 @@ interface Props {
   openRequest?: { id: string } | null;
   /** Pestaña Watchlist: lo que llega pronto arriba y lo pendiente debajo; sin añadir ni asistente. */
   watchlist?: boolean;
+  /** Todos los elementos de la categoría: la ficha abierta sigue abierta aunque, al cambiar su estado, la
+   * tarjeta pase a la otra pestaña (Watchlist ↔ Mi lista). */
+  all?: Game[];
 }
 
 /** Clave de la sección de películas pendientes (los años usan su número o «sin»). */
@@ -118,6 +121,7 @@ export default function Library({
   onError,
   openRequest = null,
   watchlist = false,
+  all,
 }: Props) {
   const isGame = kind === "juego";
   // Sección de cada tarjeta. En la Watchlist: «Próximamente», «Viendo» y «Pendientes». En «Mi lista» (ahí ya
@@ -404,7 +408,7 @@ export default function Library({
     [onItemChanged, onError],
   );
   const current =
-    games.find((g) => `${g.platform}:${g.externalId}` === selected) ?? null;
+    (all ?? games).find((g) => `${g.platform}:${g.externalId}` === selected) ?? null;
   const selectedRef = useRef(selected);
   selectedRef.current = selected;
   const hasDetail = current != null;
@@ -560,7 +564,7 @@ export default function Library({
   const willHide = pickedShown.some((g) => !isOwn(g.platform));
   const willDelete = pickedShown.some((g) => isOwn(g.platform));
 
-  if (games.length === 0 && watchlist) {
+  if (games.length === 0 && watchlist && !current) {
     return (
       <div className="empty">
         <p>Tu watchlist está vacía.</p>
@@ -572,7 +576,7 @@ export default function Library({
       </div>
     );
   }
-  if (games.length === 0) {
+  if (games.length === 0 && !current) {
     return (
       <div className="empty">
         <p>No hay nada aquí todavía.</p>

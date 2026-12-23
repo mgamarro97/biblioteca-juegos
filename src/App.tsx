@@ -349,6 +349,7 @@ export default function App() {
                     <Library
                       kind={k}
                       games={libraryByKind[k]}
+                      all={own}
                       onChanged={reload}
                       onItemChanged={reloadOne}
                       onError={setError}
@@ -363,6 +364,7 @@ export default function App() {
                   <Library
                     kind={k}
                     games={watchlistByKind[k]}
+                    all={own}
                     onChanged={reload}
                     onItemChanged={reloadOne}
                     onError={setError}
