@@ -46,6 +46,7 @@ Lo que ha ido cambiando en Media Tracker, de lo más nuevo a lo más antiguo.
 - **Novedades**: este registro de cambios, en un icono nuevo al lado de Ajustes.
 
 ### Biblioteca
+- Lo que **aún no se ha estrenado** muestra su fecha en la franja de la portada («Estreno · ✦ 6 ene 2027»), igual que las temporadas y capítulos nuevos, en lugar del texto naranja.
 - **Actualizar varias fichas de golpe**: con varias tarjetas seleccionadas, «Actualizar» pone al día ficha, portada, nota, duración, dónde verlo y fecha de todas, con una barra de progreso y botón para parar. Va al ritmo que permiten IGDB y TMDB.
 - La **nota** va ahora sobre la portada, arriba a la derecha, en todas las tarjetas: Biblioteca, Deseados y el inicio. Ya no hace falta ordenar por nota para verla.
 - Nuevo estado **Al día** para series: las has visto enteras y esperas capítulos nuevos. Siguen avisándote de los capítulos nuevos y, si ves uno con el +1, vuelven a «Viendo».

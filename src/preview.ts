@@ -91,7 +91,7 @@ const SAMPLE: State = {
     serie("andor", "Andor", "en_pausa", 1, 9, [12, 12], true, null),
     // Al día con lo emitido y esperando el próximo capítulo: sale en la Watchlist.
     serie("mashle", "Mashle", "al_dia", 2, 12, [12, 12], false, inDays(23), [12, 24]),
-    // Serie nueva aún por estrenar: Watchlist, junto a las películas que llegan pronto.
+    // Serie nueva aún por estrenar: Watchlist, con la fecha en la franja de la portada.
     { ...sample("manual_serie", "the wanted man", "The Wanted Man", 0, "sin_empezar", null, []), releaseDate: inDays(19) },
     // Pendiente y abandonada, para ver todas las secciones por estado.
     serie("shogun", "Shōgun", "sin_empezar", 1, 0, [10], true, null),

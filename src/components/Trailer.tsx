@@ -1,6 +1,6 @@
 import { useEffect, useState } from "react";
 import { useViewActive } from "./KeepAlive";
-import { api, errorText, formatRelease, isUpcoming, Kind, openExternal, Video, youtubeId } from "../api";
+import { api, errorText, formatRelease, isUpcoming, Kind, openExternal, shortDate, Video, youtubeId } from "../api";
 
 /** Visor del tráiler a pantalla casi completa. Se cierra con Esc o pulsando fuera. */
 interface PlayerProps {
@@ -117,6 +117,26 @@ export function ReleaseLabel({ date, kind, earlyAccess, compact }: ReleaseProps)
   return (
     <span className={upcoming ? "release upcoming" : "release"}>
       {verb} {prep} {text}
+    </span>
+  );
+}
+
+/** En las tarjetas, lo que aún no ha salido lleva la fecha en una franja sobre la portada, como la temporada
+ * o el capítulo nuevos. Los juegos en early access no: ya llevan su etiqueta en ese mismo sitio. */
+export function hasReleaseBand(date: string | null | undefined, kind: Kind, earlyAccess?: boolean | null): boolean {
+  return isUpcoming(date) && !(kind === "juego" && earlyAccess);
+}
+
+/** "Estreno · ✦ T1 · 6 ene 2027" (series), "Estreno · ✦ 4 feb 2027", "Lanzamiento · ✦ mar 2027" (juegos). */
+export function ReleaseBand({ date, kind }: { date: string; kind: Kind }) {
+  const label = kind === "juego" ? "Lanzamiento" : "Estreno";
+  const when = shortDate(date);
+  return (
+    <span className="season-band" title={`${kind === "juego" ? "Sale" : "Se estrena"} ${date.split("-").length === 3 ? "el" : "en"} ${formatRelease(date)}`}>
+      <small>{label}</small>
+      <span>
+        <span aria-hidden="true">✦</span> {kind === "serie" ? `T1 · ${when}` : when}
+      </span>
     </span>
   );
 }
