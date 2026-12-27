@@ -12,7 +12,7 @@ No lanza ni instala juegos. Todo se guarda en local, en una base SQLite dentro d
 
 **Overview**
 - Todos los años en una pantalla (📊 Overview), con la misma idea que las hojas del Excel. A la izquierda, cada año con sus horas jugadas, cuántos juegos, pelis, series y animes tiene y un cuadrito de color por título; a la derecha, los títulos del año elegido en cuatro columnas, con el color de su estado, sus horas de ese año y sus temporadas. Al pulsar un título se abre su ficha.
-- **Leer años del Excel** guarda el estado y las horas de cada año sin tocar nada más. Lo posterior sale de la app: el año de completado, las temporadas vistas y, en lo que está en curso, la última partida. Las series con la etiqueta «anime» o de animación van en «Anime y dibujos». Lo pendiente y lo que está en pausa no sale, salvo en los años en que el Excel dice que lo jugaste.
+- **Leer años del Excel** guarda el estado y las horas de cada año sin tocar nada más. Lo posterior sale de la app: el año de completado, las temporadas vistas y, en lo que está en curso, la última partida. Las series con la etiqueta «anime» o de animación van en «Anime y dibujos». No salen años futuros, temporadas ni pelis sin estrenar, ni las temporadas que en el Excel están sin color. Lo pendiente y lo que está en pausa no sale, salvo en los años en que el Excel dice que lo jugaste.
 
 **Biblioteca**
 - Juegos, series y películas en una sola app, con un selector para cambiar de categoría.

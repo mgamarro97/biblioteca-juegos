@@ -39,6 +39,7 @@ Lo que ha ido cambiando en Media Tracker, de lo más nuevo a lo más antiguo.
 ### Overview
 - Nueva pestaña **Overview** con **todos tus años de un vistazo**, como en tu Excel: a la izquierda, las horas y lo que jugaste y viste cada año; a la derecha, los títulos del año que elijas, con el color de su estado.
 - Con **Leer años del Excel** recupera el estado y las **horas de cada año** de tus juegos, sin cambiar nada más de tu biblioteca.
+- En Overview **ya no sale lo que no has empezado**: ni años futuros, ni temporadas o pelis sin estrenar, ni las que en el Excel solo tenías apuntadas para ver. Esas temporadas también dejan de salir como vistas en la ficha.
 
 ### Avisos
 - **Campana de avisos** 🔔 junto a Ajustes: estrenos de tus deseados, capítulos nuevos y bajadas de precio.

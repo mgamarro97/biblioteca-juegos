@@ -1,5 +1,5 @@
-import type { Game, Status, YearLog } from "./api";
-import { seasonNames } from "./api";
+import type { Game, SeasonYear, Status, YearLog } from "./api";
+import { isUpcoming, seasonNames } from "./api";
 
 /** Columnas de «Overview», las mismas que las hojas del Excel. */
 export type Column = "juego" | "pelicula" | "serie" | "anime";
@@ -30,6 +30,12 @@ const SHOWN: Status[] = [...DONE, "jugando", "al_dia", "abandonado", "live_servi
 const isDone = (s: Status | null | undefined) => !!s && DONE.includes(s);
 const isShown = (s: Status | null | undefined): s is Status => !!s && SHOWN.includes(s);
 
+/** Una temporada anunciada que aún no ha empezado a emitirse no se puede haber visto. */
+const isUnaired = (g: Game, season: number) => {
+  const next = g.episodes?.upcoming;
+  return !!next && season >= next.number && (!next.airDate || isUpcoming(next.airDate));
+};
+
 const yearOf = (seconds: number | null | undefined) => (seconds ? new Date(seconds * 1000).getFullYear() : null);
 
 function columnOf(g: Game): Column {
@@ -40,7 +46,9 @@ function columnOf(g: Game): Column {
 
 /** Años de un título sin nada del Excel ni año de vista: el más probable según lo que se sabe de él. */
 function guessedYear(g: Game): number | null {
-  return g.excelYear ?? (g.kind === "juego" ? yearOf(g.lastPlayed) : null) ?? yearOf(g.modifiedAt);
+  const known = g.excelYear ?? (g.kind === "juego" ? yearOf(g.lastPlayed) : null);
+  // Cambiar algo hoy en un título terminado no quiere decir que sea de este año.
+  return known ?? (g.status === "jugando" || g.status === "al_dia" ? yearOf(g.modifiedAt) : null);
 }
 
 /** En qué años se jugó o se vio un título. Lo apuntado en la app manda sobre lo que decía el Excel. */
@@ -62,7 +70,9 @@ export function yearEntries(g: Game): YearEntry[] {
     const year = guessedYear(g);
     if (year) out.push(entry(year, g.status, { minutes: totalMinutes(g) }));
   }
-  return out;
+  // Las hojas de años que no han llegado son lista de estrenos.
+  const now = new Date().getFullYear();
+  return out.filter((e) => e.year <= now);
 }
 
 type MakeEntry = (year: number, status: Status, extra?: Partial<YearEntry>) => YearEntry;
@@ -72,8 +82,8 @@ const totalMinutes = (g: Game) =>
 
 function singleEntries(g: Game, log: YearLog[], entry: MakeEntry): YearEntry[] {
   // El Excel da por vistas todas las pelis sin color: si en la app está pendiente, no se ha visto.
-  if (g.kind === "pelicula" && !isShown(g.status)) return [];
-  const out = log.map((l) => entry(l.year, l.status, { minutes: l.minutes, pos: l.pos }));
+  if (g.kind === "pelicula" && (!isShown(g.status) || isUpcoming(g.releaseDate))) return [];
+  const out = log.filter((l) => isShown(l.status)).map((l) => entry(l.year, l.status, { minutes: l.minutes, pos: l.pos }));
   const lastLog = Math.max(0, ...log.map((l) => l.year));
   // Lo nuevo desde el Excel: terminado en otro año, o en marcha y jugado después.
   const played = g.status === "jugando" || g.status === "live_service" ? yearOf(g.lastPlayed) : null;
@@ -98,11 +108,24 @@ function singleEntries(g: Game, log: YearLog[], entry: MakeEntry): YearEntry[] {
   return out;
 }
 
+/** Temporada que en la hoja de ese año está sin color: se apuntó para verla, pero no se vio entonces. */
+function isOnlyPlanned(g: Game, log: YearLog[], s: SeasonYear): boolean {
+  if (!log.some((l) => l.status === "sin_empezar" && l.year === s.year && l.seasons.includes(s.season))) return false;
+  // Sin color en el Excel, pero vista después y apuntada en la app: cuenta.
+  const otherYear = g.seasonYears?.some((x) => x.season === s.season && x.year !== s.year);
+  const reached = isDone(g.status) || g.status === "al_dia" || (g.status !== "sin_empezar" && (g.season ?? 0) > s.season);
+  return !!otherYear || !reached;
+}
+
 function seriesEntries(g: Game, log: YearLog[], entry: MakeEntry): YearEntry[] {
   const seen = new Map<number, Set<number>>();
-  for (const s of g.seasonYears ?? []) seen.set(s.year, (seen.get(s.year) ?? new Set()).add(s.season));
+  const years = g.seasonYears ?? [];
+  for (const s of years) {
+    if (isUnaired(g, s.season) || isOnlyPlanned(g, log, s)) continue;
+    seen.set(s.year, (seen.get(s.year) ?? new Set()).add(s.season));
+  }
   const out: YearEntry[] = [];
-  for (const l of log) {
+  for (const l of log.filter((x) => isShown(x.status))) {
     const own = seen.get(l.year) ?? new Set<number>();
     let { seasons, status } = l;
     if (!seasons.length) {
@@ -113,7 +136,7 @@ function seriesEntries(g: Game, log: YearLog[], entry: MakeEntry): YearEntry[] {
       }
     } else if (isDone(status)) {
       // Las que se han quitado de ese año en la ficha ya no cuentan.
-      if (seen.size) seasons = seasons.filter((s) => own.has(s));
+      if (years.length) seasons = seasons.filter((s) => own.has(s));
       if (!seasons.length) continue;
     } else if (seasons.every((s) => own.has(s))) {
       status = "completado";

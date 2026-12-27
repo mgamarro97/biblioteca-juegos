@@ -154,7 +154,7 @@ export interface Game {
   sources?: GameSource[];
 }
 
-/** Una casilla con color del Excel, en la hoja de un año. */
+/** Una casilla del Excel, en la hoja de un año. Con `sin_empezar`, una temporada sin color: solo apuntada. */
 export interface YearLog {
   year: number;
   /** Fila de la hoja. */
