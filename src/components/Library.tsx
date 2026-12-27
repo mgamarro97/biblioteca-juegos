@@ -369,7 +369,11 @@ export default function Library({
     [shown, sections, collapsed],
   );
   const saved = memory.get(mem("scroll")) as { top: number; count: number } | undefined;
-  const { visible, count, sentinel } = useIncremental(listed, 60, saved?.count);
+  // Lo que elige el usuario para ver la lista: solo al cambiarlo se vuelve al principio.
+  const filterKey = JSON.stringify([
+    query, platform, consoleF, service, status, sort, reversed, minRating, avail, onlyShortlist,
+  ]);
+  const { visible, count, sentinel } = useIncremental(listed, filterKey, 60, saved?.count);
   // Al volver a esta vista, el scroll donde estaba.
   const listRef = useRef<HTMLElement | null>(null);
   const countRef = useRef(count);
