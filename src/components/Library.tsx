@@ -90,15 +90,15 @@ interface Props {
   /** Ficha abierta al entrar (desde el panel de inicio). */
   /** Ficha que abrir al llegar desde el panel de inicio (un objeto nuevo por cada vez). */
   openRequest?: { id: string } | null;
-  /** Pestaña Watchlist: lo que llega pronto arriba y, debajo, las series que ves o las pelis pendientes;
-   * sin añadir ni asistente. */
+  /** Pestaña Watchlist: lo que llega pronto arriba y, debajo, las series que ves y lo pendiente; sin
+   * añadir ni asistente. */
   watchlist?: boolean;
   /** Juegos: pestaña «Pendientes» (pendientes, en pausa y de tienda sin estado ni horas). Sin ella, la
    * Biblioteca enseña el resto. */
   pending?: boolean;
 }
 
-/** Clave de la sección de películas pendientes, en la Watchlist (los años usan su número o «sin»). */
+/** Clave de la sección de lo pendiente, en la Watchlist (los años usan su número o «sin»). */
 const PENDIENTES = "por-ver";
 /** Clave de la sección de lo que aún no se ha estrenado. */
 const PROXIMAMENTE = "proximamente";
@@ -137,8 +137,8 @@ export default function Library({
         : all.filter((g) => inWatchlist(g) === watchlist),
     [all, isGame, pending, watchlist],
   );
-  // Sección de cada tarjeta. En la Watchlist: «Próximamente» y luego «Viendo» (series) o «Pendientes»
-  // (pelis). En «Mi lista», donde ya no llega nada de eso: series por estado y películas por año.
+  // Sección de cada tarjeta. En la Watchlist: «Próximamente», «Viendo» (series) y «Pendientes».
+  // En «Mi lista», donde ya no llega nada de eso: series por estado y películas por año.
   const sectionOf = (g: Game) => {
     if (watchlist) {
       const w = watchlistSection(g);
@@ -149,7 +149,7 @@ export default function Library({
     return String(year ?? "sin");
   };
   // Orden de las secciones: en la Watchlist, «Próximamente» arriba; en «Mi lista», las series por estado
-  // (Al día, Pendiente, Terminada y el resto) y las películas por año, del más reciente al más antiguo.
+  // (Al día, Terminada y el resto) y las películas por año, del más reciente al más antiguo.
   const sectionRank = (g: Game) => {
     const s = sectionOf(g);
     if (watchlist) return s === PROXIMAMENTE ? 3 : s === "jugando" ? 2 : 1;
@@ -588,12 +588,8 @@ export default function Library({
         <p>Tu watchlist está vacía.</p>
         <p>
           Aquí salen los estrenos que esperas
-          {kind === "serie" ? (
-            ", las series con capítulos nuevos anunciados y las que estás viendo. Las pendientes están en "
-          ) : (
-            " y lo que marques como "
-          )}
-          <strong>{kind === "serie" ? "Mi lista" : "Pendiente"}</strong>.
+          {kind === "serie" ? ", las series con capítulos nuevos anunciados, las que estás viendo" : ""} y lo que
+          marques como <strong>Pendiente</strong>.
         </p>
       </div>
     );

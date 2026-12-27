@@ -30,7 +30,7 @@ import Changelog from "./components/Changelog";
 import { Pane } from "./components/KeepAlive";
 
 // Pendientes: solo juegos (pendientes, en pausa y de tienda sin estado ni horas); salen de la Biblioteca.
-// Watchlist: solo series y películas (estrenos, capítulos nuevos, series que ves y pelis pendientes).
+// Watchlist: solo series y películas (estrenos, capítulos nuevos, series que ves y lo pendiente).
 type Tab = "biblioteca" | "pendientes" | "deseados" | "watchlist";
 // Inicio y Ajustes son pantallas comunes a toda la app; «categoria» es la de Juegos, Series o Pelis.
 type Screen = "inicio" | "categoria" | "ajustes";
