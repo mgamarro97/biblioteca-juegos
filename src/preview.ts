@@ -125,7 +125,7 @@ const SAMPLE: State = {
     sample("manual_serie", "frieren", "Frieren", 0, "completado", 2026, []),
     // Sin coincidencia exacta en TMDB: tiene fichas parecidas pendientes de elegir.
     sample("manual_serie", "daemons", "Daemons of the Shadow Realm", 0, "jugando", null, []),
-    // Películas: las que aún no se han estrenado salen en «Próximamente»; las pendientes, en «Por ver».
+    // Películas: las que aún no se han estrenado salen en «Próximamente»; las pendientes, en «Pendientes» (las dos, en la Watchlist).
     { ...sample("manual_pelicula", "proyecto hail mary", "Proyecto Hail Mary", 0, "sin_empezar", null, []), releaseDate: inDays(40) },
     {
       ...sample("manual_pelicula", "dune 2", "Dune: Parte dos", 0, "sin_empezar", null, []),
