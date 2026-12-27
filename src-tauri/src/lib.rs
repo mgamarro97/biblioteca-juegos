@@ -1194,7 +1194,7 @@ async fn update_wish_dates(state: &AppState) {
         .filter(|w| w.trailer_checked_at.is_none_or(|t| now - t > 86_400))
         .filter(|w| {
             let pending = w
-                .release_date
+                .auto_release_date
                 .as_deref()
                 .is_none_or(|d| date_pending(d, &today));
             pending
@@ -1235,14 +1235,18 @@ async fn update_wish_dates(state: &AppState) {
         }
         // En early access la fecha de la tienda es la del acceso anticipado: la 1.0 hay que buscarla.
         let date = match info {
-            Some(i) if !i.early_access => i.release_date.clone().or(w.release_date.clone()),
-            _ => w.release_date.clone(),
+            Some(i) if !i.early_access => i.release_date.clone().or(w.auto_release_date.clone()),
+            _ => w.auto_release_date.clone(),
         };
         // Se guarda aunque no cambie, para apuntar cuándo se miró.
         let _ = state
             .db
             .set_release_date(&w.platform, &w.external_id, date.as_deref());
         let has_upcoming = date.as_deref().is_some_and(|d| date_pending(d, &today));
+        // Con la fecha puesta a mano no se gasta una búsqueda en la web.
+        if w.release_manual {
+            continue;
+        }
         if (early == Some(true) && !has_upcoming) || (info.is_none() && date.is_none()) {
             to_search.push((w.platform.clone(), w.external_id.clone()));
         }
@@ -2816,7 +2820,8 @@ async fn run_alert_check(state: &AppState) -> AppResult<Vec<alerts::NewAlert>> {
                 .await
                 .unwrap_or(false);
             // Si falla, se apunta igualmente para no repetir la búsqueda en cada comprobación.
-            if let (false, Some(mut old)) = (ok, g.episodes) {
+            let stored = state.db.stored_episodes(&g.platform, &g.external_id)?;
+            if let (false, Some(mut old)) = (ok, stored) {
                 old.updated_at = now;
                 let _ = state.db.set_episodes(&g.platform, &g.external_id, &old);
             }
@@ -2872,15 +2877,32 @@ async fn run_alert_check(state: &AppState) -> AppResult<Vec<alerts::NewAlert>> {
             }
         }
     }
+    let manual_seasons = state.db.manual_season_dates()?;
     // Temporadas nuevas (anunciadas o que empiezan): de todas las series menos las abandonadas.
     // Capítulos sueltos: solo de las que sigues.
     for g in games
         .iter()
         .filter(|g| g.kind == kinds::SERIES && wants_episodes(g.status.as_deref()))
     {
+        for (_, _, number, date) in manual_seasons
+            .iter()
+            .filter(|(p, id, ..)| config.episodes && *p == g.platform && *id == g.external_id)
+        {
+            found.extend(alerts::season_manual(
+                &g.platform,
+                &g.external_id,
+                &g.title,
+                *number,
+                date,
+                &since,
+                &today,
+            ));
+        }
         let Some(guide) = g.episodes.as_ref() else {
             continue;
         };
+        // La que solo conoce el usuario no es un anuncio: ya la sabe, porque la ha puesto él.
+        let upcoming = guide.upcoming.as_ref().filter(|u| !u.only_manual);
         let mark = alerts::last_aired(guide);
         if let Some(mark) = mark {
             let seen = state
@@ -2913,13 +2935,11 @@ async fn run_alert_check(state: &AppState) -> AppResult<Vec<alerts::NewAlert>> {
             )?;
         }
         // Se apunta la temporada más alta conocida, para avisar cuando se anuncie la siguiente.
-        let known = guide
-            .upcoming
-            .as_ref()
+        let known = upcoming
             .map(|u| u.number)
             .or(mark.map(|m| m.0))
             .unwrap_or(0);
-        if let Some(up) = guide.upcoming.as_ref().filter(|_| config.episodes) {
+        if let Some(up) = upcoming.filter(|_| config.episodes) {
             let seen = state
                 .db
                 .alert_seen(&g.platform, &g.external_id, alerts::ANNOUNCED)?;
@@ -3047,7 +3067,9 @@ struct Item {
     meta: Option<GameMeta>,
     cover_url: Option<String>,
     trailer_url: Option<String>,
+    /// La encontrada por la app: la puesta a mano no se copia nunca a los datos sincronizados.
     release_date: Option<String>,
+    release_manual: bool,
     early_access: Option<bool>,
 }
 
@@ -3064,7 +3086,8 @@ fn lookup_item(db: &Db, platform: &str, external_id: &str) -> AppResult<Item> {
             meta: g.meta,
             cover_url: g.cover_url,
             trailer_url: g.trailer_url,
-            release_date: g.release_date,
+            release_date: g.auto_release_date,
+            release_manual: g.release_manual,
             early_access: g.early_access,
         });
     }
@@ -3080,7 +3103,8 @@ fn lookup_item(db: &Db, platform: &str, external_id: &str) -> AppResult<Item> {
             meta: w.meta,
             cover_url: w.cover_url,
             trailer_url: w.trailer_url,
-            release_date: w.release_date,
+            release_date: w.auto_release_date,
+            release_manual: w.release_manual,
             early_access: w.early_access,
         });
     }
@@ -3473,10 +3497,10 @@ async fn refresh_with(
         }
         report.suggested_title = igdb::suggested_title(m, &item.title);
     }
-    let date = lookup_item(&state.db, &platform, &external_id)?.release_date;
-    if date.is_some() {
+    let saved = lookup_item(&state.db, &platform, &external_id)?;
+    if saved.release_date.is_some() {
         report.updated.push("fecha".into());
-    } else {
+    } else if !saved.release_manual {
         report.missing.push("fecha de salida".into());
     }
     Ok(report)
@@ -3491,14 +3515,36 @@ async fn find_trailer(
     search_trailer(&state, &platform, &external_id).await
 }
 
-/// Pone a mano el tráiler (cualquier enlace de YouTube) y la fecha de salida.
+/// Pone a mano la fecha de estreno, o la de una temporada (`season`). Sin fecha, la quita.
+#[tauri::command(async)]
+fn set_manual_date(
+    state: State<'_, AppState>,
+    platform: String,
+    external_id: String,
+    season: Option<i64>,
+    date: Option<String>,
+) -> AppResult<()> {
+    let date = match date.as_deref().map(str::trim).filter(|d| !d.is_empty()) {
+        Some(d) => Some(ollama::valid_date(d).ok_or_else(|| {
+            AppError::Invalid("Esa fecha no existe: revisa el día, el mes y el año".into())
+        })?),
+        None => None,
+    };
+    state.db.set_manual_date(
+        &platform,
+        &external_id,
+        season.unwrap_or(0).max(0),
+        date.as_deref(),
+    )
+}
+
+/// Pone a mano el tráiler (cualquier enlace de YouTube).
 #[tauri::command(async)]
 fn set_trailer(
     state: State<'_, AppState>,
     platform: String,
     external_id: String,
     url: Option<String>,
-    release_date: Option<String>,
 ) -> AppResult<()> {
     let url = match url.as_deref().map(str::trim).filter(|u| !u.is_empty()) {
         Some(u) => Some(ollama::youtube_url(&ollama::youtube_id(u).ok_or_else(
@@ -3506,12 +3552,10 @@ fn set_trailer(
         )?)),
         None => None,
     };
-    state.db.set_trailer(
-        &platform,
-        &external_id,
-        url.as_deref(),
-        release_date.as_deref(),
-    )?;
+    let date = lookup_item(&state.db, &platform, &external_id)?.release_date;
+    state
+        .db
+        .set_trailer(&platform, &external_id, url.as_deref(), date.as_deref())?;
     // Puesto a mano: «Actualizar todo» ya no lo cambia. Si se borra, se vuelve a buscar.
     state
         .db
@@ -3752,15 +3796,19 @@ fn apply_fields(
     if let Some(t) = &f.new_title {
         db.rename(platform, external_id, t)?;
     }
-    if f.release_date.is_some() || f.trailer_url.is_some() {
-        let item = lookup_item(db, platform, external_id)?;
-        let url = f.trailer_url.clone().or(item.trailer_url);
-        let date = f.release_date.clone().or(item.release_date);
-        db.set_trailer(platform, external_id, url.as_deref(), date.as_deref())?;
-        if f.trailer_url.is_some() {
-            // Enlace dado por el usuario en el asistente: cuenta como puesto a mano.
-            db.set_trailer_manual(platform, external_id, true)?;
-        }
+    // Lo que da el usuario en el asistente cuenta como puesto a mano: «Actualizar todo» no lo cambia.
+    if let Some(d) = f.release_date.as_deref().and_then(ollama::valid_date) {
+        db.set_manual_date(platform, external_id, 0, Some(&d))?;
+    }
+    if f.trailer_url.is_some() {
+        let date = lookup_item(db, platform, external_id)?.release_date;
+        db.set_trailer(
+            platform,
+            external_id,
+            f.trailer_url.as_deref(),
+            date.as_deref(),
+        )?;
+        db.set_trailer_manual(platform, external_id, true)?;
     }
     if f.early_access.is_some() {
         db.set_early_access(platform, external_id, f.early_access)?;
@@ -4330,6 +4378,7 @@ pub fn run() {
             save_ollama_search_key,
             find_trailer,
             set_trailer,
+            set_manual_date,
             fetch_missing_trailers,
             refresh_item,
             assistant_plan,

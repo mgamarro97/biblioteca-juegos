@@ -795,6 +795,8 @@ mod tests {
             watch: None,
             trailer_url: None,
             release_date: None,
+            auto_release_date: None,
+            release_manual: false,
             trailer_checked_at: None,
             early_access: None,
             excel_year: None,

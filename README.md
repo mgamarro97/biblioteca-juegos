@@ -37,6 +37,8 @@ No lanza ni instala juegos. Todo se guarda en local, en una base SQLite dentro d
   de salida y la de la 1.0 de los early access se rellenan solas al sincronizar; los juegos de tu biblioteca de Steam
   se marcan como early access también al sincronizar. En los juegos con ficha de IGDB,
   sus tráileres y vídeos se abren con el botón ▶ Tráiler de la ficha y se pasa de uno a otro con las flechas.
+- **Fecha de estreno a mano** desde la ficha (también en deseados) cuando la app no la encuentra o está mal: completa, o
+  solo mes o año. En las series, además, la de la próxima temporada. Actualizar no la cambia.
 - Filtros con casillas por plataforma, consola, servicio y estado: empiezan con todo marcado, se
   desmarca lo que no quieres ver, **Marcar todo** lo recupera y **solo** (al pasar el ratón) deja una única opción.
   Además, "Más filtros" (ya a la venta, early access, aún no disponible, **instalados**).

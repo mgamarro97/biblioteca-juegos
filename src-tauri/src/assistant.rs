@@ -1276,7 +1276,7 @@ fn fields_of(a: &RawAction, kind: &str) -> Fields {
         // Las series no enseñan notas en su ficha: no se guarda algo que luego no se ve.
         notes: text(&a.notes).filter(|_| kind != kinds::SERIES),
         new_title: text(&a.new_title).filter(|t| t != a.title.trim()),
-        release_date: crate::ollama::clean_date(&a.release_date),
+        release_date: crate::ollama::valid_date(&a.release_date),
         trailer_url: crate::ollama::youtube_id(&a.trailer_url)
             .map(|id| crate::ollama::youtube_url(&id)),
         early_access: if kind == kinds::GAME {
@@ -1658,6 +1658,8 @@ mod tests {
             watch: None,
             trailer_url: None,
             release_date: None,
+            auto_release_date: None,
+            release_manual: false,
             trailer_checked_at: None,
             early_access: None,
             excel_year: None,

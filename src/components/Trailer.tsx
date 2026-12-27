@@ -158,16 +158,15 @@ interface BoxProps {
   trailerUrl?: string | null;
   /** Vídeos de la ficha de IGDB. */
   videos?: Video[];
-  releaseDate?: string | null;
   onChanged: () => Promise<void>;
   onError: (e: string) => void;
 }
 
 /**
  * Tráiler como acción de la ficha: un botón que abre el visor (con todos los vídeos, pasando de uno a
- * otro con las flechas) y otro para pegar un enlace o la fecha de salida a mano.
+ * otro con las flechas) y otro para pegar un enlace a mano.
  */
-export function TrailerAction({ platform, externalId, title, trailerUrl, videos = [], releaseDate, onChanged, onError }: BoxProps) {
+export function TrailerAction({ platform, externalId, title, trailerUrl, videos = [], onChanged, onError }: BoxProps) {
   const [playing, setPlaying] = useState(false);
   // La ficha sigue montada al cambiar de categoría: el tráiler se para para que no siga sonando.
   const active = useViewActive();
@@ -182,13 +181,12 @@ export function TrailerAction({ platform, externalId, title, trailerUrl, videos 
   const [busy, setBusy] = useState(false);
   const [editing, setEditing] = useState(false);
   const [url, setUrl] = useState(trailerUrl ?? "");
-  const [date, setDate] = useState(releaseDate ?? "");
   const k = { platform, externalId };
 
   const save = async () => {
     setBusy(true);
     try {
-      await api.setTrailer(k, url.trim() || null, date.trim() || null);
+      await api.setTrailer(k, url.trim() || null);
       setEditing(false);
       await onChanged();
     } catch (e) {
@@ -218,8 +216,8 @@ export function TrailerAction({ platform, externalId, title, trailerUrl, videos 
             className="icon-btn"
             onClick={() => setEditing((v) => !v)}
             disabled={busy}
-            title="Cambiar el tráiler o la fecha de salida"
-            aria-label="Cambiar el tráiler o la fecha de salida"
+            title="Cambiar el tráiler"
+            aria-label="Cambiar el tráiler"
           >
             ✎
           </button>
@@ -230,10 +228,6 @@ export function TrailerAction({ platform, externalId, title, trailerUrl, videos 
           <label>
             Enlace de YouTube
             <input autoFocus value={url} onChange={(e) => setUrl(e.target.value)} placeholder="https://www.youtube.com/watch?v=…" />
-          </label>
-          <label>
-            Fecha de salida (AAAA-MM-DD, AAAA-MM o AAAA)
-            <input value={date} onChange={(e) => setDate(e.target.value)} placeholder="2026-11-19" />
           </label>
           <div className="actions">
             <button className="primary" onClick={save} disabled={busy}>

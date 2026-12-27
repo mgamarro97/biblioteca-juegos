@@ -210,6 +210,34 @@ pub fn season_start(
     })
 }
 
+/// Empieza hoy (o desde la última comprobación) una temporada con fecha puesta a mano. Lleva la misma
+/// clave que `season_start`: si la guía también la detecta, no avisa dos veces.
+pub fn season_manual(
+    platform: &str,
+    external_id: &str,
+    title: &str,
+    number: i64,
+    date: &str,
+    since: &str,
+    today: &str,
+) -> Option<NewAlert> {
+    let base = release(
+        platform,
+        external_id,
+        title,
+        crate::kinds::SERIES,
+        date,
+        since,
+        today,
+    )?;
+    Some(NewAlert {
+        key: format!("{SEASON}:{platform}:{external_id}:{number}"),
+        kind: SEASON,
+        text: format!("Nueva temporada: T{number} · {}", base.text.to_lowercase()),
+        ..base
+    })
+}
+
 /// Temporada nueva anunciada respecto a la última anunciada vista (`seen`, su número). La primera vez
 /// solo se apunta.
 pub fn season_announced(
@@ -441,6 +469,7 @@ mod tests {
         let up = |number, date: Option<&str>| UpcomingSeason {
             number,
             air_date: date.map(Into::into),
+            ..Default::default()
         };
         let a = |seen: Option<&str>, u: &UpcomingSeason| {
             season_announced("tmdb", "9", "Serie", seen, u)
@@ -527,5 +556,21 @@ mod tests {
         let (title, body) = notification(&[a("A"), a("B"), a("C"), a("D")]);
         assert_eq!(title, "4 avisos nuevos");
         assert_eq!(body, "A, B, C y más");
+    }
+
+    #[test]
+    fn temporada_con_fecha_a_mano_avisa_su_dia_y_una_vez() {
+        let a = |date, today| season_manual("p", "x", "Serie", 4, date, "2026-12-26", today);
+        let hoy = a("2026-12-27", "2026-12-27").unwrap();
+        assert_eq!(hoy.text, "Nueva temporada: T4 · se estrena hoy");
+        assert_eq!(
+            a("2026-12-27", "2026-12-28").unwrap().text,
+            "Nueva temporada: T4 · se estrenó el 27/12"
+        );
+        // Misma clave que cuando lo detecta la guía: no se repite.
+        let guia = season_start("p", "x", "Serie", Some("3:8"), (4, 1)).unwrap();
+        assert_eq!(hoy.key, guia.key);
+        assert!(a("2027", "2026-12-27").is_none());
+        assert!(a("2026-12-30", "2026-12-27").is_none());
     }
 }

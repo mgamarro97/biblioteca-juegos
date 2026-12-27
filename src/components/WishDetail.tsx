@@ -3,7 +3,8 @@ import { api, errorText, formatRating, isOwn, isPcWish, Key, Kind, openExternal,
 import Cover from "./Cover";
 import DealPrices from "./DealPrices";
 import { DetailSection, HltbBox } from "./GameDetail";
-import { ReleaseLabel, TrailerAction } from "./Trailer";
+import { TrailerAction } from "./Trailer";
+import { ReleaseEditor } from "./ReleaseDate";
 import { notify } from "./Notice";
 import RefreshButton, { RefreshIcon } from "./RefreshButton";
 import WatchLine from "./WatchLine";
@@ -96,7 +97,7 @@ export default function WishDetail({ kind, wish: w, onClose, onChanged, onError 
           ) : (
             !loading && <span className="hint small">Sin nota de {ratingSource} todavía.</span>
           )}
-          {w.releaseDate && <ReleaseLabel date={w.releaseDate} kind={kind} earlyAccess={w.earlyAccess} />}
+          <ReleaseEditor item={w} onChanged={onChanged} onError={onError} />
         </div>
       </div>
 
@@ -107,7 +108,6 @@ export default function WishDetail({ kind, wish: w, onClose, onChanged, onError 
           title={w.title}
           trailerUrl={w.trailerUrl}
           videos={w.meta?.videos ?? []}
-          releaseDate={w.releaseDate}
           onChanged={onChanged}
           onError={onError}
         />

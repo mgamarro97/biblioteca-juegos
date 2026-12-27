@@ -54,6 +54,8 @@ Lo que ha ido cambiando en Media Tracker, de lo más nuevo a lo más antiguo.
 - Las tarjetas de juegos ya **no muestran el estado**: lo tienes en la ficha.
 - El estado «Juego como servicio» pasa a llamarse **Pozo de horas**.
 - Lo que **aún no se ha estrenado** muestra su fecha en la franja de la portada («Estreno · ✦ 6 ene 2027»), igual que las temporadas y capítulos nuevos, en lugar del texto naranja.
+- **Pon tú la fecha de estreno** si la app no la encuentra o está mal: en la ficha de una serie, peli o juego (también en Deseados), con día, mes y año o solo lo que se sepa. «Actualizar todo» no la cambia, y si la app encuentra otra te la enseña por si prefieres esa.
+- También puedes poner la fecha de la **próxima temporada** de una serie, aunque todavía no esté anunciada: sale en la Watchlist y en Próximos lanzamientos, y la campana te avisa ese día.
 - **Actualizar varias fichas de golpe**: con varias tarjetas seleccionadas, «Actualizar» pone al día ficha, portada, nota, duración, dónde verlo y fecha de todas, con una barra de progreso y botón para parar. Va al ritmo que permiten IGDB y TMDB.
 - La **nota** va ahora sobre la portada, arriba a la derecha, en todas las tarjetas: Biblioteca, Deseados y el inicio. Ya no hace falta ordenar por nota para verla.
 - Nuevo estado **Al día** para series: las has visto enteras y esperas capítulos nuevos. Siguen avisándote de los capítulos nuevos y, si ves uno con el +1, vuelven a «Viendo».

@@ -127,7 +127,12 @@ export interface Game {
   meta: GameMeta | null;
   watch?: WatchInfo | null;
   trailerUrl?: string | null;
+  /** Manda la puesta a mano. */
   releaseDate?: string | null;
+  /** La que ha encontrado la app, sin contar la puesta a mano. */
+  autoReleaseDate?: string | null;
+  /** `releaseDate` la has puesto tú. */
+  releaseManual?: boolean;
   trailerCheckedAt?: number | null;
   /** Sigue en early access, sin versión 1.0. */
   earlyAccess?: boolean | null;
@@ -168,13 +173,30 @@ export interface EpisodeGuide {
   source?: string | null;
   updatedAt: number;
   /** Temporada nueva anunciada que aún no ha empezado. */
-  upcoming?: { number: number; airDate: string | null } | null;
+  upcoming?: UpcomingSeason | null;
+}
+
+export interface UpcomingSeason {
+  number: number;
+  airDate: string | null;
+  /** La fecha la has puesto tú. */
+  manual?: boolean;
+  /** Con fecha puesta a mano, la que da la fuente (si da alguna). */
+  autoDate?: string | null;
+  /** La fuente no la ha anunciado: solo se conoce por la fecha que has puesto. */
+  onlyManual?: boolean;
 }
 
 /** Temporada nueva anunciada de una serie, salvo si la has abandonado. */
-export function announcedSeason(g: Pick<Game, "status" | "episodes">): { number: number; airDate: string | null } | null {
+export function announcedSeason(g: Pick<Game, "status" | "episodes">): UpcomingSeason | null {
   if (g.status === "abandonado") return null;
   return g.episodes?.upcoming ?? null;
+}
+
+/** Temporada que vendría después de lo emitido (o de por dónde vas, sin guía); null si no se sabe. */
+export function nextSeasonNumber(g: Pick<Game, "season" | "episodes">): number | null {
+  const last = Math.max(0, g.season ?? 0, ...airedSeasons(g));
+  return last > 0 ? last + 1 : null;
 }
 
 /** Fecha del próximo capítulo si no es el estreno de la temporada anunciada (eso es temporada nueva, no
@@ -354,7 +376,12 @@ export interface Wish {
   notes: string | null;
   watch?: WatchInfo | null;
   trailerUrl?: string | null;
+  /** Manda la puesta a mano. */
   releaseDate?: string | null;
+  /** La que ha encontrado la app, sin contar la puesta a mano. */
+  autoReleaseDate?: string | null;
+  /** `releaseDate` la has puesto tú. */
+  releaseManual?: boolean;
   trailerCheckedAt?: number | null;
   earlyAccess?: boolean | null;
   /** Precios de gg.deals: lo más barato ahora en tiendas oficiales y en keyshops. */
@@ -932,8 +959,9 @@ export const api = {
     invoke<{ updated: string[]; missing: string[]; suggestedTitle?: string | null }>("refresh_item", { ...k, bulk }),
   renameItem: (k: Key, title: string) => invoke<void>("rename_item", { ...k, title }),
   findTrailer: (k: Key) => invoke<{ url: string | null; releaseDate: string | null }>("find_trailer", { ...k }),
-  setTrailer: (k: Key, url: string | null, releaseDate: string | null) =>
-    invoke<void>("set_trailer", { ...k, url, releaseDate }),
+  setTrailer: (k: Key, url: string | null) => invoke<void>("set_trailer", { ...k, url }),
+  /** Fecha de estreno a mano (`season` 0) o la de una temporada. Con null se quita. */
+  setManualDate: (k: Key, season: number, date: string | null) => invoke<void>("set_manual_date", { ...k, season, date }),
   fetchMissingTrailers: (kind: Kind) =>
     invoke<{ found: number; notFound: number }>("fetch_missing_trailers", { kind }),
   assistantPlan: (kind: Kind, message: string, history: ChatMessage[] = []) =>
@@ -990,7 +1018,7 @@ export function youtubeId(url: string | null | undefined): string | null {
   return m ? m[1] : null;
 }
 
-const MONTHS = ["enero", "febrero", "marzo", "abril", "mayo", "junio", "julio", "agosto", "septiembre", "octubre", "noviembre", "diciembre"];
+export const MONTHS = ["enero", "febrero", "marzo", "abril", "mayo", "junio", "julio", "agosto", "septiembre", "octubre", "noviembre", "diciembre"];
 
 /** "2025-09-25" → "25 de septiembre de 2025"; "2026-03" → "marzo de 2026"; "2027" → "2027". */
 export function formatRelease(date: string | null | undefined): string | null {

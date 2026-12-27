@@ -1264,10 +1264,31 @@ export async function previewInvoke<T>(cmd: string, args: Args = {}): Promise<T>
       return onlyInApp("Buscar tráileres con el modelo local");
     case "set_trailer": {
       const url = (args.url as string | null) ?? null;
-      const releaseDate = (args.releaseDate as string | null) ?? null;
-      await update(args, (g) => Object.assign(g, { trailerUrl: url, releaseDate, trailerCheckedAt: Date.now() / 1000 }));
+      await update(args, (g) => Object.assign(g, { trailerUrl: url, trailerCheckedAt: Date.now() / 1000 }));
       const w = s.wishes.find((x) => x.platform === args.platform && x.externalId === args.externalId);
-      if (w) Object.assign(w, { trailerUrl: url, releaseDate });
+      if (w) Object.assign(w, { trailerUrl: url });
+      save();
+      return r(undefined);
+    }
+    case "set_manual_date": {
+      const date = (args.date as string | null) ?? null;
+      const season = (args.season as number | null) ?? 0;
+      type Dated = Pick<Game, "releaseDate" | "autoReleaseDate" | "releaseManual">;
+      const release = (x: Dated) => {
+        const auto = x.releaseManual ? x.autoReleaseDate : x.releaseDate;
+        Object.assign(x, { releaseDate: date ?? auto, autoReleaseDate: auto, releaseManual: date != null });
+      };
+      await update(args, (g) => {
+        if (!season) return release(g);
+        const guide = g.episodes ?? { seasons: [], ended: false, nextAirDate: null, updatedAt: 0 };
+        const up = guide.upcoming;
+        const auto = up?.manual ? up.autoDate : up?.airDate;
+        if (date) guide.upcoming = { number: season, airDate: date, manual: true, autoDate: auto ?? null, onlyManual: up?.onlyManual ?? !up };
+        else guide.upcoming = !up || up.onlyManual ? null : { number: season, airDate: auto ?? null };
+        g.episodes = guide;
+      });
+      const w = s.wishes.find((x) => x.platform === args.platform && x.externalId === args.externalId);
+      if (w) release(w);
       save();
       return r(undefined);
     }
