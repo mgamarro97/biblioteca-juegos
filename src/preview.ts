@@ -926,6 +926,14 @@ export async function previewInvoke<T>(cmd: string, args: Args = {}): Promise<T>
       save();
       return r(before - s.games.length);
     }
+    case "set_shortlisted": {
+      const keys = new Set((args.items as { platform: string; externalId: string }[]).map((k) => `${k.platform}:${k.externalId}`));
+      s.games.forEach((g) => {
+        if (keys.has(`${g.platform}:${g.externalId}`)) g.shortlisted = args.on === true;
+      });
+      save();
+      return r(undefined);
+    }
     case "save_tmdb_settings":
       return onlyInApp("Conectar TMDB");
     case "sync_watch":

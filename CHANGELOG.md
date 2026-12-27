@@ -48,6 +48,7 @@ Lo que ha ido cambiando en Media Tracker, de lo más nuevo a lo más antiguo.
 
 ### Biblioteca
 - Nueva pestaña **Pendientes** en Juegos con lo que tienes pendiente o en pausa: sale de la Biblioteca y vuelve a ella al cambiarle el estado. Sustituye al filtro «Pendientes».
+- En Pendientes, **Favoritos**: marca los juegos que quieras con el marcador de su portada y pulsa Favoritos para ver solo esos. También se marcan desde la ficha o varios a la vez con «Seleccionar».
 - Las tarjetas de juegos ya **no muestran el estado**: lo tienes en la ficha.
 - El estado «Juego como servicio» pasa a llamarse **Pozo de horas**.
 - Lo que **aún no se ha estrenado** muestra su fecha en la franja de la portada («Estreno · ✦ 6 ene 2027»), igual que las temporadas y capítulos nuevos, en lugar del texto naranja.

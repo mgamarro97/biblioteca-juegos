@@ -228,6 +228,13 @@ CREATE TRIGGER IF NOT EXISTS modified_wish_upd AFTER UPDATE OF title, notes, con
     INSERT INTO modified VALUES (new.platform, new.external_id, CAST(strftime('%s','now') AS INTEGER))
         ON CONFLICT(platform, external_id) DO UPDATE SET at = excluded.at;
 END;
+-- Sublista de juegos pendientes que marca el usuario (estar en la tabla = marcado). Va aparte de
+-- `user_data` para que marcar no cuente como «Última modificación» ni reordene la lista.
+CREATE TABLE IF NOT EXISTS shortlist (
+    platform    TEXT NOT NULL,
+    external_id TEXT NOT NULL,
+    PRIMARY KEY (platform, external_id)
+);
 -- Avisos de la campana 🔔 (estrenos, capítulos nuevos, bajadas de precio). `key` evita repetir un
 -- aviso; los que se borran desde la campana solo se ocultan, para que no vuelvan.
 CREATE TABLE IF NOT EXISTS alerts (
@@ -329,6 +336,9 @@ pub struct GameView {
     pub season: Option<i64>,
     pub episode: Option<i64>,
     pub tags: Vec<String>,
+    /// En la sublista de pendientes del usuario.
+    #[serde(default)]
+    pub shortlisted: bool,
     pub meta: Option<GameMeta>,
     pub watch: Option<WatchInfo>,
     /// Tráiler de YouTube (https://www.youtube.com/watch?v=…).
@@ -705,7 +715,8 @@ impl Db {
                     (SELECT data FROM episodes e WHERE e.platform = g.platform AND e.external_id = g.external_id),
                     ach.unlocked, ach.total,
                     (SELECT data FROM hltb h WHERE h.platform = g.platform AND h.external_id = g.external_id),
-                    m.videos, m.rating, m.rating_read
+                    m.videos, m.rating, m.rating_read,
+                    EXISTS (SELECT 1 FROM shortlist sl WHERE sl.platform = g.platform AND sl.external_id = g.external_id)
              FROM games g
              LEFT JOIN modified md ON md.platform = g.platform AND md.external_id = g.external_id
              LEFT JOIN achievements ach ON ach.platform = g.platform AND ach.external_id = g.external_id
@@ -738,6 +749,7 @@ impl Db {
                 playtime_override_minutes: r.get(8)?,
                 notes: r.get(9)?,
                 tags,
+                shortlisted: r.get(36)?,
                 console: r.get(11)?,
                 season: r.get(19)?,
                 episode: r.get(20)?,
@@ -1202,6 +1214,11 @@ impl Db {
              SELECT ?3, ?4, tag_id FROM game_tags WHERE platform = ?1 AND external_id = ?2",
             params![from.0, from.1, to.0, to.1],
         )?;
+        tx.execute(
+            "INSERT OR IGNORE INTO shortlist (platform, external_id)
+             SELECT ?3, ?4 FROM shortlist WHERE platform = ?1 AND external_id = ?2",
+            params![from.0, from.1, to.0, to.1],
+        )?;
         tx.commit()?;
         Ok(())
     }
@@ -1316,6 +1333,7 @@ impl Db {
             "alerts",
             "alert_seen",
             "meta_candidates",
+            "shortlist",
         ] {
             tx.execute(
                 &format!("DELETE FROM {table} WHERE platform = ?1 AND external_id = ?2"),
@@ -1651,6 +1669,22 @@ impl Db {
              ON CONFLICT(platform, external_id) DO UPDATE SET status = excluded.status",
             params![platform, external_id, status],
         )?;
+        Ok(())
+    }
+
+    /// Mete varios juegos en la sublista de pendientes, o los saca.
+    pub fn set_shortlisted(&self, keys: &[(String, String)], on: bool) -> AppResult<()> {
+        let sql = if on {
+            "INSERT OR IGNORE INTO shortlist (platform, external_id) VALUES (?1, ?2)"
+        } else {
+            "DELETE FROM shortlist WHERE platform = ?1 AND external_id = ?2"
+        };
+        let mut conn = self.conn();
+        let tx = conn.transaction()?;
+        for (platform, external_id) in keys {
+            tx.execute(sql, params![platform, external_id])?;
+        }
+        tx.commit()?;
         Ok(())
     }
 
@@ -2246,6 +2280,43 @@ mod tests {
             games.iter().map(|g| g.title.as_str()).collect::<Vec<_>>(),
             vec!["alfa", "Beta"]
         );
+    }
+
+    #[test]
+    fn la_sublista_sobrevive_a_sincronizar_y_no_cuenta_como_modificacion() {
+        let db = Db::open_in_memory().unwrap();
+        let games = [game("1", "Beta", 0), game("2", "alfa", 0)];
+        db.replace_games("steam", &games).unwrap();
+        db.conn().execute("UPDATE modified SET at = 5", []).unwrap();
+        let key = |id: &str| ("steam".to_owned(), id.to_owned());
+        let marked = || -> Vec<String> {
+            db.list_games()
+                .unwrap()
+                .into_iter()
+                .filter(|g| g.shortlisted)
+                .map(|g| g.external_id)
+                .collect()
+        };
+
+        db.set_shortlisted(&[key("1"), key("2")], true).unwrap();
+        // Marcar dos veces no falla.
+        db.set_shortlisted(&[key("1")], true).unwrap();
+        db.set_shortlisted(&[key("2")], false).unwrap();
+        db.replace_games("steam", &games).unwrap();
+        assert_eq!(marked(), vec!["1"]);
+        assert!(
+            db.list_games()
+                .unwrap()
+                .iter()
+                .all(|g| g.modified_at == Some(5))
+        );
+
+        // Al fusionar pasa al otro juego, y al borrar no queda rastro.
+        db.copy_user_data(("steam", "1"), ("steam", "2")).unwrap();
+        assert_eq!(marked().len(), 2);
+        db.delete_game("steam", "1").unwrap();
+        db.replace_games("steam", &games).unwrap();
+        assert_eq!(marked(), vec!["2"]);
     }
 
     #[test]
