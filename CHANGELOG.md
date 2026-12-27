@@ -142,6 +142,7 @@ Lo que ha ido cambiando en Media Tracker, de lo más nuevo a lo más antiguo.
 - Los chats **guardan sus conversaciones**: no se pierden al cerrar la app ni al cambiar de pestaña, y «Empezar de cero» las deja en **Anteriores** para volver a ellas.
 
 ### Ajustes y arreglos
+- **EA** ya no se desconecta al sincronizar justo después de vincular la cuenta.
 - **Copias de seguridad**: la app guarda tu biblioteca antes de cada actualización y una vez por semana, y desde Ajustes → Copias de seguridad puedes hacer una a mano o volver a cualquiera.
 - Cambiar el estado, las horas, las notas o sumar un capítulo es **más rápido**: la app ya no vuelve a cargar toda la biblioteca, solo lo que has tocado, y la ventana no se queda parada mientras guarda.
 - Nuevas tiendas: **EA App** (juegos y horas) y **Ubisoft Connect** (juegos, y horas en los que las guardan).
