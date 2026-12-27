@@ -81,6 +81,10 @@ const KEY_XBOX_PLAYED: &str = "xbox.minutes_read_at";
 const KEY_EA_COOKIES: &str = "ea.cookies";
 const KEY_EA_NAME: &str = "ea.display_name";
 const KEY_EA_SYNC: &str = "ea.last_sync";
+/// Último token de EA y cuándo caduca (segundos Unix): dura una hora y evita renovar en cada
+/// sincronización, y que la primera dependa de la renovación.
+const KEY_EA_TOKEN: &str = "ea.token";
+const KEY_EA_TOKEN_EXP: &str = "ea.token_expires";
 const KEY_UBISOFT_REMEMBER: &str = "ubisoft.remember_me";
 const KEY_UBISOFT_NAME: &str = "ubisoft.name";
 const KEY_UBISOFT_SYNC: &str = "ubisoft.last_sync";
@@ -851,9 +855,21 @@ async fn connect_ea(app: tauri::AppHandle, state: State<'_, AppState>) -> AppRes
         },
     )
     .await?;
-    let cookies = login_window::cookies(&window, &ea::cookies_url());
+    let mut cookies = String::new();
+    let mut read_error = None;
+    for u in ea::cookies_urls() {
+        match login_window::cookies(&window, &u) {
+            Ok(c) => {
+                let set: Vec<String> = c.split("; ").map(str::to_owned).collect();
+                cookies = ea::merge_cookies(&cookies, &set);
+            }
+            Err(e) => read_error = Some(e),
+        }
+    }
     let _ = window.destroy();
-    let cookies = cookies?;
+    if let (true, Some(e)) = (cookies.is_empty(), read_error) {
+        return Err(e);
+    }
     let token = ea::token_from_url(&url)
         .ok_or_else(|| AppError::Invalid("EA no devolvió la sesión".into()))?;
     if cookies.is_empty() {
@@ -864,13 +880,19 @@ async fn connect_ea(app: tauri::AppHandle, state: State<'_, AppState>) -> AppRes
     let name = ea::fetch_name(&state.http, &token).await;
     state.db.set_setting(KEY_EA_COOKIES, &cookies)?;
     state.db.set_setting(KEY_EA_NAME, &name)?;
+    save_ea_token(&state.db, &token, ea::expires_from_url(&url))?;
     Ok(name)
+}
+
+fn save_ea_token(db: &Db, token: &str, secs: i64) -> AppResult<()> {
+    db.set_setting(KEY_EA_TOKEN, token)?;
+    db.set_setting(KEY_EA_TOKEN_EXP, &(db::now() + secs).to_string())
 }
 
 /// Olvida la sesión de EA. Los juegos ya sincronizados se quedan.
 #[tauri::command(async)]
 fn disconnect_ea(state: State<'_, AppState>) -> AppResult<()> {
-    for key in [KEY_EA_COOKIES, KEY_EA_NAME] {
+    for key in [KEY_EA_COOKIES, KEY_EA_NAME, KEY_EA_TOKEN, KEY_EA_TOKEN_EXP] {
         state.db.delete_setting(key)?;
     }
     Ok(())
@@ -887,11 +909,32 @@ async fn sync_ea_now(state: &AppState) -> AppResult<SyncResult> {
         .db
         .get_setting(KEY_EA_COOKIES)?
         .ok_or_else(|| AppError::Invalid("Conecta tu cuenta de EA en Ajustes".into()))?;
-    let (token, cookies) =
-        forget_on_auth_error(&state.db, KEY_EA_COOKIES, ea::renew(&cookies).await)?;
-    // EA cambia alguna cookie de sesión en cada renovación.
-    state.db.set_setting(KEY_EA_COOKIES, &cookies)?;
-    let list = ea::fetch_games(&state.http, &token).await?;
+    let saved = state.db.get_setting(KEY_EA_TOKEN)?;
+    let expires: i64 = state
+        .db
+        .get_setting(KEY_EA_TOKEN_EXP)?
+        .and_then(|v| v.parse().ok())
+        .unwrap_or(0);
+    let token = match saved {
+        // Margen de un minuto para que no caduque a mitad de la sincronización.
+        Some(t) if expires > db::now() + 60 => t,
+        _ => {
+            let (token, secs, cookies) =
+                forget_on_auth_error(&state.db, KEY_EA_COOKIES, ea::renew(&cookies).await)?;
+            // EA cambia alguna cookie de sesión en cada renovación.
+            state.db.set_setting(KEY_EA_COOKIES, &cookies)?;
+            save_ea_token(&state.db, &token, secs)?;
+            token
+        }
+    };
+    let list = match ea::fetch_games(&state.http, &token).await {
+        Err(e @ AppError::Invalid(_)) => {
+            // El token guardado ya no vale: la próxima vez se renueva.
+            state.db.delete_setting(KEY_EA_TOKEN)?;
+            return Err(e);
+        }
+        r => r?,
+    };
     let games = state.db.replace_games(ea::PLATFORM, &list)?;
     state.db.set_setting(KEY_EA_SYNC, &db::now().to_string())?;
     let linked = import_excel::reconcile(&state.db)?;

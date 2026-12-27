@@ -36,9 +36,13 @@ fn graphql_url() -> String {
         .unwrap_or_else(|_| "https://service-aggregation-layer.juno.ea.com/graphql".into())
 }
 
-/// Dirección de las cookies de sesión que hay que guardar.
-pub fn cookies_url() -> String {
-    format!("{}/", accounts_base())
+/// Direcciones de las cookies de sesión que hay que guardar: las de `accounts.ea.com` y las que
+/// deja la página de inicio de sesión (`signin.ea.com`), que EA también pide al renovar.
+pub fn cookies_urls() -> Vec<String> {
+    vec![
+        format!("{}/", accounts_base()),
+        "https://signin.ea.com/".into(),
+    ]
 }
 
 fn auth_url(silent: bool) -> String {
@@ -107,34 +111,97 @@ pub fn merge_cookies(stored: &str, set_cookies: &[String]) -> String {
         .join("; ")
 }
 
-/// Pide un token nuevo con las cookies guardadas. Devuelve el token y las cookies actualizadas.
-pub async fn renew(cookies: &str) -> AppResult<(String, String)> {
-    // Sin seguir redirecciones: el token viene en la cabecera `Location`.
+/// La web de EA rechaza a veces clientes que no parecen un navegador: se usa la misma
+/// identificación que la ventana de inicio de sesión (WebView2 en Windows).
+const BROWSER_UA: &str = "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 \
+(KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36 Edg/131.0.0.0";
+
+/// Segundos de vida del token que trae la dirección de vuelta (`expires_in`); EA da una hora.
+pub fn expires_from_url(url: &str) -> i64 {
+    url.split_once(['#', '?'])
+        .map(|(_, r)| r)
+        .unwrap_or_default()
+        .split(['&', '#', '?'])
+        .filter_map(|kv| kv.split_once('='))
+        .find(|(k, _)| *k == "expires_in")
+        .and_then(|(_, v)| v.parse().ok())
+        .unwrap_or(3599)
+}
+
+/// Siguiente dirección de una redirección (EA a veces la da relativa).
+fn next_url(current: &str, location: &str) -> String {
+    reqwest::Url::parse(current)
+        .and_then(|base| base.join(location))
+        .map(|u| u.to_string())
+        .unwrap_or_else(|_| location.to_owned())
+}
+
+/// Pide un token nuevo con las cookies guardadas. Devuelve el token, sus segundos de vida y las
+/// cookies actualizadas.
+pub async fn renew(cookies: &str) -> AppResult<(String, i64, String)> {
+    // Las redirecciones se siguen a mano: el token viene en la última `Location`, y entre medias
+    // EA puede pasar por otras direcciones suyas que dejan cookies nuevas.
     let http = reqwest::Client::builder()
-        .user_agent("media-tracker/0.1")
+        .user_agent(BROWSER_UA)
         .redirect(reqwest::redirect::Policy::none())
         .timeout(std::time::Duration::from_secs(30))
         .use_rustls_tls()
         .build()?;
-    let r = http
-        .get(auth_url(true))
-        .header(reqwest::header::COOKIE, cookies)
-        .send()
-        .await?;
-    let set: Vec<String> = r
-        .headers()
-        .get_all(reqwest::header::SET_COOKIE)
-        .iter()
-        .filter_map(|v| v.to_str().ok().map(str::to_owned))
-        .collect();
-    let location = r
-        .headers()
-        .get(reqwest::header::LOCATION)
-        .and_then(|v| v.to_str().ok())
-        .unwrap_or_default()
-        .to_owned();
-    let token = renew_outcome(r.status(), &location)?;
-    Ok((token, merge_cookies(cookies, &set)))
+    let mut url = auth_url(true);
+    let mut jar = cookies.to_owned();
+    for _ in 0..8 {
+        let r = http
+            .get(&url)
+            .header(reqwest::header::COOKIE, &jar)
+            .send()
+            .await?;
+        let set: Vec<String> = r
+            .headers()
+            .get_all(reqwest::header::SET_COOKIE)
+            .iter()
+            .filter_map(|v| v.to_str().ok().map(str::to_owned))
+            .collect();
+        jar = merge_cookies(&jar, &set);
+        let status = r.status();
+        let location = r
+            .headers()
+            .get(reqwest::header::LOCATION)
+            .and_then(|v| v.to_str().ok())
+            .map(|l| next_url(&url, l))
+            .unwrap_or_default();
+        match step(status, &location) {
+            Step::Follow => url = location,
+            Step::Done(result) => {
+                let token = result?;
+                return Ok((token, expires_from_url(&location), jar));
+            }
+        }
+    }
+    Err(AppError::Service(
+        "EA dio demasiadas vueltas al renovar la sesión. Prueba más tarde".into(),
+    ))
+}
+
+enum Step {
+    Follow,
+    Done(AppResult<String>),
+}
+
+/// Qué hacer con una respuesta al renovar: seguir la redirección o terminar.
+fn step(status: reqwest::StatusCode, location: &str) -> Step {
+    let back = location.starts_with(REDIRECT)
+        || token_from_url(location).is_some()
+        || error_from_url(location).is_some();
+    if status.is_redirection() && !location.is_empty() && !back {
+        // Sin sesión, EA manda a su página de inicio de sesión.
+        if location.contains("signin.ea.com") || location.contains("/login") {
+            return Step::Done(Err(AppError::Invalid(
+                "La sesión de EA ha caducado: vuelve a conectar EA en Ajustes".into(),
+            )));
+        }
+        return Step::Follow;
+    }
+    Step::Done(renew_outcome(status, location))
 }
 
 /// Solo es sesión caducada si EA lo dice (`error=…` en la vuelta, 401 o 403). Lo demás (500, 429,
@@ -162,6 +229,10 @@ async fn query(http: &reqwest::Client, token: &str, q: &str) -> AppResult<Value>
         .query(&[("query", q)])
         .bearer_auth(token)
         .header("x-client-id", X_CLIENT_ID)
+        // Igual que la web de EA, que es de donde sale el token.
+        .header(reqwest::header::USER_AGENT, BROWSER_UA)
+        .header(reqwest::header::ORIGIN, "https://www.ea.com")
+        .header(reqwest::header::REFERER, "https://www.ea.com/")
         .header(reqwest::header::ACCEPT, "application/json")
         .send()
         .await?;
@@ -399,6 +470,36 @@ mod tests {
                 Err(AppError::Service(_))
             ));
         }
+    }
+
+    #[test]
+    fn follows_ea_redirects_until_the_token() {
+        use reqwest::StatusCode;
+        let hop = "https://accounts.ea.com/connect/auth?client_id=X&fid=abc";
+        assert!(matches!(step(StatusCode::FOUND, hop), Step::Follow));
+        let back = "https://www.ea.com/static-pages/auth.html#access_token=T2&expires_in=1800";
+        assert!(matches!(step(StatusCode::FOUND, back), Step::Done(Ok(ref t)) if t == "T2"));
+        assert_eq!(expires_from_url(back), 1800);
+        assert_eq!(
+            expires_from_url("https://www.ea.com/static-pages/auth.html#access_token=T"),
+            3599
+        );
+        let login = "https://signin.ea.com/p/juno/login?fid=abc";
+        assert!(matches!(
+            step(StatusCode::FOUND, login),
+            Step::Done(Err(AppError::Invalid(_)))
+        ));
+        assert!(matches!(
+            step(StatusCode::OK, ""),
+            Step::Done(Err(AppError::Service(_)))
+        ));
+        assert_eq!(
+            next_url(
+                "https://accounts.ea.com/connect/auth?a=1",
+                "/connect/auth?fid=2"
+            ),
+            "https://accounts.ea.com/connect/auth?fid=2"
+        );
     }
 
     #[test]
