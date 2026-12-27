@@ -1,9 +1,9 @@
-import { useEffect, useMemo, useRef, useState } from "react";
+import { type CSSProperties, useEffect, useMemo, useRef, useState } from "react";
 import { open } from "@tauri-apps/plugin-dialog";
-import { api, errorText, formatHours, type Game, type Status, statusLabel } from "../api";
+import { api, errorText, formatHours, type Game, type Key, type Kind, type Status, statusLabel } from "../api";
 import { isPreview } from "../preview";
 import { type Column, type YearEntry, yearSummaries } from "../years";
-import type { OpenTarget } from "./Dashboard";
+import GameDetail from "./GameDetail";
 import { notify } from "./Notice";
 
 const COLUMNS: { id: Column; icon: string; label: string }[] = [
@@ -38,24 +38,39 @@ function describe(e: YearEntry): string {
 
 interface Props {
   games: Game[];
-  onOpen: (t: OpenTarget) => void;
   onChanged: () => Promise<void>;
+  /** Tras editar desde la ficha: vuelve a leer solo ese título. */
+  onItemChanged: (k: Key) => Promise<void>;
   onError: (e: string) => void;
 }
 
-// Al volver de una ficha se sigue en el mismo año.
+// Al volver de otra pestaña se sigue en el mismo año y con la misma ficha.
 let lastYear: number | null = null;
+let lastOpen: string | null = null;
+
+const keyOf = (g: Key) => `${g.platform}:${g.externalId}`;
+/** La ficha usa el color de su categoría; Overview es común a las tres. */
+const KIND_COLOR: Record<Kind, string> = { juego: "#2dd4bf", serie: "#facc15", pelicula: "#f472b6" };
 
 /** Todos los años de un vistazo a la izquierda y los títulos del elegido a la derecha. */
-export default function Overview({ games, onOpen, onChanged, onError }: Props) {
+export default function Overview({ games, onChanged, onItemChanged, onError }: Props) {
   const years = useMemo(() => yearSummaries(games), [games]);
   const [picked, setPicked] = useState(lastYear);
+  const [openKey, setOpenKey] = useState(lastOpen);
+  // Un juego en varias tiendas puede cambiar de tienda principal al editarlo.
+  const opened = openKey
+    ? games.find((g) => keyOf(g) === openKey) ?? games.find((g) => g.sources?.some((s) => keyOf(s) === openKey))
+    : undefined;
+  const show = (key: string | null) => {
+    lastOpen = key;
+    setOpenKey(key);
+  };
   const [busy, setBusy] = useState(false);
   const current = years.find((y) => y.year === picked) ?? years[0];
   const most = Math.max(1, ...years.map((y) => y.minutes));
   const fromExcel = games.some((g) => g.yearLog?.length);
 
-  // Con muchos años, el elegido puede quedar fuera de la vista al volver de una ficha.
+  // Con muchos años, el elegido puede quedar fuera de la vista al volver de otra pestaña.
   const selected = useRef<HTMLButtonElement>(null);
   const hasYears = years.length > 0;
   useEffect(() => {
@@ -107,7 +122,7 @@ export default function Overview({ games, onOpen, onChanged, onError }: Props) {
   }
 
   return (
-    <div className="overview">
+    <div className={`overview ${opened ? "with-detail" : ""}`}>
       <div className="ov-years" role="group" aria-label="Años">
         {years.map((y) => (
           <button
@@ -185,11 +200,9 @@ export default function Overview({ games, onOpen, onChanged, onError }: Props) {
                     {list.map((e, i) => (
                       <button
                         key={i}
-                        className={`ov-row ${TONE[e.status] ?? ""}`}
+                        className={`ov-row ${TONE[e.status] ?? ""} ${e.game === opened ? "on" : ""}`}
                         title={describe(e)}
-                        onClick={() =>
-                          onOpen({ kind: e.game.kind, tab: "biblioteca", id: `${e.game.platform}:${e.game.externalId}` })
-                        }
+                        onClick={() => show(keyOf(e.game))}
                       >
                         <span className="ov-title">
                           {e.game.title}
@@ -207,6 +220,19 @@ export default function Overview({ games, onOpen, onChanged, onError }: Props) {
           })}
         </div>
       </section>
+      {opened && (
+        <div className="ov-detail" style={{ "--kind": KIND_COLOR[opened.kind] } as CSSProperties}>
+          <GameDetail
+            key={openKey}
+            kind={opened.kind}
+            game={opened}
+            onClose={() => show(null)}
+            onChanged={onChanged}
+            onItemChanged={onItemChanged}
+            onError={onError}
+          />
+        </div>
+      )}
     </div>
   );
 }

@@ -72,7 +72,12 @@ export function yearEntries(g: Game): YearEntry[] {
   }
   // Las hojas de años que no han llegado son lista de estrenos.
   const now = new Date().getFullYear();
-  return out.filter((e) => e.year <= now);
+  return out.filter(
+    (e) =>
+      e.year <= now &&
+      // Lo que se pasa hoy a pendiente deja de contar este año, aunque el Excel lo tuviera en curso.
+      !(e.year === now && g.status === "sin_empezar" && !isDone(e.status)),
+  );
 }
 
 type MakeEntry = (year: number, status: Status, extra?: Partial<YearEntry>) => YearEntry;
