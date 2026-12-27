@@ -1,7 +1,7 @@
 // Modo vista previa: cuando la interfaz se abre en un navegador normal (fuera de la app),
 // los comandos se resuelven aquí con datos de ejemplo guardados en localStorage.
 // Sirve para enseñar y revisar la UI sin instalar nada.
-import type { Alert, AlertsConfig, Game, GameMeta, GeminiUsage, ImportPreview, ImportSummary, Kind, MetaCandidates, OllamaStatus, PriceSync, Settings, SyncResult, Tag, UpdateInfo, Wish } from "./api";
+import type { Alert, AlertsConfig, AssistantAction, Game, GameMeta, GeminiUsage, ImportPreview, ImportSummary, Kind, MetaCandidates, OllamaStatus, PriceSync, Settings, SyncResult, Tag, UpdateInfo, Wish } from "./api";
 import changelog from "../CHANGELOG.md?raw";
 
 const kindOf = (platform: string): Kind =>
@@ -1130,6 +1130,27 @@ export async function previewInvoke<T>(cmd: string, args: Args = {}): Promise<T>
           },
         ]);
       }
+      // «He visto X (en 2024)»: terminada y con su año, como en la app.
+      const seen = String(args.message).match(/(?:he visto|vi|terminé|acabé)\s+(.+?)(?:\s+en\s+(\d{4}))?[.!]*$/i);
+      if (seen) {
+        const g = s.games.find((x) => x.kind === args.kind && x.title.toLowerCase() === seen[1].toLowerCase());
+        const saved = g?.status === "completado" ? (g.completedYear ?? g.excelYear) : g?.completedYear;
+        const year = seen[2] ? Number(seen[2]) : saved ? null : new Date().getFullYear();
+        const title = g?.title ?? seen[1];
+        const done = args.kind === "juego" ? "completado" : args.kind === "serie" ? "terminada" : "vista";
+        const when = year ? ` · ${args.kind === "juego" ? "terminado en" : "año"} ${year}` : "";
+        return r([
+          {
+            action: g ? "update" : "add",
+            title,
+            fields: { ...noFields, status: "completado", completedYear: year, yearGuessed: !seen[2] && year != null },
+            target: g ? { platform: g.platform, externalId: g.externalId, title: g.title } : null,
+            into: null,
+            summary: `${g ? "Actualizar" : "Añadir"} «${title}»: ${done}${when}`,
+            error: null,
+          },
+        ]);
+      }
       const hits = s.games.filter((g) => g.kind === args.kind && msg.includes(g.title.toLowerCase()));
       const fields = { status: null, completedYear: null, hours: null, console: null, season: null, episode: null, tagsAdd: [], tagsRemove: [], notes: null, refetch: true };
       return r(
@@ -1148,7 +1169,14 @@ export async function previewInvoke<T>(cmd: string, args: Args = {}): Promise<T>
     }
     case "assistant_apply": {
       await new Promise((ok) => setTimeout(ok, 4000));
-      const actions = args.actions as { summary: string }[];
+      const actions = args.actions as AssistantAction[];
+      for (const a of actions) {
+        const g = a.action === "update" && s.games.find((x) => x.platform === a.target?.platform && x.externalId === a.target?.externalId);
+        if (!g) continue;
+        if (a.fields.status) g.status = a.fields.status;
+        if (a.fields.completedYear) g.completedYear = a.fields.completedYear;
+      }
+      save();
       return r(actions.map((a) => ({ summary: a.summary, ok: true, detail: "(vista previa: en la app busca la ficha en TMDB o IGDB)" })));
     }
     case "refresh_item": {

@@ -1678,6 +1678,13 @@ impl Db {
         Ok(())
     }
 
+    /// Fecha de hoy (AAAA-MM-DD) en la hora del ordenador: en Nochevieja, la UTC ya puede ser de otro año.
+    pub fn local_today(&self) -> AppResult<String> {
+        Ok(self
+            .conn()
+            .query_row("SELECT date('now', 'localtime')", [], |r| r.get(0))?)
+    }
+
     pub fn set_completed_year(
         &self,
         platform: &str,

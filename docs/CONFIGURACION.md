@@ -337,6 +337,9 @@ acciones o te contesta:
 - **Añadir:** "añade Celeste, terminado en 2024 al 100% en Switch, 30 h". Crea el título con esos datos y busca
   solo la ficha, la portada, dónde verlo, el tráiler y la fecha de salida. Si no dices el estado, lo saca de lo que
   cuentas: con año de terminado o «me lo pasé», completado; con capítulo u horas, en curso; sin nada, pendiente.
+- **Lo que has visto:** "he visto Dune", "anoche vi Akira", "terminé Andor el año pasado". La marca como vista o
+  terminada y pone el año en que la viste, estuviera pendiente, en curso o sin apuntar. Si no dices cuándo, pone el año
+  actual, salvo que ya tuviera uno guardado; si dices que fue hace mucho, deja el año vacío. Con los juegos, igual.
 - **Cambiar:** "pon Hades II en pausa", "voy por el capítulo 5 de Severance", "añade la etiqueta roguelike a Balatro".
 - **Borrar y fusionar**, solo si lo pides expresamente: "borra Tetris", "fusiona Silksong con Hollow Knight:
   Silksong". Antes de hacerlo enseña qué va a pasar y espera a que pulses **Sí, hazlo**. Solo se borran títulos

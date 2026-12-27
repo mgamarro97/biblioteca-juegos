@@ -589,6 +589,8 @@ export interface ImportSummary {
 export interface AssistantFields {
   status: Status | null;
   completedYear: number | null;
+  /** El año no lo ha dicho: se ha puesto el actual. */
+  yearGuessed?: boolean;
   hours: number | null;
   console: string | null;
   season: number | null;
@@ -635,7 +637,7 @@ export interface AssistantAction {
   summary: string;
   error: string | null;
   /** En add: títulos parecidos de la biblioteca, por si es uno de ellos. */
-  candidates?: { platform: string; externalId: string; title: string }[];
+  candidates?: { platform: string; externalId: string; title: string; completedYear?: number | null }[];
   /** En recommend: títulos parecidos para apuntar. */
   recommendations?: AssistantRecommendation[];
   /** En answer: la respuesta del Copilot a una pregunta. */

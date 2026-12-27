@@ -3568,7 +3568,7 @@ async fn assistant_plan(
         return Err(AppError::Invalid("Escribe qué quieres hacer".into()));
     }
     let engine = engine(&state.db)?;
-    let year = import_excel::current_year();
+    let today = state.db.local_today()?;
     // Con IGDB configurado, las recomendaciones de juegos se ordenan por su nota de verdad.
     // TMDB pone portada y tráiler a las de series y películas.
     let sources = assistant::Sources {
@@ -3592,7 +3592,7 @@ async fn assistant_plan(
         message.trim(),
         &history.unwrap_or_default(),
         &state.db.list_games()?,
-        year,
+        &today,
         &sources,
         &recommend_prefs(&state.db)?,
     )
