@@ -1,4 +1,4 @@
-/** Marcador de «A continuación»: relleno si el juego está en ella. */
+/** Marcador de Favoritos: relleno si el juego está en la lista. */
 export function BookmarkIcon({ on }: { on: boolean }) {
   return (
     <svg className="bookmark" viewBox="0 0 24 24" width="16" height="16" aria-hidden="true">

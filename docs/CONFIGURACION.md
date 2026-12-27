@@ -418,10 +418,10 @@ botón muestra cuántas siguen marcadas («3/7») cuando falta alguna.
 El desplegable **Más filtros** de juegos y deseados tiene **Ya a la venta**, **Early access** y **Aún no disponible**.
 En juegos tiene además **Instalados**.
 
-### «A continuación»: los pendientes que eliges
+### Favoritos de Pendientes
 
 En **Juegos → Pendientes**, pasa el ratón por una tarjeta y pulsa el **marcador** de la esquina de la portada para
-añadirla a «A continuación» (otra vez para quitarla). El botón **A continuación**, junto a la búsqueda, enseña solo los marcados
+añadirla a Favoritos (otra vez para quitarla). El botón **Favoritos**, junto a la búsqueda, enseña solo los marcados
 y se combina con el resto de filtros. También se añaden desde la ficha, o varios a la vez con **Seleccionar**. Un juego
 que deja de estar pendiente sale de esa lista; si vuelve a Pendientes, sigue marcado.
 
