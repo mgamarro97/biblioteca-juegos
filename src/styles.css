@@ -863,6 +863,7 @@ details.section { padding: 12px 16px; margin-bottom: 10px; }
 }
 /* En ventanas estrechas, las categorías que no están abiertas se quedan en su icono para que quepa la barra. */
 @media (max-width: 1120px) {
+  .topbar { gap: 14px; }
   .kind-tabs button:not(.on) { font-size: 0; gap: 0; }
   .kind-tabs button:not(.on) > span { font-size: 16px; }
 }
