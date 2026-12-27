@@ -23,11 +23,11 @@ No lanza ni instala juegos. Todo se guarda en local, en una base SQLite dentro d
   +1 la devuelve a Viendo).
 - Series y Pelis empiezan por la pestaña **Watchlist**: arriba, en «Próximamente» y por fecha, lo que aún no se ha
   estrenado y las series con temporada nueva o capítulo nuevo anunciados (salvo las que estás viendo con capítulos por
-  ver); y debajo, en series, las que estás **Viendo** y, en pelis, las **Pendientes**. Las series pendientes están en
-  «Mi lista». Las abandonadas no salen.
-- **Mi lista** (en series antes «En curso») tiene todo lo demás: series agrupadas por estado (Al día, Pendiente,
+  ver); luego, en series, las que estás **Viendo**; y debajo, en «Pendientes», lo marcado como Pendiente. Las abandonadas
+  no salen.
+- **Mi lista** (en series antes «En curso») tiene todo lo demás: series agrupadas por estado (Al día,
   Terminada, En pausa, Abandonada) y películas por año, todo plegable. Lo de «Próximamente», lo que estás viendo
-  y las películas pendientes no salen aquí, sino en la Watchlist. Las series deseadas están en **Deseadas**.
+  y lo pendiente no salen aquí, sino en la Watchlist. Las series deseadas están en **Deseadas**.
   Las series no tienen estado «En emisión» (lo antiguo cuenta como Viendo).
 - Portadas y fichas de IGDB (juegos) y TMDB (series y películas), con dónde verlas en streaming. Las series y
   películas cuyo nombre no coincide exactamente (por ejemplo, escrito en inglés) se proponen con las 3 fichas más

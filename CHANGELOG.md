@@ -61,6 +61,7 @@ Lo que ha ido cambiando en Media Tracker, de lo más nuevo a lo más antiguo.
 - En Series, «En curso» pasa a llamarse **Mi lista**, y las series deseadas, **Deseadas**.
 - En Series, la **Watchlist** ya no tiene la sección «Pendientes»: tus series pendientes están en **Mi lista**.
 - En Pelis, **Mi lista** ya no tiene la sección «Por ver»: tus películas pendientes están solo en la **Watchlist**.
+- En Series, las **pendientes** vuelven a la **Watchlist**, debajo de las que estás viendo, y ya no salen en Mi lista.
 - Filtro por **nota** de IGDB o TMDB («8 o más»…): mientras filtras u ordenas por nota, cada tarjeta la enseña.
 - Los órdenes van **en los dos sentidos**: vuelve a pulsar el elegido, o la flecha de al lado, para darle la vuelta.
 - La **X de la búsqueda** se ve siempre que hay algo escrito, sin tener que pasar el ratón por encima (también en Deseados).
