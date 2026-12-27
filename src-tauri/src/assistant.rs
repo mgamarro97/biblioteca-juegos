@@ -20,6 +20,9 @@ use crate::ollama::ChatMessage;
 pub struct Fields {
     pub status: Option<String>,
     pub completed_year: Option<i64>,
+    /// El año no lo ha dicho: se ha puesto el actual. No debe pisar uno que ya estuviera guardado.
+    #[serde(default)]
+    pub year_guessed: bool,
     pub hours: Option<f64>,
     pub console: Option<String>,
     pub season: Option<i64>,
@@ -57,6 +60,9 @@ pub struct ItemRef {
     pub platform: String,
     pub external_id: String,
     pub title: String,
+    /// Año en que ya constaba como terminado, para no pisarlo con uno supuesto.
+    #[serde(default)]
+    pub completed_year: Option<i64>,
 }
 
 /// Una acción ya entendida y localizada en la biblioteca.
@@ -313,7 +319,7 @@ fn prompt(
     message: &str,
     titles: &[&str],
     history: &[ChatMessage],
-    this_year: i32,
+    today: &str,
 ) -> String {
     let what = match kind {
         k if k == kinds::SERIES => "series",
@@ -321,7 +327,7 @@ fn prompt(
         _ => "videojuegos",
     };
     let mut p = format!(
-        "Gestionas la biblioteca de {what} de Mario. Convierte su mensaje en acciones. Año actual: {this_year}.\n\
+        "Gestionas la biblioteca de {what} de Mario. Convierte su mensaje en acciones. Hoy es {today} (AAAA-MM-DD).\n\
          Tipos de acción:\n\
          - add: añadir un título nuevo.\n\
          - update: cambiar datos de un título que ya está.\n\
@@ -347,7 +353,12 @@ fn prompt(
         p.push_str(&format!("    {s} = {meaning}\n"));
     }
     p.push_str(
-        "- completed_year: año en que lo terminó (0 si no lo dice; «este año» es el año actual).\n\
+        "- Si cuenta que ha visto o terminado algo («he visto X», «anoche vi X», «acabé X»), pon siempre status \
+         completado, aunque ya esté en la lista como pendiente o en curso: con update si está y con add si no. \
+         Si solo ha visto un capítulo o una temporada suelta, es jugando con su season / episode.\n\
+         - completed_year: año en que lo vio o terminó, calculado desde la fecha de hoy («hoy», «anoche», «acabo de», \
+         «este año», «el año pasado», «hace dos años», «en 2023»). 0 si no dice cuándo. -1 si deja claro que fue hace \
+         tiempo pero no el año («de pequeño», «hace mucho»). Nunca el año de estreno, ni el año en que quiere verlo.\n\
          - hours: horas jugadas (-1 si no lo dice).\n\
          - console: consola o plataforma (PC, PS5, Switch, PS2, GBA, NDS, 3DS, Wii, PS3…), o \"\".\n\
          - season / episode: temporada y capítulo por el que va (0 si no lo dice).\n\
@@ -398,10 +409,11 @@ pub async fn interpret(
     message: &str,
     history: &[ChatMessage],
     library: &[GameView],
-    this_year: i32,
+    today: &str,
     sources: &Sources<'_>,
     prefs: &RecommendPrefs,
 ) -> AppResult<Vec<Action>> {
+    let this_year = year_of(today);
     let titles: Vec<&str> = library
         .iter()
         .filter(|g| g.kind == kind)
@@ -446,7 +458,7 @@ pub async fn interpret(
     let text = engine
         .complete_json(
             http,
-            &prompt(kind, message, &titles, history, this_year),
+            &prompt(kind, message, &titles, history, today),
             schema,
         )
         .await?;
@@ -456,7 +468,7 @@ pub async fn interpret(
     let mut out = Vec::new();
     for a in raw.actions {
         let request = a.request.trim().to_owned();
-        let mut action = resolve(kind, a, library);
+        let mut action = resolve(kind, a, library, this_year);
         if action.action == "answer" {
             // Se contesta con la pregunta tal cual y la conversación: el modelo de chat la entiende mejor.
             let mut chat = history[history.len().saturating_sub(HISTORY)..].to_vec();
@@ -1217,6 +1229,9 @@ fn item_ref(g: &GameView) -> ItemRef {
         platform: g.platform.clone(),
         external_id: g.external_id.clone(),
         title: g.title.clone(),
+        completed_year: g
+            .completed_year
+            .or(g.excel_year.filter(|_| finished(g.status.as_deref()))),
     }
 }
 
@@ -1228,6 +1243,7 @@ fn fields_of(a: &RawAction, kind: &str) -> Fields {
         completed_year: (1970..=2100)
             .contains(&a.completed_year)
             .then_some(a.completed_year),
+        year_guessed: false,
         hours: (a.hours >= 0.0 && kind == kinds::GAME).then_some(a.hours),
         console: text(&a.console),
         season: (a.season > 0 && kind == kinds::SERIES).then_some(a.season),
@@ -1264,6 +1280,50 @@ fn inferred_status(kind: &str, f: &Fields) -> Option<String> {
     Some(s.to_owned())
 }
 
+/// Año de una fecha AAAA-MM-DD.
+fn year_of(date: &str) -> i64 {
+    date.get(..4).and_then(|y| y.parse().ok()).unwrap_or(0)
+}
+
+fn finished(status: Option<&str>) -> bool {
+    matches!(status, Some("completado" | "completado_100"))
+}
+
+/// Estado y año van juntos: con año de visto, queda terminado; terminado sin decir cuándo, es de este año
+/// (igual que al marcarlo en la ficha). `current` es el título si ya está en la biblioteca.
+fn complete_finished(f: &mut Fields, raw_year: i64, current: Option<&GameView>, this_year: i64) {
+    // «Quiero verla este año» o «la estoy viendo»: ese año no es el de haberla terminado.
+    if matches!(f.status.as_deref(), Some("sin_empezar" | "jugando")) {
+        f.completed_year = None;
+        return;
+    }
+    if let Some(g) = current
+        && f.completed_year.is_some()
+        && f.status.is_none()
+        && f.season.is_none()
+        && f.episode.is_none()
+        && matches!(
+            g.status.as_deref(),
+            None | Some("sin_empezar" | "jugando" | "en_pausa")
+        )
+    {
+        f.status = Some("completado".into());
+    }
+    // Un año negativo es «hace mucho, no sé cuándo»: mejor vacío que inventado.
+    if !finished(f.status.as_deref()) || f.completed_year.is_some() || raw_year < 0 {
+        return;
+    }
+    // El año guardado no se pisa. El de la hoja del Excel solo vale si allí ya constaba terminado:
+    // un pendiente apuntado en 2023 y visto hoy es de este año.
+    let has_year = current.is_some_and(|g| {
+        g.completed_year.is_some() || (finished(g.status.as_deref()) && g.excel_year.is_some())
+    });
+    if !has_year && (1970..=2100).contains(&this_year) {
+        f.completed_year = Some(this_year);
+        f.year_guessed = true;
+    }
+}
+
 /// Describe los cambios: "Completado · 2025 · 30 h · Switch · +roguelike".
 pub fn describe(kind: &str, f: &Fields) -> String {
     let mut parts: Vec<String> = Vec::new();
@@ -1271,7 +1331,11 @@ pub fn describe(kind: &str, f: &Fields) -> String {
         parts.push(status_label(kind, s));
     }
     if let Some(y) = f.completed_year {
-        parts.push(format!("terminado en {y}"));
+        parts.push(if kind == kinds::GAME {
+            format!("terminado en {y}")
+        } else {
+            format!("año {y}")
+        });
     }
     if let Some(h) = f.hours {
         parts.push(format!("{} h", (h * 10.0).round() / 10.0).replace('.', ","));
@@ -1313,9 +1377,27 @@ pub fn describe(kind: &str, f: &Fields) -> String {
     parts.join(" · ")
 }
 
-fn resolve(kind: &str, a: RawAction, library: &[GameView]) -> Action {
-    let fields = fields_of(&a, kind);
+fn resolve(kind: &str, mut a: RawAction, library: &[GameView], this_year: i64) -> Action {
+    let mut fields = fields_of(&a, kind);
     let title = a.title.trim().to_owned();
+    let current = match a.action.as_str() {
+        "update" => find(kind, &title, library).ok(),
+        "add" => find(kind, &title, library)
+            .ok()
+            .filter(|g| normalize_title(&g.title) == normalize_title(&title)),
+        _ => None,
+    };
+    // «He visto X» sin tener X: se añade como vista en lugar de fallar por no encontrarla.
+    if a.action == "update"
+        && current.is_none()
+        && kind != kinds::GAME
+        && finished(fields.status.as_deref())
+    {
+        a.action = "add".into();
+    }
+    if matches!(a.action.as_str(), "add" | "update") {
+        complete_finished(&mut fields, a.completed_year, current, this_year);
+    }
     let mut out = Action {
         action: a.action.clone(),
         title: title.clone(),
@@ -1536,7 +1618,7 @@ mod tests {
         let mut a = raw("add", "Tetris");
         a.status = "completado".into();
         a.completed_year = 2025;
-        let r = resolve(kinds::GAME, a, &lib());
+        let r = resolve(kinds::GAME, a, &lib(), 2026);
         assert_eq!(r.action, "update");
         assert_eq!(r.target.unwrap().title, "Tetris");
         assert_eq!(r.fields.completed_year, Some(2025));
@@ -1547,13 +1629,13 @@ mod tests {
     fn add_offers_similar_titles() {
         let l = lib();
         // «Silk song» no es exacto, pero se parece a los dos Silksong; primero el de la tienda.
-        let r = resolve(kinds::GAME, raw("add", "Hollow Knight Silk"), &l);
+        let r = resolve(kinds::GAME, raw("add", "Hollow Knight Silk"), &l, 2026);
         assert_eq!(r.action, "add");
         assert_eq!(
             r.candidates.first().map(|c| c.platform.as_str()),
             Some("steam")
         );
-        let r = resolve(kinds::GAME, raw("add", "Tetriss"), &l);
+        let r = resolve(kinds::GAME, raw("add", "Tetriss"), &l, 2026);
         assert_eq!(
             r.candidates
                 .iter()
@@ -1561,11 +1643,11 @@ mod tests {
                 .collect::<Vec<_>>(),
             ["Tetris"]
         );
-        let r = resolve(kinds::GAME, raw("add", "Celeste"), &l);
+        let r = resolve(kinds::GAME, raw("add", "Celeste"), &l, 2026);
         assert!(r.candidates.is_empty());
         // Otro tipo no cuenta.
         assert!(
-            resolve(kinds::GAME, raw("add", "Andor 2"), &l)
+            resolve(kinds::GAME, raw("add", "Andor 2"), &l, 2026)
                 .candidates
                 .is_empty()
         );
@@ -1591,12 +1673,12 @@ mod tests {
         a.hours = 30.5;
         a.console = "Switch".into();
         a.tags_add = vec!["plataformas".into()];
-        let r = resolve(kinds::GAME, a, &lib());
+        let r = resolve(kinds::GAME, a, &lib(), 2026);
         assert_eq!(r.action, "add");
         assert!(r.error.is_none());
         assert_eq!(
             r.summary,
-            "Añadir «Celeste»: completado al 100% · 30,5 h · Switch · +plataformas"
+            "Añadir «Celeste»: completado al 100% · terminado en 2026 · 30,5 h · Switch · +plataformas"
         );
     }
 
@@ -1606,7 +1688,7 @@ mod tests {
         a.status = "completado_100".into(); // no existe en series
         a.season = 2;
         a.hours = 12.0; // las series no tienen horas
-        let r = resolve(kinds::SERIES, a, &lib());
+        let r = resolve(kinds::SERIES, a, &lib(), 2026);
         assert_eq!(r.fields.status, None);
         assert_eq!(r.fields.hours, None);
         assert_eq!(r.fields.season, Some(2));
@@ -1614,10 +1696,10 @@ mod tests {
 
     #[test]
     fn delete_hides_store_items() {
-        let own = resolve(kinds::GAME, raw("delete", "Tetris"), &lib());
+        let own = resolve(kinds::GAME, raw("delete", "Tetris"), &lib(), 2026);
         assert!(own.error.is_none());
         // Los de tiendas ya se pueden quitar: se ocultan y no vuelven al sincronizar.
-        let store = resolve(kinds::GAME, raw("delete", "Hades II"), &lib());
+        let store = resolve(kinds::GAME, raw("delete", "Hades II"), &lib(), 2026);
         assert!(store.error.is_none());
         assert!(
             store.summary.starts_with("Quitar «Hades II»"),
@@ -1634,7 +1716,7 @@ mod tests {
             "early_access": 0, "refetch": true
         }))
         .unwrap();
-        let r = resolve(kinds::GAME, a, &lib());
+        let r = resolve(kinds::GAME, a, &lib(), 2026);
         assert_eq!(r.fields.new_title, None, "mismo nombre: no hay cambio");
         assert_eq!(r.fields.release_date.as_deref(), Some("2025-09-25"));
         assert_eq!(
@@ -1647,7 +1729,7 @@ mod tests {
             "action": "update", "title": "Hades II", "new_title": "Hades 2", "release_date": "pronto", "trailer_url": "https://example.com"
         }))
         .unwrap();
-        let r = resolve(kinds::GAME, bad, &lib());
+        let r = resolve(kinds::GAME, bad, &lib(), 2026);
         assert_eq!(r.fields.new_title.as_deref(), Some("Hades 2"));
         assert_eq!(r.fields.release_date, None);
         assert_eq!(r.fields.trailer_url, None);
@@ -1658,7 +1740,7 @@ mod tests {
     fn missing_card_is_searched_again() {
         // «Frieren no muestra datos»: sin cambios concretos y sin ficha, se busca la ficha.
         let series = vec![g("propio_serie", "Frieren")];
-        let r = resolve(kinds::SERIES, raw("update", "frieren"), &series);
+        let r = resolve(kinds::SERIES, raw("update", "frieren"), &series, 2026);
         assert!(r.error.is_none(), "{:?}", r.error);
         assert!(r.fields.refetch);
         assert!(r.summary.contains("volver a buscar ficha"), "{}", r.summary);
@@ -1678,7 +1760,7 @@ mod tests {
             rating: None,
             rating_read: false,
         });
-        let r = resolve(kinds::SERIES, raw("update", "Frieren"), &with_meta);
+        let r = resolve(kinds::SERIES, raw("update", "Frieren"), &with_meta, 2026);
         assert_eq!(r.error.as_deref(), Some("no hay ningún cambio que hacer"));
         // El nombre oficial para buscar solo vale si se vuelve a buscar.
         let a: RawAction = serde_json::from_value(json!({
@@ -1690,6 +1772,7 @@ mod tests {
             kinds::SERIES,
             a,
             &[g("propio_serie", "Atelier of Witch Craft")],
+            2026,
         );
         assert_eq!(r.fields.search_title.as_deref(), Some("Witch Hat Atelier"));
         assert!(
@@ -1702,19 +1785,22 @@ mod tests {
             "action": "update", "title": "Hades II", "search_title": "Hades II", "status": "jugando"
         }))
         .unwrap();
-        assert_eq!(resolve(kinds::GAME, a, &lib()).fields.search_title, None);
+        assert_eq!(
+            resolve(kinds::GAME, a, &lib(), 2026).fields.search_title,
+            None
+        );
     }
 
     #[test]
     fn recommend_does_not_touch_the_library() {
         let mut l = lib();
         l.push(g("propio_pelicula", "Backrooms"));
-        let r = resolve(kinds::MOVIE, raw("recommend", "Backrooms"), &l);
+        let r = resolve(kinds::MOVIE, raw("recommend", "Backrooms"), &l, 2026);
         assert_eq!(r.action, "recommend");
         assert_eq!(r.error, None);
         assert_eq!(r.target, None);
         assert_eq!(r.summary, "Películas parecidas a «Backrooms»");
-        let r = resolve(kinds::GAME, raw("recommend", ""), &l);
+        let r = resolve(kinds::GAME, raw("recommend", ""), &l, 2026);
         assert_eq!(r.summary, "Te recomiendo estos videojuegos");
     }
 
@@ -1993,7 +2079,7 @@ mod tests {
 
     #[test]
     fn answer_does_not_touch_the_library() {
-        let r = resolve(kinds::GAME, raw("answer", "Tetris"), &lib());
+        let r = resolve(kinds::GAME, raw("answer", "Tetris"), &lib(), 2026);
         assert_eq!(r.action, "answer");
         assert!(r.title.is_empty() && r.target.is_none() && r.error.is_none());
     }
@@ -2006,13 +2092,13 @@ mod tests {
                 content: format!("mensaje {i}"),
             })
             .collect();
-        let p = prompt(kinds::GAME, "apúntalo", &["Tetris"], &history, 2026);
+        let p = prompt(kinds::GAME, "apúntalo", &["Tetris"], &history, "2026-12-27");
         assert!(p.contains("CONVERSACIÓN ANTERIOR"));
         assert!(!p.contains("mensaje 3\n"));
         assert!(p.contains("Mario: mensaje 4\n"));
         assert!(p.contains("Copilot: mensaje 11\n"));
         assert!(p.ends_with("MENSAJE DE MARIO:\napúntalo\n"));
-        assert!(!prompt(kinds::GAME, "hola", &[], &[], 2026).contains("CONVERSACIÓN"));
+        assert!(!prompt(kinds::GAME, "hola", &[], &[], "2026-12-27").contains("CONVERSACIÓN"));
     }
 
     #[test]
@@ -2066,7 +2152,7 @@ mod tests {
         let l = lib();
         let mut a = raw("add", "Celeste");
         a.completed_year = 2024;
-        let r = resolve(kinds::GAME, a, &l);
+        let r = resolve(kinds::GAME, a, &l, 2026);
         assert_eq!(r.fields.status.as_deref(), Some("completado"));
         assert!(
             r.summary.starts_with("Añadir «Celeste»: completado"),
@@ -2077,18 +2163,18 @@ mod tests {
         let mut a = raw("add", "Outer Wilds");
         a.hours = 6.0;
         assert_eq!(
-            resolve(kinds::GAME, a, &l).fields.status.as_deref(),
+            resolve(kinds::GAME, a, &l, 2026).fields.status.as_deref(),
             Some("jugando")
         );
 
         let mut a = raw("add", "Severance");
         a.episode = 3;
         assert_eq!(
-            resolve(kinds::SERIES, a, &l).fields.status.as_deref(),
+            resolve(kinds::SERIES, a, &l, 2026).fields.status.as_deref(),
             Some("jugando")
         );
 
-        let r = resolve(kinds::MOVIE, raw("add", "Akira"), &l);
+        let r = resolve(kinds::MOVIE, raw("add", "Akira"), &l, 2026);
         assert_eq!(r.fields.status.as_deref(), Some("sin_empezar"));
 
         // Lo que dice el modelo manda.
@@ -2096,8 +2182,108 @@ mod tests {
         a.status = "abandonado".into();
         a.hours = 12.0;
         assert_eq!(
-            resolve(kinds::GAME, a, &l).fields.status.as_deref(),
+            resolve(kinds::GAME, a, &l, 2026).fields.status.as_deref(),
             Some("abandonado")
+        );
+    }
+
+    #[test]
+    fn watched_sets_status_and_year() {
+        let mut l = lib();
+        let mut dune = g("manual_pelicula", "Dune");
+        dune.status = Some("sin_empezar".into());
+        dune.excel_year = Some(2023);
+        l.push(dune);
+        let watched = |action: &str, title: &str, status: &str, year: i64| {
+            let mut a = raw(action, title);
+            a.status = status.into();
+            a.completed_year = year;
+            a
+        };
+        let check = |kind: &str, a: RawAction, l: &[GameView]| {
+            let r = resolve(kind, a, l, 2026);
+            assert!(r.error.is_none(), "{:?}", r.error);
+            (r.action, r.fields.status, r.fields.completed_year)
+        };
+        let done = |action: &str, y: Option<i64>| (action.into(), Some("completado".into()), y);
+
+        // Pendiente y vista sin decir cuándo: este año, no el de la hoja del Excel.
+        let r = resolve(
+            kinds::MOVIE,
+            watched("update", "Dune", "completado", 0),
+            &l,
+            2026,
+        );
+        assert_eq!(r.summary, "Actualizar «Dune»: vista · año 2026");
+        assert!(r.fields.year_guessed);
+        // Solo el año: también queda vista.
+        assert_eq!(
+            check(kinds::MOVIE, watched("update", "Dune", "", 2024), &l),
+            done("update", Some(2024))
+        );
+        assert_eq!(
+            check(kinds::SERIES, watched("add", "Andor", "completado", 0), &l),
+            done("update", Some(2026))
+        );
+        // No estaba: se añade, aunque el modelo diga que es un cambio.
+        assert_eq!(
+            check(
+                kinds::MOVIE,
+                watched("update", "Akira", "completado", 0),
+                &l
+            ),
+            done("add", Some(2026))
+        );
+        // «La vi de pequeño»: sin año inventado.
+        assert_eq!(
+            check(kinds::MOVIE, watched("add", "Akira", "completado", -1), &l),
+            done("add", None)
+        );
+        // «Quiero verla este año»: pendiente, sin año de vista.
+        assert_eq!(
+            check(
+                kinds::MOVIE,
+                watched("add", "Akira", "sin_empezar", 2026),
+                &l
+            ),
+            ("add".into(), Some("sin_empezar".into()), None)
+        );
+    }
+
+    #[test]
+    fn watched_keeps_the_saved_year() {
+        let mut l = lib();
+        let andor = l.iter_mut().find(|g| g.title == "Andor").unwrap();
+        andor.status = Some("completado".into());
+        andor.completed_year = Some(2022);
+        let mut a = raw("update", "Andor");
+        a.status = "completado".into();
+        let r = resolve(kinds::SERIES, a, &l, 2026);
+        assert_eq!(r.fields.completed_year, None);
+        // Con un título parecido, el año guardado viaja con él para no pisarlo al elegirlo.
+        let mut a = raw("add", "Andorr");
+        a.status = "completado".into();
+        let r = resolve(kinds::SERIES, a, &l, 2026);
+        assert!(r.fields.year_guessed);
+        assert_eq!(r.candidates[0].completed_year, Some(2022));
+
+        // Terminada según el Excel: vale el año de su hoja.
+        let andor = l.iter_mut().find(|g| g.title == "Andor").unwrap();
+        andor.completed_year = None;
+        andor.excel_year = Some(2023);
+        let mut a = raw("update", "Andor");
+        a.status = "completado".into();
+        assert_eq!(
+            resolve(kinds::SERIES, a, &l, 2026).fields.completed_year,
+            None
+        );
+        // Corregir solo el año no toca el estado.
+        let mut a = raw("update", "Andor");
+        a.completed_year = 2024;
+        let r = resolve(kinds::SERIES, a, &l, 2026);
+        assert_eq!(
+            (r.fields.status, r.fields.completed_year),
+            (None, Some(2024))
         );
     }
 
@@ -2105,7 +2291,7 @@ mod tests {
     fn merge_keeps_the_store_item() {
         let mut a = raw("merge", "Hollow Knight: Silksong");
         a.into_title = "Silksong".into();
-        let r = resolve(kinds::GAME, a, &lib());
+        let r = resolve(kinds::GAME, a, &lib(), 2026);
         assert!(r.error.is_none(), "{:?}", r.error);
         assert_eq!(r.target.unwrap().platform, "manual");
         assert_eq!(r.into.unwrap().platform, "steam");
@@ -2128,7 +2314,7 @@ mod tests {
             "añade Celeste al 100% en Switch y borra Tetris",
             &[],
             &lib(),
-            2026,
+            "2026-12-27",
             &Sources::default(),
             &RecommendPrefs::default(),
         )

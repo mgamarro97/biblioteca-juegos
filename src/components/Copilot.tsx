@@ -81,9 +81,16 @@ const asking = (a: AssistantAction) =>
 /** Convierte un «añadir» en un cambio sobre el título que ya estaba. */
 function toExisting(a: AssistantAction, c: NonNullable<AssistantAction["candidates"]>[number]): AssistantAction {
   const prefix = `Añadir «${a.title}»`;
-  const changes = a.summary.startsWith(prefix) ? a.summary.slice(prefix.length) : "";
+  let changes = a.summary.startsWith(prefix) ? a.summary.slice(prefix.length) : "";
+  let fields = a.fields;
+  // Ya tenía su año y el de ahora es supuesto: se respeta el guardado.
+  if (fields.yearGuessed && c.completedYear) {
+    changes = changes.replace(new RegExp(` · (?:año|terminado en) ${fields.completedYear}(?= ·|$)`), "");
+    fields = { ...fields, completedYear: null, yearGuessed: false };
+  }
   return {
     ...a,
+    fields,
     action: "update",
     target: c,
     candidates: [],
