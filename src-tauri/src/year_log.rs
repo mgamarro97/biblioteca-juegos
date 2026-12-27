@@ -10,7 +10,7 @@ use crate::error::AppResult;
 use crate::import_excel::{ImportPreview, normalize_title};
 use crate::kinds;
 
-/// Una casilla con color del Excel. En un mismo año puede haber varias («House S4» y «House S5»).
+/// Una casilla del Excel: con color o, con estado `sin_empezar`, una temporada solo apuntada. En un mismo año puede haber varias («House S4» y «House S5»).
 #[derive(Debug, Clone, Serialize, Deserialize, PartialEq)]
 #[serde(rename_all = "camelCase")]
 pub struct YearLog {
@@ -64,7 +64,10 @@ pub fn apply(db: &Db, preview: &ImportPreview, library: &[GameView]) -> AppResul
                     logs.entry(*t).or_default().extend(e.year_log.clone());
                 }
             }
-            None => missing.push(e.title.clone()),
+            None if e.year_log.iter().any(|l| l.status != "sin_empezar") => {
+                missing.push(e.title.clone())
+            }
+            None => {}
         }
     }
     for ((platform, id), log) in &logs {
@@ -135,6 +138,7 @@ mod tests {
                         text(7, "House S4", GREEN),
                     ],
                     vec![text(0, "Silksong", None), text(7, "House S5", YELLOW)],
+                    vec![text(7, "Lupin S4", None)],
                 ],
             ),
         ]
@@ -165,6 +169,12 @@ mod tests {
         );
         // Sin color no se jugó ese año.
         assert!(log("Silksong").year_log.is_empty());
+        // De una serie sin color se recuerda la temporada, para no darla por vista.
+        let lupin = &log("Lupin").year_log;
+        assert_eq!(
+            (lupin[0].status.as_str(), lupin[0].seasons.clone()),
+            ("sin_empezar", vec![4])
+        );
     }
 
     #[test]

@@ -587,7 +587,8 @@ fn migrate(conn: &Connection) -> AppResult<()> {
             conn.execute_batch(&format!("ALTER TABLE {table} ADD COLUMN {col} {ty}"))?;
         }
     }
-    season_years_from_notes(conn)
+    season_years_from_notes(conn)?;
+    drop_planned_seasons(conn)
 }
 
 /// Una sola vez: las temporadas que el Excel dejó en las notas («2024: S2-S4») pasan a tener su año.
@@ -639,6 +640,98 @@ fn season_years_from_notes(conn: &Connection) -> AppResult<()> {
                     "INSERT OR IGNORE INTO season_years (platform, external_id, season, year) VALUES (?1, ?2, ?3, ?4)",
                     params![platform, external_id, s.season, s.year],
                 )?;
+            }
+        }
+    }
+    tx.execute(
+        "INSERT INTO settings (key, value) VALUES (?1, '1')",
+        params![DONE],
+    )?;
+    tx.commit()?;
+    Ok(())
+}
+
+/// Una sola vez: `season_years_from_notes` dio por vistas temporadas que en el Excel estaban sin color,
+/// solo apuntadas para verlas: las de la hoja de 2027 (lista de estrenos) y, en las series pendientes,
+/// las de la casilla por la que van. No cuenta como modificación.
+fn drop_planned_seasons(conn: &Connection) -> AppResult<()> {
+    const DONE: &str = "season_years_planned_dropped";
+    /// Las notas se leyeron en 2026: nada posterior podía estar visto.
+    const FIRST_FUTURE: i64 = 2027;
+    /// 1 de enero de 2027 en España. Si la serie se ha tocado desde entonces, lo de 2027 puede ser de verdad.
+    const NEW_YEAR: i64 = 1_798_758_000;
+    let done: bool = conn.query_row(
+        "SELECT EXISTS (SELECT 1 FROM settings WHERE key = ?1)",
+        params![DONE],
+        |r| r.get(0),
+    )?;
+    if done {
+        return Ok(());
+    }
+    let tx = conn.unchecked_transaction()?;
+    {
+        let rows = tx
+            .prepare(
+                "SELECT u.platform, u.external_id, u.notes, u.status, u.season, u.completed_year, m.at
+                 FROM user_data u
+                 LEFT JOIN modified m ON m.platform = u.platform AND m.external_id = u.external_id
+                 WHERE u.notes IS NOT NULL AND u.platform IN (?1, ?2)",
+            )?
+            .query_map(
+                params![
+                    crate::kinds::excel_platform(crate::kinds::SERIES),
+                    crate::kinds::own_platform(crate::kinds::SERIES)
+                ],
+                |r| {
+                    Ok((
+                        r.get::<_, String>(0)?,
+                        r.get::<_, String>(1)?,
+                        r.get::<_, String>(2)?,
+                        r.get::<_, Option<String>>(3)?,
+                        r.get::<_, Option<i64>>(4)?,
+                        r.get::<_, Option<i64>>(5)?,
+                        r.get::<_, Option<i64>>(6)?,
+                    ))
+                },
+            )?
+            .collect::<Result<Vec<_>, _>>()?;
+        for (platform, external_id, notes, status, season, completed_year, at) in rows {
+            let pending = status.as_deref() == Some("sin_empezar");
+            let untouched = at.is_none_or(|at| at < NEW_YEAR);
+            let mut removed: Vec<i64> = Vec::new();
+            for cell in notes.split(" · ").map(crate::seasons::from_notes) {
+                let next = pending && cell.iter().any(|s| Some(s.season) == season);
+                for s in cell
+                    .iter()
+                    .filter(|s| next || (untouched && s.year >= FIRST_FUTURE))
+                {
+                    let n = tx.execute(
+                        "DELETE FROM season_years WHERE platform = ?1 AND external_id = ?2 AND season = ?3 AND year = ?4",
+                        params![platform, external_id, s.season, s.year],
+                    )?;
+                    if n > 0 {
+                        removed.push(s.year);
+                    }
+                }
+            }
+            // El año de vista es el más reciente de los que quedan.
+            if completed_year.is_some_and(|y| removed.contains(&y)) {
+                tx.execute(
+                    "UPDATE user_data SET completed_year =
+                       (SELECT MAX(year) FROM season_years WHERE platform = ?1 AND external_id = ?2)
+                     WHERE platform = ?1 AND external_id = ?2",
+                    params![platform, external_id],
+                )?;
+                match at {
+                    Some(at) => tx.execute(
+                        "UPDATE modified SET at = ?3 WHERE platform = ?1 AND external_id = ?2",
+                        params![platform, external_id, at],
+                    )?,
+                    None => tx.execute(
+                        "DELETE FROM modified WHERE platform = ?1 AND external_id = ?2",
+                        params![platform, external_id],
+                    )?,
+                };
             }
         }
     }
@@ -3523,6 +3616,72 @@ mod tests {
         db.set_season_years(&p, &id, &[]).unwrap();
         migrate(&db.conn()).unwrap();
         assert!(one(&db, &p, &id).season_years.is_empty());
+    }
+
+    #[test]
+    fn lo_apuntado_para_ver_deja_de_contar_como_visto() {
+        let db = Db::open_in_memory().unwrap();
+        let sy = |season, year| SeasonYear { season, year };
+        let add = |title: &str, notes: &str, status: &str, season: i64, list: &[SeasonYear]| {
+            let (p, id) = db.add_own_item("serie", title).unwrap();
+            db.set_notes(&p, &id, Some(notes)).unwrap();
+            db.set_status(&p, &id, Some(status)).unwrap();
+            db.set_progress(&p, &id, Some(season), None).unwrap();
+            db.set_season_years(&p, &id, list).unwrap();
+            (p, id)
+        };
+        let studio = add(
+            "The Studio",
+            "2026: S1 · 2027: S2",
+            "completado",
+            1,
+            &[sy(1, 2026), sy(2, 2027)],
+        );
+        let bear = add(
+            "The Bear",
+            "2023: S1-S2 · 2026: S3-S4",
+            "sin_empezar",
+            4,
+            &[sy(1, 2023), sy(2, 2023), sy(3, 2026)],
+        );
+        // Terminada: la T3 de 2026 sí se vio.
+        let done = add("Fallout", "2026: S3", "completado", 3, &[sy(3, 2026)]);
+        let clean = |modified: i64| {
+            db.conn()
+                .execute("UPDATE modified SET at = ?1", [modified])
+                .unwrap();
+            db.conn()
+                .execute(
+                    "DELETE FROM settings WHERE key = 'season_years_planned_dropped'",
+                    [],
+                )
+                .unwrap();
+            migrate(&db.conn()).unwrap();
+        };
+        clean(1000);
+        let get = |k: &(String, String)| {
+            let g = one(&db, &k.0, &k.1);
+            (years(&g), g.completed_year, g.modified_at)
+        };
+        assert_eq!(get(&studio), (vec![(1, 2026)], Some(2026), Some(1000)));
+        assert_eq!(
+            get(&bear),
+            (vec![(1, 2023), (2, 2023)], Some(2023), Some(1000))
+        );
+        assert_eq!(get(&done), (vec![(3, 2026)], Some(2026), Some(1000)));
+        // Vista ya en 2027 y apuntada en la app antes de actualizar: no se toca.
+        db.set_season_years(&studio.0, &studio.1, &[sy(1, 2026), sy(2, 2027)])
+            .unwrap();
+        clean(1_800_000_000);
+        assert_eq!(
+            get(&studio),
+            (vec![(1, 2026), (2, 2027)], Some(2027), Some(1_800_000_000))
+        );
+        // Solo una vez: lo que se apunte después en 2027 se queda.
+        db.set_season_years(&studio.0, &studio.1, &[sy(2, 2027)])
+            .unwrap();
+        migrate(&db.conn()).unwrap();
+        assert_eq!(get(&studio).0, vec![(2, 2027)]);
     }
 
     #[test]

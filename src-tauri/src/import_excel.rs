@@ -408,9 +408,12 @@ fn upgrade_to_100(note: &str) -> bool {
     n.contains("PLATINO") || n.contains("AL 100%") || n.contains("AL 120%") || n.contains("106%")
 }
 
-/// Lo sin color (o de un color que no se conoce) no cuenta como jugado o visto ese año.
+/// Lo sin color (o de un color que no se conoce) no cuenta como jugado o visto ese año. De las series se
+/// guarda igualmente qué temporadas estaban solo apuntadas, para no darlas por vistas.
 fn year_log_of(r: &ExcelRow) -> Option<YearLog> {
-    let status = r.status.filter(|s| *s != "sin_empezar")?;
+    let status = r
+        .status
+        .filter(|s| *s != "sin_empezar" || !r.listed.is_empty())?;
     let full = r.kind == kinds::GAME
         && status == "completado"
         && r.note.as_deref().is_some_and(upgrade_to_100);
