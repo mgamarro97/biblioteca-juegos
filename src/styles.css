@@ -221,7 +221,7 @@ input[type="checkbox"] { -webkit-appearance: auto; appearance: auto; }
 .kind-tabs button.k-juego:hover { color: #2dd4bf; }
 .kind-tabs button.k-serie:hover { color: #facc15; }
 .kind-tabs button.k-pelicula:hover { color: #f472b6; }
-.kind-tabs button.on { background: var(--kind); color: #0f1115; }
+.kind-tabs button.on, .kind-tabs button.on:hover { background: var(--kind); color: #0f1115; }
 .add-item { display: flex; gap: 6px; margin-left: auto; }
 .empty .add-item { justify-content: center; margin: 16px auto 0; }
 button.danger { border-color: #7a3a3a; color: #f0a0a0; align-self: flex-start; }
