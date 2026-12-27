@@ -2,7 +2,7 @@
 //! sale una sola vez, con la suma de horas, y la ficha muestra el desglose por tienda.
 //! Los del Excel y los añadidos a mano no cuentan: sus datos ya se copian a la tienda al enlazar.
 
-use std::collections::HashMap;
+use std::collections::{HashMap, HashSet};
 
 use serde::{Deserialize, Serialize};
 
@@ -39,6 +39,8 @@ pub fn group(games: Vec<GameView>) -> Vec<GameView> {
     }
     let mut drop = vec![false; games.len()];
     let mut merged: HashMap<usize, Vec<Source>> = HashMap::new();
+    // Marcado en una tienda, marcado el juego: la que manda puede cambiar (al ponerle estado, por ejemplo).
+    let mut shortlisted: HashSet<usize> = HashSet::new();
     for idx in groups.into_values().filter(|v| v.len() > 1) {
         // Manda la que ya tiene estado; si no, la tienda con más prioridad.
         let primary = *idx
@@ -70,6 +72,9 @@ pub fn group(games: Vec<GameView>) -> Vec<GameView> {
                 drop[*i] = true;
             }
         }
+        if idx.iter().any(|i| games[*i].shortlisted) {
+            shortlisted.insert(primary);
+        }
         merged.insert(primary, sources);
     }
     let mut ach_complete: HashMap<usize, crate::db::Achievements> = HashMap::new();
@@ -89,18 +94,6 @@ pub fn group(games: Vec<GameView>) -> Vec<GameView> {
             early.insert(*p, Some(flags.contains(&true)));
         }
     }
-    // Marcado en una tienda, marcado el juego: la que manda puede cambiar (al ponerle estado, por ejemplo).
-    let shortlisted: std::collections::HashSet<usize> = merged
-        .iter()
-        .filter(|(_, sources)| {
-            sources.iter().any(|s| {
-                games.iter().any(|g| {
-                    g.shortlisted && g.platform == s.platform && g.external_id == s.external_id
-                })
-            })
-        })
-        .map(|(p, _)| *p)
-        .collect();
     for (p, sources) in &merged {
         // Si en alguna tienda tiene todos los logros, cuenta.
         for s in sources {
