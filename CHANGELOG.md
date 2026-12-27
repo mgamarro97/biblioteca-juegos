@@ -103,6 +103,7 @@ Lo que ha ido cambiando en Media Tracker, de lo más nuevo a lo más antiguo.
 - Al terminar una temporada con el **+1**, se apunta sola en el año actual. Si a alguna le falta el año, la ficha te lo dice y se lo pones de un toque.
 - Los años por temporada que tenías en el Excel («Community S2-S4» en la hoja de 2024) ya salen en la línea de tiempo.
 - **Actualiza de golpe las temporadas vistas** desde tu Excel, en Ajustes → Importar desde Excel: solo cuentan las series con color de fondo, y ves cómo quedará cada una antes de guardar.
+- Esa actualización desde el Excel sirve ahora **también para los juegos**: estado, año en que lo completaste y horas (si ninguna tienda las da), solo con las casillas con color. Si en la app vas por delante del Excel, te pregunta antes.
 - **Dónde verla** es ahora una sola línea bajo la descripción; al pasar el ratón ves el alquiler, la compra y de cuándo son los datos.
 - **Actualizar todo** pasa a ser un icono en la esquina de la ficha, junto a la X.
 - Las series ya no tienen la sección **Notas**. Lo que tuvieras escrito sigue guardado.

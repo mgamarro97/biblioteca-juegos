@@ -215,9 +215,9 @@ desaparece.
 Volver a importar sobrescribe estado, año y notas con lo que diga el Excel; las etiquetas no se tocan, y los años de
 cada temporada se suman a los que ya tuvieras.
 
-**Actualizar las temporadas vistas** (en la misma sección de Ajustes) pone de golpe el año en que viste cada temporada
-sin tocar estados ni notas, y sin añadir series. Solo cuentan las series y animes con color de fondo, y se revisa todo
-antes de guardar.
+**Actualizar juegos y temporadas vistas** (en la misma sección de Ajustes) pone al día lo que ya está en la biblioteca:
+estado, año de completado y horas de los juegos (las de una tienda no se tocan) y el año en que viste cada temporada.
+Solo cuentan las casillas con color de fondo, no añade títulos ni cambia las notas, y se revisa todo antes de guardar.
 
 ## Estructura
 
@@ -241,6 +241,7 @@ src-tauri/src/
   update.rs          actualizaciones desde GitHub Releases
   xlsx.rs            lector de .xlsx que también lee el color de las celdas
   import_excel.rs    traducción del Excel a estados, años y horas
+  game_import.rs     juegos de golpe desde el Excel
   season_import.rs   temporadas vistas de golpe desde el Excel
   covers.rs          búsqueda de portadas para juegos del Excel
   lib.rs             comandos que usa la interfaz

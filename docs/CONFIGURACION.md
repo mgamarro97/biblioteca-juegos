@@ -246,13 +246,26 @@ Da igual el orden: si importas el Excel antes de conectar Steam, al sincronizar 
 de Steam mandan sobre las del Excel cuando la tienda tiene horas. Volver a importar sobrescribe estado, año y notas
 con lo que diga el Excel; las etiquetas no se tocan, y los años por temporada se suman a los que ya tuvieras.
 
-### Actualizar solo las temporadas vistas
+### Actualizar juegos y temporadas vistas
 
-En la misma sección, **Actualizar las temporadas vistas → Elegir Excel y revisar** pone de golpe el año en que viste
-cada temporada. No cambia estados ni notas y no añade series; si ibas por detrás de una temporada ya vista, adelanta
-por dónde vas.
+En la misma sección, **Actualizar juegos y temporadas vistas → Elegir Excel y revisar** pone al día de golpe lo que ya
+tienes en la biblioteca. No cambia las notas ni añade títulos, y de paso actualiza los años de **Overview**. Solo
+cuentan las casillas con color de fondo: las que no tienen color (o están en blanco) se ignoran. Antes de guardar ves
+cómo está y cómo quedará cada título, y la app hace una copia de seguridad.
 
-- Solo cuentan las series y animes con color de fondo. Las casillas sin color (o en blanco) se ignoran.
+**Juegos**
+
+- El estado es el del color del último año en que aparece, y el año de completado, el de la última hoja en verde.
+- Un verde sin nota no quita un «Completado al 100%» que ya tuvieras.
+- Las horas son la suma de todos los años. Solo se ponen si ninguna tienda las da y son más que las que ya tenías.
+- Si en la app puedes ir por delante del Excel (lo terminaste, lo dejaste o lo pausaste, o lo completaste en un año
+  posterior), sale en **por revisar** sin marcar.
+- Si el nombre no coincide con ningún juego tuyo, eliges a cuál corresponde o lo dejas sin actualizar.
+
+**Series y animes**
+
+- Se apunta el año en que viste cada temporada. El estado no cambia; si ibas por detrás de una temporada ya vista,
+  adelanta por dónde vas.
 - En amarillo o naranja, la última temporada de la casilla no cuenta porque no la terminaste: «House S4-S5» en amarillo
   apunta solo la S4.
 - Si la casilla no dice la temporada, se deduce cuando no hay duda: «Lupin» en 2022 y «Lupin S3» en 2023 son la T1 y la
@@ -260,7 +273,6 @@ por dónde vas.
 - Si el nombre no coincide con ninguna serie tuya, eliges a cuál corresponde o la dejas sin actualizar.
 - En las temporadas que dice el Excel mandan sus años. Para sumarlos a los que ya tuvieras, marca **Conservar también
   los años que ya tuvieran esas temporadas**.
-- Antes de guardar, la app hace una copia de seguridad.
 
 ### Los años en «Overview»
 

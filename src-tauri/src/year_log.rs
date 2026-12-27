@@ -32,12 +32,11 @@ pub struct YearLogSummary {
     pub missing: Vec<String>,
 }
 
-/// Solo guarda lo de cada año: no cambia estados, notas ni horas, ni añade títulos.
-pub fn apply(db: &Db, preview: &ImportPreview, library: &[GameView]) -> AppResult<YearLogSummary> {
-    // Un título puede llamarse por su nombre en la app, por el oficial de su ficha o, en los del
-    // Excel, por el que tenía al importarlo.
-    let mut by_name: HashMap<(&str, String), Vec<(&str, &str)>> = HashMap::new();
-    for g in library {
+/// Posiciones en `library` de cada nombre, por tipo. Un título puede llamarse por su nombre en la app,
+/// por el oficial de su ficha o, en los del Excel, por el que tenía al importarlo.
+pub fn name_index(library: &[GameView]) -> HashMap<(&str, String), Vec<usize>> {
+    let mut by_name: HashMap<(&str, String), Vec<usize>> = HashMap::new();
+    for (i, g) in library.iter().enumerate() {
         let mut names = vec![normalize_title(&g.title)];
         if let Some(m) = &g.meta {
             names.push(normalize_title(&m.name));
@@ -48,12 +47,15 @@ pub fn apply(db: &Db, preview: &ImportPreview, library: &[GameView]) -> AppResul
         names.sort();
         names.dedup();
         for n in names.into_iter().filter(|n| !n.is_empty()) {
-            by_name
-                .entry((g.kind.as_str(), n))
-                .or_default()
-                .push((&g.platform, &g.external_id));
+            by_name.entry((g.kind.as_str(), n)).or_default().push(i);
         }
     }
+    by_name
+}
+
+/// Solo guarda lo de cada año: no cambia estados, notas ni horas, ni añade títulos.
+pub fn apply(db: &Db, preview: &ImportPreview, library: &[GameView]) -> AppResult<YearLogSummary> {
+    let by_name = name_index(library);
     // Dos nombres del Excel pueden ser el mismo título: se juntan antes de guardar.
     let mut logs: HashMap<(&str, &str), Vec<YearLog>> = HashMap::new();
     let mut missing = Vec::new();
@@ -61,7 +63,10 @@ pub fn apply(db: &Db, preview: &ImportPreview, library: &[GameView]) -> AppResul
         match by_name.get(&(e.kind.as_str(), e.key.clone())) {
             Some(targets) => {
                 for t in targets {
-                    logs.entry(*t).or_default().extend(e.year_log.clone());
+                    let g = &library[*t];
+                    logs.entry((&g.platform, &g.external_id))
+                        .or_default()
+                        .extend(e.year_log.clone());
                 }
             }
             None if e.year_log.iter().any(|l| l.status != "sin_empezar") => {

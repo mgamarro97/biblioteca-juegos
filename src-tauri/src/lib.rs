@@ -9,6 +9,7 @@ mod ea;
 mod epic;
 mod episodes;
 mod error;
+mod game_import;
 mod gemini;
 mod gemini_quota;
 mod ggdeals;
@@ -1168,32 +1169,49 @@ fn import_year_log(
     year_log::apply(&state.db, &preview, &library)
 }
 
-/// Qué temporadas vistas dice el Excel y a qué series de la biblioteca corresponden. No guarda nada.
-#[tauri::command(async)]
-fn preview_season_import(
-    state: State<'_, AppState>,
-    path: String,
-) -> AppResult<season_import::SeasonPreview> {
-    Ok(season_import::build_preview(
-        &read_excel(&path)?,
-        &state.db.list_games()?,
-        import_excel::current_year(),
-    ))
+#[derive(Serialize)]
+#[serde(rename_all = "camelCase")]
+struct ExcelUpdatePreview {
+    games: game_import::GamePreview,
+    seasons: season_import::SeasonPreview,
 }
 
-/// Apunta de golpe las temporadas vistas ya revisadas. Antes guarda una copia de la biblioteca.
+/// Qué dice el Excel de los juegos y las temporadas que ya están en la biblioteca. No guarda nada.
+#[tauri::command(async)]
+fn preview_excel_update(state: State<'_, AppState>, path: String) -> AppResult<ExcelUpdatePreview> {
+    let sheets = read_excel(&path)?;
+    let library = state.db.list_games()?;
+    let year = import_excel::current_year();
+    let seasons = season_import::build_preview(&sheets, &library, year);
+    let excel = import_excel::build_preview(&sheets, &[]);
+    let games = game_import::build_preview(&excel, sources::group(library), year.into());
+    Ok(ExcelUpdatePreview { games, seasons })
+}
+
+/// Guarda de golpe los juegos y temporadas ya revisados. Antes hace una copia de la biblioteca.
 #[tauri::command]
-async fn apply_season_import(
+async fn apply_excel_update(
     app: tauri::AppHandle,
     state: State<'_, AppState>,
-    items: Vec<season_import::SeasonUpdate>,
+    path: String,
+    games: Vec<game_import::GameUpdate>,
+    series: Vec<season_import::SeasonUpdate>,
     keep: bool,
-) -> AppResult<usize> {
+) -> AppResult<(usize, usize)> {
     let _sync = state.sync_lock.lock().await;
+    let sheets = read_excel(&path)?;
     backup::create(&state.db, &backup::dir_of(&app)?, "antes-del-excel")?;
     // Como al importar, el Excel no cuenta como modificación.
     let before = state.db.modified_snapshot()?;
-    let done = apply_seasons(&state.db, &items, keep);
+    let done = (|| {
+        // «Overview» se pone al día con el mismo fichero. Los enlazados a mano van después, con lo suyo.
+        let excel = import_excel::build_preview(&sheets, &[]);
+        year_log::apply(&state.db, &excel, &state.db.list_games()?)?;
+        Ok((
+            game_import::apply(&state.db, &games)?,
+            apply_seasons(&state.db, &series, keep)?,
+        ))
+    })();
     state.db.restore_modified(&before)?;
     done
 }
@@ -4389,8 +4407,8 @@ pub fn run() {
             preview_excel_import,
             apply_excel_import,
             import_year_log,
-            preview_season_import,
-            apply_season_import,
+            preview_excel_update,
+            apply_excel_update,
             link_excel_games,
             sync_wishlists,
             add_wish,

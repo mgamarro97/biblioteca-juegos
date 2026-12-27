@@ -26,7 +26,7 @@ import {
 import GeminiQuota from "./GeminiQuota";
 import { ChangeGroups, pendingChanges } from "./Changelog";
 import GitHubQuota from "./GitHubQuota";
-import SeasonImport from "./SeasonImport";
+import ExcelUpdate from "./ExcelUpdate";
 import { PendingMetaList } from "./MetaCandidates";
 import { isPreview } from "../preview";
 import { notify } from "./Notice";
@@ -1148,7 +1148,7 @@ export default function SettingsView({ onChanged, onError, knownUpdate = null, f
             </table>
           </div>
         )}
-        <SeasonImport
+        <ExcelUpdate
           disabled={!!busy}
           onError={onError}
           onDone={async (msg) => {
