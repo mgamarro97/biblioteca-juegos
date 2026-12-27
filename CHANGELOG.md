@@ -24,6 +24,12 @@ Lo que ha ido cambiando en Media Tracker, de lo más nuevo a lo más antiguo.
 - Cada recomendación trae su **portada** y, si lo tiene, **▶ Ver tráiler** (de IGDB en juegos y de TMDB en series y pelis).
 - Lo que te recomienda el chat al preguntarle («¿a qué juego esta tarde?») también se puede **apuntar con un clic**. Lo apuntado es tuyo: sincronizar las tiendas no lo borra.
 - **Un Copilot para cada categoría**, con su propia conversación y abierto o cerrado por separado. Si le preguntas algo y te vas a otra, la respuesta te espera al volver.
+- **Un solo Copilot en toda la app**: el mismo chat te acompaña en Inicio, Overview, Juegos, Series, Pelis y Ajustes, con una única conversación que no se corta al cambiar de pantalla. Háblale de una serie aunque estés mirando juegos, o de varias cosas en el mismo mensaje.
+- El chat de Deseados se une al Copilot: pregúntale **cuál te pillas** desde cualquier pantalla, o pídele que apunte algo **en tus deseados** o lo quite.
+- La conversación con el Copilot **se guarda** al cerrar la app, y en **Anteriores** tienes todas, también las de los chats de antes.
+- Para **añadir un juego**, díselo al Copilot («añade Celeste»): sustituye al botón «Añadir juego». Si la IA no contesta, también puede añadirlo por su nombre.
+- El chat ya no enseña el nombre del modelo de IA.
+- Con el chat **minimizado** queda un botón redondo abajo a la derecha: su aro gira mientras piensa y te enseña la respuesta al lado, sin abrirlo.
 
 ### Panel de inicio
 - **Nueva pantalla de inicio** con lo que tienes entre manos: juegos en curso, capítulos por ver, series «Al día» y deseados en su precio más bajo.
@@ -39,6 +45,8 @@ Lo que ha ido cambiando en Media Tracker, de lo más nuevo a lo más antiguo.
 ### Overview
 - Nueva pestaña **Overview** con **todos tus años de un vistazo**, como en tu Excel: a la izquierda, las horas y lo que jugaste y viste cada año; a la derecha, los títulos del año que elijas, con el color de su estado.
 - Con **Leer años del Excel** recupera el estado y las **horas de cada año** de tus juegos, sin cambiar nada más de tu biblioteca.
+- En Overview **ya no sale lo que no has empezado**: ni años futuros, ni temporadas o pelis sin estrenar, ni las que en el Excel solo tenías apuntadas para ver. Esas temporadas también dejan de salir como vistas en la ficha.
+- Al pulsar un título en Overview, su **ficha se abre a la derecha sin salir de la pestaña**, para cambiarle lo que quieras ahí mismo.
 
 ### Avisos
 - **Campana de avisos** 🔔 junto a Ajustes: estrenos de tus deseados, capítulos nuevos y bajadas de precio.

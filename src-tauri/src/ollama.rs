@@ -1,4 +1,4 @@
-//! Chat local para elegir a qué jugar del backlog, con un modelo abierto en Ollama.
+//! Modelo abierto en Ollama para el Copilot y las búsquedas.
 //!
 //! Ollama corre en el propio PC (por defecto en http://localhost:11434), es gratis y no
 //! envía nada fuera. La app le pasa el backlog y algunos juegos jugados como contexto.
@@ -699,11 +699,6 @@ fn started(g: &GameView) -> bool {
         || (g.kind == kinds::GAME && g.status.is_none() && effective_minutes(g) > 0)
 }
 
-/// Instrucciones y contexto del chat de juegos: el backlog y lo que más ha jugado.
-pub fn system_prompt(games: &[GameView], prefs: &crate::assistant::RecommendPrefs) -> String {
-    copilot_prompt(kinds::GAME, games, prefs)
-}
-
 /// Instrucciones y contexto con que el Copilot contesta preguntas: lo pendiente, lo que ya tiene
 /// empezado o terminado (que no se recomienda) y lo que más le ha gustado.
 pub fn copilot_prompt(
@@ -780,6 +775,58 @@ pub fn copilot_prompt(
             if let Some(s) = &g.status {
                 out.push_str(&format!(" ({})", s.replace('_', " ")));
             }
+            out.push('\n');
+        }
+    }
+    out
+}
+
+/// Como `copilot_prompt`, para preguntas que abarcan juegos, series y películas a la vez («¿qué hago
+/// esta tarde?»). Con listas más cortas, para que las tres quepan en el contexto de un modelo local.
+pub fn copilot_prompt_all(games: &[GameView], prefs: &crate::assistant::RecommendPrefs) -> String {
+    let mut out = String::from(
+        "Eres el Copilot de la biblioteca de juegos, series y películas de Mario: un amigo que le ayuda a elegir \
+         con qué ponerse. Responde siempre en español, breve y con naturalidad, como hablaría un colega que sabe del \
+         tema. Si pregunta por lo que tiene, contesta con estos datos y no inventes nada. Si pide ideas, propón como \
+         mucho 5 en total, mezclando categorías según lo que pida, con una razón corta para cada una; sobre todo de \
+         lo que tiene PENDIENTE (escribe su título tal cual aparece) y, si encaja mucho, algo que aún no tiene (di \
+         que no lo tiene). NUNCA recomiendes como nuevo algo de EMPEZADO O TERMINADO. Si quiere cambiar algo, dile \
+         que lo pida tal cual («apunta X como pendiente», «borra Y»). \
+         Si recomiendas títulos, termina con una línea por categoría: «TÍTULOS JUEGOS: », «TÍTULOS SERIES: » o \
+         «TÍTULOS PELÍCULAS: », y sus nombres oficiales separados por « | », sin nada más.\n",
+    );
+    for (kind, name) in [
+        (kinds::GAME, "JUEGOS"),
+        (kinds::SERIES, "SERIES"),
+        (kinds::MOVIE, "PELÍCULAS"),
+    ] {
+        let mine: Vec<&GameView> = games.iter().filter(|g| g.kind == kind).collect();
+        out.push_str(&format!(
+            "\n{name}. {}\n",
+            crate::assistant::new_title_details(kind, &prefs.language)
+        ));
+        let (going, pending): (Vec<&GameView>, Vec<&GameView>) =
+            mine.iter().partition(|g| started(g));
+        out.push_str(&format!("{name}, PENDIENTE ({}):\n", pending.len()));
+        for g in pending.iter().take(100) {
+            out.push_str(&line(g, false));
+            out.push('\n');
+        }
+        // Lo que está a medias, primero: es por lo que más se pregunta.
+        let mut going = going;
+        going.sort_by_key(|g| {
+            (
+                !matches!(g.status.as_deref(), Some("jugando" | "en_pausa" | "al_dia")),
+                std::cmp::Reverse(g.completed_year.unwrap_or(0)),
+                -effective_minutes(g),
+            )
+        });
+        out.push_str(&format!(
+            "{name}, EMPEZADO O TERMINADO ({}):\n",
+            going.len()
+        ));
+        for g in going.iter().take(120) {
+            out.push_str(&line(g, kind == kinds::GAME));
             out.push('\n');
         }
     }
@@ -916,7 +963,8 @@ mod tests {
     fn prompt_lists_backlog_and_played() {
         let mut played = game("Hades", 3000, Some("completado"));
         played.tags = vec!["roguelike".into()];
-        let p = system_prompt(
+        let p = copilot_prompt(
+            kinds::GAME,
             &[
                 game("Alan Wake 2", 0, Some("sin_empezar")),
                 played,
@@ -956,6 +1004,20 @@ mod tests {
         );
         assert!(s.contains("POR VER (1 series):\n- Andor\n"));
         assert!(p.contains("de la lista BACKLOG") && s.contains("de la lista POR VER"));
+    }
+
+    #[test]
+    fn prompt_for_everything_keeps_each_category_apart() {
+        let mut dark = game("Dark", 0, Some("jugando"));
+        dark.kind = kinds::SERIES.into();
+        let mut done = game("Lost", 0, Some("completado"));
+        done.kind = kinds::SERIES.into();
+        done.completed_year = Some(2025);
+        let p = copilot_prompt_all(&[game("Celeste", 0, None), done, dark], &Default::default());
+        assert!(p.contains("JUEGOS, PENDIENTE (1):\n- Celeste"));
+        // Lo que está a medias va antes que lo terminado.
+        assert!(p.contains("SERIES, EMPEZADO O TERMINADO (2):\n- Dark"));
+        assert!(p.contains("PELÍCULAS, PENDIENTE (0):"));
     }
 
     #[test]

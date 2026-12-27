@@ -41,8 +41,11 @@ src/                       React 19 + TypeScript + Vite
     GameDetail.tsx         ficha por secciones (progreso, duración, dónde ver, tráiler, sobre, notas)
     Wishlist.tsx           deseados con precios de gg.deals
     SettingsView.tsx       Ajustes: Integraciones / Inteligencia artificial / La app, índice lateral
-    Copilot.tsx            panel ✨ de la Biblioteca: plan → «¿Te refieres a…?» → aplicar, o respuesta (answer)
-    BacklogChat.tsx        chat «¿Cuál me pillo?» de Deseados
+    Copilot.tsx            panel ✨, uno solo para toda la app (fuera de las vistas): plan → «¿Te refieres a…?» → aplicar, o respuesta
+    CopilotButton.tsx      el Copilot minimizado: botón redondo que avisa de lo que termina
+    CopilotRecs.tsx, ChatPast.tsx   tarjetas de recomendaciones y lista de «Anteriores»
+  copilot.ts               turnos del Copilot: qué se aplica, qué se confirma, sugerencias y lectura de lo guardado
+  hooks/useConversation.ts conversación del Copilot, guardada en la base (chats/chat_messages, un «turn» JSON por vuelta)
   hooks/useIncremental.ts  pinta listas largas por tandas
   hooks/useRemembered.ts   filtros/orden/scroll recordados por categoría y vista
 
@@ -63,7 +66,7 @@ src-tauri/src/             Rust (Tauri 2, rusqlite, reqwest + rustls, tokio)
   year_log.rs              lo que dice el Excel de cada título en cada año (tabla year_log), para Overview
   ai.rs ollama.rs gemini.rs  modelo de IA (Ollama local o Gemini) y prompts del chat
   gemini_quota.rs          uso del plan gratuito de Gemini (contador local y límites de los 429)
-  assistant.rs             Copilot: interpreta el mensaje (con historial), localiza títulos (find, similar, similarity)
+  assistant.rs             Copilot: cada acción lleva su `kind`, que sale del mensaje (la pantalla es solo una pista); interpreta el mensaje (con historial), localiza títulos (find, similar, similarity)
   update.rs                actualizador propio desde GitHub Releases
 ```
 

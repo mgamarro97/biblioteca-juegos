@@ -305,7 +305,8 @@ CREATE TABLE IF NOT EXISTS gemini_usage (
     retry_secs   INTEGER
 );
 CREATE INDEX IF NOT EXISTS gemini_usage_at ON gemini_usage (at);
--- Conversaciones del chat (qué jugar, qué comprar), para no perderlas al cerrar la app.
+-- Conversaciones del chat, para no perderlas al cerrar la app. Las de antes de haber un solo chat tienen
+-- mode «backlog» o «deseados» y mensajes sueltos (user/assistant); las del Copilot, un «turn» en JSON por vuelta.
 CREATE TABLE IF NOT EXISTS chats (
     id         INTEGER PRIMARY KEY AUTOINCREMENT,
     mode       TEXT NOT NULL,
@@ -586,7 +587,8 @@ fn migrate(conn: &Connection) -> AppResult<()> {
             conn.execute_batch(&format!("ALTER TABLE {table} ADD COLUMN {col} {ty}"))?;
         }
     }
-    season_years_from_notes(conn)
+    season_years_from_notes(conn)?;
+    drop_planned_seasons(conn)
 }
 
 /// Una sola vez: las temporadas que el Excel dejó en las notas («2024: S2-S4») pasan a tener su año.
@@ -638,6 +640,98 @@ fn season_years_from_notes(conn: &Connection) -> AppResult<()> {
                     "INSERT OR IGNORE INTO season_years (platform, external_id, season, year) VALUES (?1, ?2, ?3, ?4)",
                     params![platform, external_id, s.season, s.year],
                 )?;
+            }
+        }
+    }
+    tx.execute(
+        "INSERT INTO settings (key, value) VALUES (?1, '1')",
+        params![DONE],
+    )?;
+    tx.commit()?;
+    Ok(())
+}
+
+/// Una sola vez: `season_years_from_notes` dio por vistas temporadas que en el Excel estaban sin color,
+/// solo apuntadas para verlas: las de la hoja de 2027 (lista de estrenos) y, en las series pendientes,
+/// las de la casilla por la que van. No cuenta como modificación.
+fn drop_planned_seasons(conn: &Connection) -> AppResult<()> {
+    const DONE: &str = "season_years_planned_dropped";
+    /// Las notas se leyeron en 2026: nada posterior podía estar visto.
+    const FIRST_FUTURE: i64 = 2027;
+    /// 1 de enero de 2027 en España. Si la serie se ha tocado desde entonces, lo de 2027 puede ser de verdad.
+    const NEW_YEAR: i64 = 1_798_758_000;
+    let done: bool = conn.query_row(
+        "SELECT EXISTS (SELECT 1 FROM settings WHERE key = ?1)",
+        params![DONE],
+        |r| r.get(0),
+    )?;
+    if done {
+        return Ok(());
+    }
+    let tx = conn.unchecked_transaction()?;
+    {
+        let rows = tx
+            .prepare(
+                "SELECT u.platform, u.external_id, u.notes, u.status, u.season, u.completed_year, m.at
+                 FROM user_data u
+                 LEFT JOIN modified m ON m.platform = u.platform AND m.external_id = u.external_id
+                 WHERE u.notes IS NOT NULL AND u.platform IN (?1, ?2)",
+            )?
+            .query_map(
+                params![
+                    crate::kinds::excel_platform(crate::kinds::SERIES),
+                    crate::kinds::own_platform(crate::kinds::SERIES)
+                ],
+                |r| {
+                    Ok((
+                        r.get::<_, String>(0)?,
+                        r.get::<_, String>(1)?,
+                        r.get::<_, String>(2)?,
+                        r.get::<_, Option<String>>(3)?,
+                        r.get::<_, Option<i64>>(4)?,
+                        r.get::<_, Option<i64>>(5)?,
+                        r.get::<_, Option<i64>>(6)?,
+                    ))
+                },
+            )?
+            .collect::<Result<Vec<_>, _>>()?;
+        for (platform, external_id, notes, status, season, completed_year, at) in rows {
+            let pending = status.as_deref() == Some("sin_empezar");
+            let untouched = at.is_none_or(|at| at < NEW_YEAR);
+            let mut removed: Vec<i64> = Vec::new();
+            for cell in notes.split(" · ").map(crate::seasons::from_notes) {
+                let next = pending && cell.iter().any(|s| Some(s.season) == season);
+                for s in cell
+                    .iter()
+                    .filter(|s| next || (untouched && s.year >= FIRST_FUTURE))
+                {
+                    let n = tx.execute(
+                        "DELETE FROM season_years WHERE platform = ?1 AND external_id = ?2 AND season = ?3 AND year = ?4",
+                        params![platform, external_id, s.season, s.year],
+                    )?;
+                    if n > 0 {
+                        removed.push(s.year);
+                    }
+                }
+            }
+            // El año de vista es el más reciente de los que quedan.
+            if completed_year.is_some_and(|y| removed.contains(&y)) {
+                tx.execute(
+                    "UPDATE user_data SET completed_year =
+                       (SELECT MAX(year) FROM season_years WHERE platform = ?1 AND external_id = ?2)
+                     WHERE platform = ?1 AND external_id = ?2",
+                    params![platform, external_id],
+                )?;
+                match at {
+                    Some(at) => tx.execute(
+                        "UPDATE modified SET at = ?3 WHERE platform = ?1 AND external_id = ?2",
+                        params![platform, external_id, at],
+                    )?,
+                    None => tx.execute(
+                        "DELETE FROM modified WHERE platform = ?1 AND external_id = ?2",
+                        params![platform, external_id],
+                    )?,
+                };
             }
         }
     }
@@ -2347,9 +2441,8 @@ pub struct ChatThread {
     pub messages: Vec<ChatMessage>,
 }
 
-fn current_chat_key(mode: &str) -> String {
-    format!("chat_actual.{mode}")
-}
+const CURRENT_CHAT: &str = "chat_actual.copilot";
+const COPILOT_CHAT: &str = "copilot";
 
 /// Título de la conversación: el principio del primer mensaje, sin cortar palabras a medias.
 fn chat_title(first: &str) -> String {
@@ -2363,32 +2456,31 @@ fn chat_title(first: &str) -> String {
 }
 
 impl Db {
-    /// Conversación en curso del chat indicado (la última abierta, salvo tras «Empezar de cero»).
-    pub fn current_chat(&self, mode: &str) -> AppResult<Option<i64>> {
+    /// Conversación en curso (la última abierta, salvo tras «Empezar de cero»).
+    pub fn current_chat(&self) -> AppResult<Option<i64>> {
         let id = self
-            .get_setting(&current_chat_key(mode))?
+            .get_setting(CURRENT_CHAT)?
             .and_then(|v| v.parse::<i64>().ok());
         // Si se borró, no hay conversación en curso.
         Ok(match id {
-            Some(id) if self.chat_mode(id)?.as_deref() == Some(mode) => Some(id),
+            Some(id) if self.chat_exists(id)? => Some(id),
             _ => None,
         })
     }
 
-    pub fn set_current_chat(&self, mode: &str, id: Option<i64>) -> AppResult<()> {
+    pub fn set_current_chat(&self, id: Option<i64>) -> AppResult<()> {
         match id {
-            Some(id) => self.set_setting(&current_chat_key(mode), &id.to_string()),
-            None => self.delete_setting(&current_chat_key(mode)),
+            Some(id) => self.set_setting(CURRENT_CHAT, &id.to_string()),
+            None => self.delete_setting(CURRENT_CHAT),
         }
     }
 
-    fn chat_mode(&self, id: i64) -> AppResult<Option<String>> {
+    fn chat_exists(&self, id: i64) -> AppResult<bool> {
         Ok(self
             .conn()
-            .query_row("SELECT mode FROM chats WHERE id = ?1", params![id], |r| {
-                r.get(0)
-            })
-            .optional()?)
+            .query_row("SELECT 1 FROM chats WHERE id = ?1", params![id], |_| Ok(()))
+            .optional()?
+            .is_some())
     }
 
     pub fn chat_messages(&self, id: i64) -> AppResult<Vec<ChatMessage>> {
@@ -2406,54 +2498,66 @@ impl Db {
         Ok(rows)
     }
 
-    /// Añade un mensaje; sin conversación, empieza una nueva y la deja en curso.
-    pub fn append_chat_message(
+    /// Guarda todos los turnos de una conversación; sin id (o si ya no existe), empieza una nueva y
+    /// la deja en curso. Una de los chats antiguos pasa a ser del Copilot al seguirla.
+    pub fn save_chat(
         &self,
-        mode: &str,
         chat: Option<i64>,
-        msg: &ChatMessage,
+        title: &str,
+        turns: &[String],
         at: i64,
     ) -> AppResult<i64> {
-        let existing = match chat {
-            Some(id) if self.chat_mode(id)?.as_deref() == Some(mode) => Some(id),
-            _ => None,
-        };
-        let id = match existing {
-            Some(id) => id,
-            None => {
-                let conn = self.conn();
-                conn.execute(
-                    "INSERT INTO chats (mode, title, created_at, updated_at) VALUES (?1, ?2, ?3, ?3)",
-                    params![mode, chat_title(&msg.content), at],
+        let mut existing = None;
+        if let Some(id) = chat
+            && self.chat_exists(id)?
+        {
+            existing = Some(id);
+        }
+        let id = {
+            let mut conn = self.conn();
+            let tx = conn.transaction()?;
+            let id = match existing {
+                Some(id) => {
+                    tx.execute(
+                        "UPDATE chats SET mode = ?2, updated_at = ?3 WHERE id = ?1",
+                        params![id, COPILOT_CHAT, at],
+                    )?;
+                    tx.execute("DELETE FROM chat_messages WHERE chat_id = ?1", params![id])?;
+                    id
+                }
+                None => {
+                    tx.execute(
+                        "INSERT INTO chats (mode, title, created_at, updated_at) VALUES (?1, ?2, ?3, ?3)",
+                        params![COPILOT_CHAT, chat_title(title), at],
+                    )?;
+                    tx.last_insert_rowid()
+                }
+            };
+            for t in turns {
+                tx.execute(
+                    "INSERT INTO chat_messages (chat_id, role, content, at) VALUES (?1, 'turn', ?2, ?3)",
+                    params![id, t, at],
                 )?;
-                let id = conn.last_insert_rowid();
-                drop(conn);
-                self.set_current_chat(mode, Some(id))?;
-                id
             }
+            tx.commit()?;
+            id
         };
-        let conn = self.conn();
-        conn.execute(
-            "INSERT INTO chat_messages (chat_id, role, content, at) VALUES (?1, ?2, ?3, ?4)",
-            params![id, msg.role, msg.content, at],
-        )?;
-        conn.execute(
-            "UPDATE chats SET updated_at = ?2 WHERE id = ?1",
-            params![id, at],
-        )?;
+        if existing.is_none() {
+            self.set_current_chat(Some(id))?;
+        }
         Ok(id)
     }
 
-    /// Conversaciones del chat indicado, de la más reciente a la más antigua.
-    pub fn list_chats(&self, mode: &str) -> AppResult<Vec<ChatSummary>> {
+    /// Todas las conversaciones, de la más reciente a la más antigua, con los mensajes que escribió el usuario.
+    pub fn list_chats(&self) -> AppResult<Vec<ChatSummary>> {
         let conn = self.conn();
         let mut stmt = conn.prepare(
             "SELECT c.id, c.title, c.updated_at,
-                    (SELECT COUNT(*) FROM chat_messages m WHERE m.chat_id = c.id)
-             FROM chats c WHERE c.mode = ?1 ORDER BY c.updated_at DESC, c.id DESC",
+                    (SELECT COUNT(*) FROM chat_messages m WHERE m.chat_id = c.id AND m.role <> 'assistant')
+             FROM chats c ORDER BY c.updated_at DESC, c.id DESC",
         )?;
         let rows = stmt
-            .query_map(params![mode], |r| {
+            .query_map([], |r| {
                 Ok(ChatSummary {
                     id: r.get(0)?,
                     title: r.get(1)?,
@@ -3216,45 +3320,59 @@ mod tests {
     #[test]
     fn chat_history_survives_and_keeps_old_conversations() {
         let db = Db::open_in_memory().unwrap();
-        let msg = |role: &str, content: &str| ChatMessage {
-            role: role.into(),
-            content: content.into(),
-        };
-        assert_eq!(db.current_chat("backlog").unwrap(), None);
+        // Una conversación del chat de Deseados, de cuando había uno por pestaña.
+        db.conn()
+            .execute_batch(
+                "INSERT INTO chats (id, mode, title, created_at, updated_at) VALUES (7, 'deseados', '¿Cuál me pillo?', 5, 5);
+                 INSERT INTO chat_messages (chat_id, role, content, at) VALUES
+                   (7, 'user', '¿Cuál me pillo?', 5), (7, 'assistant', 'Hades', 5);",
+            )
+            .unwrap();
+        assert_eq!(db.current_chat().unwrap(), None);
 
+        let turns = |t: &[&str]| t.iter().map(|s| s.to_string()).collect::<Vec<_>>();
         let id = db
-            .append_chat_message("backlog", None, &msg("user", "Tengo un par de horas"), 10)
+            .save_chat(None, "Tengo un par de horas", &turns(&["a"]), 10)
             .unwrap();
-        db.append_chat_message("backlog", Some(id), &msg("assistant", "Prueba Celeste"), 11)
-            .unwrap();
-        assert_eq!(db.current_chat("backlog").unwrap(), Some(id));
-        assert_eq!(db.chat_messages(id).unwrap().len(), 2);
-        // Cada chat lleva su propia conversación en curso.
-        assert_eq!(db.current_chat("deseados").unwrap(), None);
+        assert_eq!(db.current_chat().unwrap(), Some(id));
+        // Guardar otra vez la sustituye entera (un turno cambia al confirmarlo), sin duplicar nada.
+        assert_eq!(
+            db.save_chat(Some(id), "otro", &turns(&["a2", "b"]), 11)
+                .unwrap(),
+            id
+        );
+        let saved = db.chat_messages(id).unwrap();
+        assert_eq!(
+            saved
+                .iter()
+                .map(|m| (m.role.as_str(), m.content.as_str()))
+                .collect::<Vec<_>>(),
+            [("turn", "a2"), ("turn", "b")]
+        );
 
-        // «Empezar de cero» no borra: la anterior sigue en la lista.
-        db.set_current_chat("backlog", None).unwrap();
+        // «Empezar de cero» no borra: la anterior sigue en la lista, junto a las antiguas.
+        db.set_current_chat(None).unwrap();
         let other = db
-            .append_chat_message("backlog", None, &msg("user", "Algo tranquilo"), 20)
+            .save_chat(None, "Algo tranquilo", &turns(&["c"]), 20)
             .unwrap();
         assert_ne!(other, id);
-        let list = db.list_chats("backlog").unwrap();
+        let list = db.list_chats().unwrap();
         assert_eq!(
             list.iter().map(|c| (c.id, c.messages)).collect::<Vec<_>>(),
-            vec![(other, 1), (id, 2)]
+            vec![(other, 1), (id, 2), (7, 1)]
         );
         assert_eq!(list[1].title, "Tengo un par de horas");
 
-        // Una conversación de otro chat no se mezcla.
-        let wish = db
-            .append_chat_message("deseados", Some(id), &msg("user", "¿Cuál me pillo?"), 30)
-            .unwrap();
-        assert_ne!(wish, id);
+        // Las antiguas se pueden abrir y seguir.
+        db.set_current_chat(Some(7)).unwrap();
+        assert_eq!(db.chat_messages(7).unwrap()[1].content, "Hades");
+        assert_eq!(db.save_chat(Some(7), "x", &turns(&["d"]), 30).unwrap(), 7);
+        assert_eq!(db.list_chats().unwrap()[0].title, "¿Cuál me pillo?");
 
-        db.delete_chat(other).unwrap();
-        assert_eq!(db.current_chat("backlog").unwrap(), None);
-        assert!(db.chat_messages(other).unwrap().is_empty());
-        assert_eq!(db.list_chats("backlog").unwrap().len(), 1);
+        db.delete_chat(7).unwrap();
+        assert_eq!(db.current_chat().unwrap(), None);
+        assert!(db.chat_messages(7).unwrap().is_empty());
+        assert_eq!(db.list_chats().unwrap().len(), 2);
     }
 
     #[test]
@@ -3498,6 +3616,72 @@ mod tests {
         db.set_season_years(&p, &id, &[]).unwrap();
         migrate(&db.conn()).unwrap();
         assert!(one(&db, &p, &id).season_years.is_empty());
+    }
+
+    #[test]
+    fn lo_apuntado_para_ver_deja_de_contar_como_visto() {
+        let db = Db::open_in_memory().unwrap();
+        let sy = |season, year| SeasonYear { season, year };
+        let add = |title: &str, notes: &str, status: &str, season: i64, list: &[SeasonYear]| {
+            let (p, id) = db.add_own_item("serie", title).unwrap();
+            db.set_notes(&p, &id, Some(notes)).unwrap();
+            db.set_status(&p, &id, Some(status)).unwrap();
+            db.set_progress(&p, &id, Some(season), None).unwrap();
+            db.set_season_years(&p, &id, list).unwrap();
+            (p, id)
+        };
+        let studio = add(
+            "The Studio",
+            "2026: S1 · 2027: S2",
+            "completado",
+            1,
+            &[sy(1, 2026), sy(2, 2027)],
+        );
+        let bear = add(
+            "The Bear",
+            "2023: S1-S2 · 2026: S3-S4",
+            "sin_empezar",
+            4,
+            &[sy(1, 2023), sy(2, 2023), sy(3, 2026)],
+        );
+        // Terminada: la T3 de 2026 sí se vio.
+        let done = add("Fallout", "2026: S3", "completado", 3, &[sy(3, 2026)]);
+        let clean = |modified: i64| {
+            db.conn()
+                .execute("UPDATE modified SET at = ?1", [modified])
+                .unwrap();
+            db.conn()
+                .execute(
+                    "DELETE FROM settings WHERE key = 'season_years_planned_dropped'",
+                    [],
+                )
+                .unwrap();
+            migrate(&db.conn()).unwrap();
+        };
+        clean(1000);
+        let get = |k: &(String, String)| {
+            let g = one(&db, &k.0, &k.1);
+            (years(&g), g.completed_year, g.modified_at)
+        };
+        assert_eq!(get(&studio), (vec![(1, 2026)], Some(2026), Some(1000)));
+        assert_eq!(
+            get(&bear),
+            (vec![(1, 2023), (2, 2023)], Some(2023), Some(1000))
+        );
+        assert_eq!(get(&done), (vec![(3, 2026)], Some(2026), Some(1000)));
+        // Vista ya en 2027 y apuntada en la app antes de actualizar: no se toca.
+        db.set_season_years(&studio.0, &studio.1, &[sy(1, 2026), sy(2, 2027)])
+            .unwrap();
+        clean(1_800_000_000);
+        assert_eq!(
+            get(&studio),
+            (vec![(1, 2026), (2, 2027)], Some(2027), Some(1_800_000_000))
+        );
+        // Solo una vez: lo que se apunte después en 2027 se queda.
+        db.set_season_years(&studio.0, &studio.1, &[sy(2, 2027)])
+            .unwrap();
+        migrate(&db.conn()).unwrap();
+        assert_eq!(get(&studio).0, vec![(2, 2027)]);
     }
 
     #[test]

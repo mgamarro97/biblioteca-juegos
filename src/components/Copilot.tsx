@@ -4,208 +4,91 @@ import {
   AssistantAction,
   AssistantRecommendation,
   AssistantResult,
-  ChatMessage,
+  ChatSummary,
+  ChatView,
   errorText,
   GameMeta,
-  Kind,
   OllamaStatus,
-  openExternal,
   PLATFORM_LABELS,
   refreshText,
 } from "../api";
-import { useViewActiveRef } from "./KeepAlive";
+import {
+  applicable,
+  asking,
+  choosingMeta,
+  history,
+  INTRO,
+  noteAction,
+  otherChanges,
+  recommending,
+  risky,
+  suggestionsFor,
+  toExisting,
+  Turn,
+  WORDS,
+} from "../copilot";
+import { useConversation } from "../hooks/useConversation";
+import ChatPast from "./ChatPast";
+import CopilotButton from "./CopilotButton";
+import CopilotRecs from "./CopilotRecs";
+import { notify } from "./Notice";
 
-interface Turn {
-  message: string;
-  actions?: AssistantAction[];
-  results?: AssistantResult[];
-  error?: string;
-  /** Esperando a que el usuario confirme borrar o fusionar. */
-  pending?: boolean;
-  /** Lo que pasó al elegir ficha, por número de acción. */
-  metaNote?: Record<number, AssistantResult>;
-  /** Recomendaciones apuntadas desde este aviso: «busy», «ok» o el error. */
-  noted?: Record<string, string>;
-}
+const OPEN_KEY = "biblioteca.copilot";
 
-/** Recomendaciones para leer con calma: no se van solas. */
-const recommending = (a: AssistantAction) => a.action === "recommend" && !a.error && (a.recommendations?.length ?? 0) > 0;
-
-/** Lo que se aplica en la biblioteca (recomendar y contestar solo enseñan). */
-const applicable = (a: AssistantAction) =>
-  !a.error && !a.handled && a.action !== "recommend" && a.action !== "answer";
-
-/** «No muestra datos»: espera a que el usuario elija una de las fichas parecidas. */
-const choosingMeta = (a: AssistantAction) =>
-  a.action === "update" && !a.error && !a.handled && (a.metaChoices?.length ?? 0) > 0;
-
-/** Además de buscar la ficha, ¿pide otros cambios (estado, nombre…)? */
-const otherChanges = (a: AssistantAction) =>
-  Object.entries(a.fields).some(
-    ([k, v]) => k !== "refetch" && k !== "searchTitle" && v != null && v !== false && !(Array.isArray(v) && v.length === 0),
-  );
-
-const WORDS: Record<Kind, { icon: string; owned: string; done: string }> = {
-  juego: { icon: "🎮", owned: "Ya lo tienes pendiente", done: "✅ Apuntado como pendiente" },
-  serie: { icon: "📺", owned: "Ya la tienes pendiente", done: "✅ Apuntada como pendiente" },
-  pelicula: { icon: "🎬", owned: "Ya la tienes pendiente", done: "✅ Apuntada como pendiente" },
-};
-
-/** Un «añadir como pendiente» para una recomendación. */
-function noteAction(r: AssistantRecommendation): AssistantAction {
-  return {
-    action: "add",
-    title: r.title,
-    fields: {
-      status: "sin_empezar",
-      completedYear: null,
-      hours: null,
-      console: null,
-      season: null,
-      episode: null,
-      tagsAdd: [],
-      tagsRemove: [],
-      notes: null,
-    },
-    target: null,
-    into: null,
-    summary: `Añadir «${r.title}»: pendiente`,
-    error: null,
-  };
-}
-
-/** Un «añadir» con títulos parecidos espera a que el usuario diga si es uno de ellos. */
-const asking = (a: AssistantAction) =>
-  (a.action === "add" && !a.error && (a.candidates?.length ?? 0) > 0) || choosingMeta(a);
-
-/** Convierte un «añadir» en un cambio sobre el título que ya estaba. */
-function toExisting(a: AssistantAction, c: NonNullable<AssistantAction["candidates"]>[number]): AssistantAction {
-  const prefix = `Añadir «${a.title}»`;
-  let changes = a.summary.startsWith(prefix) ? a.summary.slice(prefix.length) : "";
-  let fields = a.fields;
-  // Ya tenía su año y el de ahora es supuesto: se respeta el guardado.
-  // (Con temporadas, la app ya solo rellena las que no tengan año.)
-  if (fields.yearGuessed && c.completedYear && !fields.seasonsSeen?.length) {
-    changes = changes.replace(new RegExp(` · (?:año|terminado en) ${fields.completedYear}(?= ·|$)`), "");
-    fields = { ...fields, completedYear: null, yearGuessed: false };
-  }
-  return {
-    ...a,
-    fields,
-    action: "update",
-    target: c,
-    candidates: [],
-    summary: `Actualizar «${c.title}»${changes}`,
-    error: changes ? null : "ya está en la biblioteca y no hay nada que cambiar",
-  };
-}
-
-const TEXT: Record<Kind, { placeholder: string; intro: string; suggestions: string[] }> = {
-  juego: {
-    placeholder: "Apunta, cambia, borra, fusiona o pregunta qué jugar…",
-    intro:
-      "Soy tu Copilot: cuéntame qué has jugado y lo apunto, pídeme que cambie, borre o fusione juegos, o pregúntame a qué jugar. Borrar y fusionar siempre te lo confirmo antes.",
-    suggestions: [
-      "Me pasé Celeste en Switch al 100%, unas 30 horas",
-      "He dejado Hades II en pausa",
-      "Tengo un par de horas esta tarde, ¿a qué juego?",
-      "Recomiéndame algo parecido a lo que más me ha gustado",
-    ],
-  },
-  serie: {
-    placeholder: "Apunta, cambia, borra, fusiona o pregunta qué ver…",
-    intro:
-      "Soy tu Copilot: dime por qué capítulo vas y lo apunto, pídeme que cambie, borre o fusione series, o pregúntame qué ver. Borrar y fusionar siempre te lo confirmo antes.",
-    suggestions: [
-      "Voy por el capítulo 3 de la segunda de Severance",
-      "Ya terminé Andor",
-      "¿Qué empiezo esta semana?",
-      "Quiero ver algo como Dark",
-    ],
-  },
-  pelicula: {
-    placeholder: "Apunta, cambia, borra, fusiona o pregunta qué ver…",
-    intro:
-      "Soy tu Copilot: dime qué has visto o quieres ver y lo apunto, pídeme que cambie, borre o fusione películas, o pregúntame qué ver. Borrar y fusionar siempre te lo confirmo antes.",
-    suggestions: ["Anoche vi Akira", "Quiero ver Dune parte dos", "Algo cortito para esta noche", "Recomiéndame algo como Backrooms"],
-  },
-};
-
-// Cada categoría tiene su propio Copilot: abierto o cerrado, y con su propia conversación.
-const OLD_OPEN_KEY = "biblioteca.copilotOpen";
-const openKey = (kind: Kind) => `biblioteca.copilotOpen.${kind}`;
-// Por ahora la conversación dura lo que la app abierta. Pendiente: guardarla en SQLite con las tablas
-// chats/chat_messages (modo «copilot», cada turno como JSON) para que sobreviva al cierre y tenga «Anteriores».
-const historyKey = (kind: Kind) => `biblioteca.copilot.${kind}`;
-
-function savedTurns(kind: Kind): Turn[] {
+function savedOpen(): boolean {
   try {
-    const raw = sessionStorage.getItem(historyKey(kind));
-    const turns = raw ? (JSON.parse(raw) as Turn[]) : [];
-    // Lo que se quedó a medias (se cerró la ventana pensando o aplicando) no va a terminar ya.
-    return turns.map((t) =>
-      t.error || t.results || (t.actions && !t.actions.some(applicable)) || t.pending || t.actions?.some(asking)
-        ? t
-        : { ...t, error: "Se interrumpió antes de terminar. Pídemelo otra vez." },
-    );
-  } catch {
-    return [];
-  }
-}
-
-function savedOpen(kind: Kind): boolean {
-  try {
-    return (localStorage.getItem(openKey(kind)) ?? localStorage.getItem(OLD_OPEN_KEY)) !== "0";
+    return localStorage.getItem(OPEN_KEY) !== "0";
   } catch {
     return true;
   }
 }
 
-/** Lo que el Copilot contestó en un turno, en texto, para que el modelo siga el hilo. */
-function replyText(t: Turn): string {
-  if (t.error) return t.error;
-  const parts = (t.actions ?? []).map((a) => {
-    if (a.action === "answer") return a.reply ?? "";
-    if (recommending(a)) return `${a.summary}: ${a.recommendations!.map((r) => r.title).join(", ")}`;
-    return a.error ? `${a.summary} (no se hará: ${a.error})` : a.summary;
-  });
-  return parts.join("\n") || "No he entendido ninguna acción.";
-}
-
-function history(turns: Turn[]): ChatMessage[] {
-  return turns.flatMap((t): ChatMessage[] =>
-    t.actions || t.error
-      ? [
-          { role: "user", content: t.message },
-          { role: "assistant", content: replyText(t) },
-        ]
-      : [],
-  );
+interface Props {
+  /** Lo que hay en pantalla: solo una pista para el modelo. En el inicio y en Ajustes, null. */
+  view: ChatView | null;
+  /** En Ajustes se puede haber cambiado o conectado la IA: al salir se vuelve a mirar. */
+  inSettings: boolean;
+  onChanged: () => Promise<void>;
 }
 
 /**
- * El Copilot de la biblioteca: un panel lateral con su conversación que crea, cambia, borra y
- * fusiona elementos cuando se le pide, recomienda qué empezar y contesta preguntas. Añadir y
- * cambiar se aplican al momento; borrar y fusionar esperan a que confirmes (Ctrl+K abre y cierra).
+ * El Copilot: un solo chat para toda la app, siempre montado al lado de la pantalla que sea. Crea,
+ * cambia, borra y fusiona juegos, series, películas y deseados, recomienda y contesta preguntas, estés
+ * donde estés: la categoría de cada cosa la dice el mensaje. Añadir y cambiar se aplican al momento;
+ * borrar y fusionar esperan a que confirmes (Ctrl+K abre y cierra).
  */
-export default function Copilot({ kind, onChanged }: { kind: Kind; onChanged: () => Promise<void> }) {
-  const text = TEXT[kind];
+export default function Copilot({ view, inSettings, onChanged }: Props) {
   const [input, setInput] = useState("");
   const [busy, setBusy] = useState(false);
-  const [turns, setTurns] = useState<Turn[]>(() => savedTurns(kind));
-  const [open, setOpenState] = useState(() => savedOpen(kind));
-  const active = useViewActiveRef();
+  const chat = useConversation();
+  const { turns, setTurns } = chat;
+  const [past, setPast] = useState<ChatSummary[] | null>(null);
+  const [open, setOpenState] = useState(savedOpen);
   const [status, setStatus] = useState<OllamaStatus | null>(null);
-  const [gemini, setGemini] = useState<string | null>(null);
+  const [google, setGoogle] = useState(false);
   const [pulling, setPulling] = useState(false);
   const field = useRef<HTMLTextAreaElement>(null);
   const end = useRef<HTMLDivElement>(null);
+  // Solo coge el foco al abrirlo tú: ni al arrancar la app ni al llegar una respuesta mientras escribes en otro sitio.
+  const wantsFocus = useRef(false);
+  // Con algo en marcha no se cambia de conversación: el resultado acabaría en la que no es.
+  const working = busy || turns.some((t) => Object.values(t.noted ?? {}).includes("busy"));
+
+  // Lo que termina con el chat minimizado queda sin leer hasta que lo abres.
+  const [unread, setUnread] = useState(false);
+  const wasWorking = useRef(false);
+  useEffect(() => {
+    if (open || working) setUnread(false);
+    else if (wasWorking.current) setUnread(true);
+    wasWorking.current = working;
+  }, [open, working]);
 
   const setOpen = (v: boolean | ((o: boolean) => boolean)) =>
     setOpenState((o) => {
       const next = typeof v === "function" ? v(o) : v;
+      wantsFocus.current = next;
       try {
-        localStorage.setItem(openKey(kind), next ? "1" : "0");
+        localStorage.setItem(OPEN_KEY, next ? "1" : "0");
       } catch {
         /* sin almacenamiento */
       }
@@ -213,20 +96,21 @@ export default function Copilot({ kind, onChanged }: { kind: Kind; onChanged: ()
     });
 
   useEffect(() => {
+    if (!open || inSettings) return;
     api
       .getSettings()
       .then((s) => {
-        // Con Google Gemini no hay nada que instalar: no se comprueba Ollama.
-        if (s.aiProvider === "google") setGemini(s.geminiModel);
-        else api.ollamaStatus().then(setStatus).catch(() => setStatus(null));
+        // Con Google no hay nada que instalar: no se comprueba Ollama.
+        const cloud = s.aiProvider === "google";
+        setGoogle(cloud);
+        if (cloud) setStatus(null);
+        else return api.ollamaStatus().then(setStatus);
       })
       .catch(() => setStatus(null));
-  }, []);
+  }, [open, inSettings]);
 
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => {
-      // Los Copilot de las otras categorías siguen montados: Ctrl+K solo abre el que se ve.
-      if (!active.current) return;
       if ((e.ctrlKey || e.metaKey) && !e.altKey && !e.shiftKey && e.key.toLowerCase() === "k") {
         e.preventDefault();
         setOpen((o) => !o);
@@ -238,17 +122,14 @@ export default function Copilot({ kind, onChanged }: { kind: Kind; onChanged: ()
   }, []);
 
   useEffect(() => {
-    if (open) field.current?.focus();
-  }, [open, busy]);
+    if (!open) return;
+    if (wantsFocus.current) field.current?.focus();
+    wantsFocus.current = false;
+  }, [open]);
 
   useEffect(() => {
-    try {
-      sessionStorage.setItem(historyKey(kind), JSON.stringify(turns));
-    } catch {
-      /* sin almacenamiento */
-    }
     end.current?.scrollIntoView({ block: "end" });
-  }, [turns, kind]);
+  }, [turns, open]);
 
   const update = (i: number, t: Partial<Turn>) =>
     setTurns((all) => all.map((x, j) => (j === i ? { ...x, ...t } : x)));
@@ -257,7 +138,7 @@ export default function Copilot({ kind, onChanged }: { kind: Kind; onChanged: ()
     setBusy(true);
     update(i, { pending: false });
     try {
-      const results = await api.assistantApply(kind, actions.filter(applicable));
+      const results = await api.assistantApply(actions.filter(applicable));
       // Puede haber ya resultados de una ficha elegida antes: se suman.
       setTurns((all) => all.map((x, j) => (j === i ? { ...x, results: [...(x.results ?? []), ...results] } : x)));
       await onChanged();
@@ -270,14 +151,15 @@ export default function Copilot({ kind, onChanged }: { kind: Kind; onChanged: ()
 
   const send = async (raw: string) => {
     const message = raw.trim();
-    if (!message || busy) return;
+    if (!message || busy || !chat.ready) return;
     const i = turns.length;
     const before = history(turns);
     setTurns((t) => [...t, { message }]);
     setInput("");
+    setPast(null);
     setBusy(true);
     try {
-      const actions = await api.assistantPlan(kind, message, before);
+      const actions = await api.assistantPlan(view, message, before);
       update(i, { actions });
       setBusy(false);
       if (!actions.some(asking)) await proceed(i, actions);
@@ -296,9 +178,9 @@ export default function Copilot({ kind, onChanged }: { kind: Kind; onChanged: ()
   /** Con todo decidido: añadir y cambiar se aplican directamente; borrar y fusionar esperan confirmación. */
   const proceed = async (i: number, actions: AssistantAction[]) => {
     const valid = actions.filter(applicable);
-    const risky = valid.some((a) => a.action === "delete" || a.action === "merge");
-    update(i, { actions, pending: valid.length > 0 && risky });
-    if (valid.length > 0 && !risky) await apply(i, actions);
+    const confirm = valid.some(risky);
+    update(i, { actions, pending: confirm });
+    if (valid.length > 0 && !confirm) await apply(i, actions);
   };
 
   /** Respuesta a «¿Te refieres a…?»: el título que ya estaba o, con null, uno nuevo. */
@@ -354,7 +236,7 @@ export default function Copilot({ kind, onChanged }: { kind: Kind; onChanged: ()
       setTurns((all) => all.map((x, j) => (j === i ? { ...x, noted: { ...x.noted, [r.title]: v } } : x)));
     mark("busy");
     try {
-      const [res] = await api.assistantApply(kind, [noteAction(r)]);
+      const [res] = await api.assistantApply([noteAction(r)]);
       mark(res?.ok ? "ok" : (res?.detail ?? "no se ha podido apuntar"));
       await onChanged();
     } catch (e) {
@@ -373,89 +255,49 @@ export default function Copilot({ kind, onChanged }: { kind: Kind; onChanged: ()
     }
   };
 
-  /** Tarjetas de recomendaciones (de «recomiéndame…» o de una respuesta del chat), con «＋ Apuntar». */
-  const recList = (i: number, t: Turn, recs: AssistantRecommendation[]) => (
-    <ul className="assistant-recs">
-                            {recs.map((rec) => {
-                              const state = t.noted?.[rec.title];
-                              return (
-                                <li key={rec.title}>
-                                  {rec.coverUrl ? (
-                                    <img className="rec-cover" src={rec.coverUrl} alt="" loading="lazy" />
-                                  ) : (
-                                    <span className="rec-cover none" aria-hidden>
-                                      {WORDS[kind].icon}
-                                    </span>
-                                  )}
-                                  <span className="rec-text">
-                                    {rec.lesserKnown && <span className="rec-gem">💎 Menos conocida</span>}
-                                    <span className="rec-title">{rec.title}</span>
-                                    {rec.year && <span className="hint"> ({rec.year})</span>}
-                                    {rec.score != null && (
-                                      <span className="rec-score" title="Nota media de prensa y usuarios (IGDB)">
-                                        {Math.round(rec.score)}
-                                      </span>
-                                    )}
-                                    {rec.reason && <span className="hint"> — {rec.reason}</span>}
-                                    {rec.because && (
-                                      <span className="hint">
-                                        {" "}
-                                        · como «{rec.because}», que ya {kind === "juego" ? "jugaste" : "viste"}
-                                      </span>
-                                    )}
-                                    {!rec.owned && (rec.platforms || rec.status || rec.language) && (
-                                      <span className="rec-details">
-                                        {rec.platforms && <span>📍 {rec.platforms}</span>}
-                                        {rec.status && <span>⏱ {rec.status}</span>}
-                                        {rec.language && <span>🗣 {rec.language}</span>}
-                                      </span>
-                                    )}
-                                    {rec.trailerUrl && (
-                                      <button className="link rec-trailer" onClick={() => openExternal(rec.trailerUrl!)}>
-                                        ▶ Ver tráiler
-                                      </button>
-                                    )}
-                                    {state && state !== "busy" && state !== "ok" && (
-                                      <span className="hint"> — no se ha podido apuntar: {state}</span>
-                                    )}
-                                  </span>
-                                  {rec.owned ? (
-                                    <span className="hint small">{WORDS[kind].owned}</span>
-                                  ) : state === "ok" ? (
-                                    <span className="hint small">{WORDS[kind].done}</span>
-                                  ) : (
-                                    <button onClick={() => note(i, rec)} disabled={state === "busy"}>
-                                      {state === "busy" ? "Apuntando…" : "＋ Apuntar"}
-                                    </button>
-                                  )}
-                                </li>
-                              );
-                            })}
-                          </ul>
-  );
+  const togglePast = () => {
+    if (past) return setPast(null);
+    chat.list().then(setPast).catch((e) => notify("error", errorText(e)));
+  };
 
-  if (!open) {
-    return (
-      <button className="chat-open copilot-open" onClick={() => setOpen(true)} title="Abrir el Copilot (Ctrl+K)">
-        ✨ Copilot
-      </button>
-    );
-  }
+  const openPast = (id: number) => {
+    setPast(null);
+    chat.open(id).catch((e) => notify("error", errorText(e)));
+  };
 
-  const notReady = !gemini && status && (!status.reachable || !status.modelInstalled);
+  const startOver = () => {
+    setPast(null);
+    chat.startOver().catch((e) => notify("error", errorText(e)));
+  };
+
+  const removePast = async (c: ChatSummary) => {
+    if (!window.confirm(`¿Borrar la conversación «${c.title}»? No se puede deshacer.`)) return;
+    try {
+      await chat.remove(c.id);
+      setPast(await chat.list());
+    } catch (e) {
+      notify("error", errorText(e));
+    }
+  };
+
+  if (!open)
+    return <CopilotButton working={working} unread={unread} last={turns[turns.length - 1]} onOpen={() => setOpen(true)} />;
+
+  const notReady = !google && status && (!status.reachable || !status.modelInstalled);
 
   return (
     <aside className="chat copilot" aria-label="Copilot">
       <div className="chat-head">
         <div>
           <strong>✨ Copilot</strong>
-          <span className="hint small">
-            {gemini ? `${gemini} (Google)` : status ? `${status.model} en tu PC` : "Modelo local"} · Ctrl+K
-          </span>
+          <span className="hint small" title="Ctrl+K lo abre y lo cierra">Ctrl+K</span>
         </div>
         <div className="chat-actions">
+          <button onClick={togglePast} disabled={working} className={past ? "active" : ""} title="Volver a una conversación anterior">
+            Anteriores
+          </button>
           {turns.length > 0 && (
-            <button onClick={() => setTurns([])} disabled={busy} title="Empezar una conversación nueva">
+            <button onClick={startOver} disabled={working} title="Empezar una conversación nueva; esta se queda en Anteriores">
               Empezar de cero
             </button>
           )}
@@ -464,6 +306,8 @@ export default function Copilot({ kind, onChanged }: { kind: Kind; onChanged: ()
           </button>
         </div>
       </div>
+
+      {past && <ChatPast chats={past} isCurrent={chat.isCurrent} onOpen={openPast} onRemove={removePast} />}
 
       {notReady && (
         <div className="chat-setup">
@@ -475,7 +319,7 @@ export default function Copilot({ kind, onChanged }: { kind: Kind; onChanged: ()
           ) : (
             <>
               <p>
-                Ollama ya está en marcha, solo falta bajar el modelo <code>{status.model}</code> (ocupa varios GB).
+                Ollama ya está en marcha, solo falta bajar el modelo (ocupa varios GB).
               </p>
               <button className="primary" onClick={pull} disabled={pulling}>
                 {pulling ? "Bajándolo… tardará unos minutos" : "Bajar el modelo"}
@@ -487,13 +331,13 @@ export default function Copilot({ kind, onChanged }: { kind: Kind; onChanged: ()
       )}
 
       <div className="chat-log">
-        {turns.length === 0 && (
+        {chat.ready && turns.length === 0 && (
           <div className="chat-empty">
             <p className="hint">
-              {text.intro}
-              {gemini ? " Para contestarte, lo que escribas se envía a Google." : " Todo se queda en tu PC."}
+              {INTRO}
+              {google ? " Para contestarte, lo que escribas se envía a Google." : " Todo se queda en tu PC."}
             </p>
-            {text.suggestions.map((s) => (
+            {suggestionsFor(view).map((s) => (
               <button key={s} className="chip" onClick={() => send(s)} disabled={busy}>
                 {s}
               </button>
@@ -512,7 +356,9 @@ export default function Copilot({ kind, onChanged }: { kind: Kind; onChanged: ()
                 <div key={`r${j}`} className="bubble assistant">
                   {a.reply}
                   {/* Lo que recomienda el chat se puede apuntar como cualquier recomendación. */}
-                  {(a.recommendations?.length ?? 0) > 0 && recList(i, t, a.recommendations!)}
+                  {(a.recommendations?.length ?? 0) > 0 && (
+                    <CopilotRecs recs={a.recommendations!} noted={t.noted} onNote={(r) => note(i, r)} />
+                  )}
                 </div>
               ),
             )}
@@ -526,25 +372,31 @@ export default function Copilot({ kind, onChanged }: { kind: Kind; onChanged: ()
                     const icon = a.error
                       ? "⚠️"
                       : a.action === "recommend"
-                        ? WORDS[kind].icon
+                        ? "💡"
                         : r
                           ? r.ok
                             ? "✅"
                             : "❌"
-                          : a.action === "delete" || a.action === "merge"
+                          : risky(a)
                             ? "❗"
                             : "•";
                     return (
                       <li key={j}>
-                        {icon} {a.summary}
+                        {icon}{" "}
+                        <span title={WORDS[a.kind].label} aria-label={WORDS[a.kind].label}>
+                          {WORDS[a.kind].icon}
+                        </span>{" "}
+                        {a.summary}
                         {a.error && <span className="hint"> — no se hará: {a.error}</span>}
                         {r?.detail && <span className="hint"> — {r.detail}</span>}
                         {picked && r !== picked && picked.detail && <span className="hint"> — {picked.detail}</span>}
-                        {recommending(a) && recList(i, t, a.recommendations!)}
+                        {recommending(a) && (
+                          <CopilotRecs recs={a.recommendations!} noted={t.noted} onNote={(r) => note(i, r)} />
+                        )}
                         {choosingMeta(a) && (
                           <div className="meta-choices">
                             <span className="hint">
-                              ¿Es alguna de estas fichas de {kind === "juego" ? "IGDB" : "TMDB"}? Elige la buena y actualizo portada,
+                              ¿Es alguna de estas fichas de {a.kind === "juego" ? "IGDB" : "TMDB"}? Elige la buena y actualizo portada,
                               datos, tráiler y fecha.
                             </span>
                             <ul>
@@ -587,7 +439,11 @@ export default function Copilot({ kind, onChanged }: { kind: Kind; onChanged: ()
                 </ul>
                 {t.pending && (
                   <div className="actions">
-                    <span className="hint">Borrar o fusionar lo añadido a mano no se puede deshacer.</span>
+                    {t.actions.find((a) => applicable(a) && a.confirm) ? (
+                      <span className="hint">{t.actions.find((a) => applicable(a) && a.confirm)!.confirm}</span>
+                    ) : (
+                      <span className="hint">Borrar o fusionar lo añadido a mano no se puede deshacer.</span>
+                    )}
                     <button className="danger" onClick={() => apply(i, t.actions!)} disabled={busy}>
                       Sí, hazlo
                     </button>
@@ -614,9 +470,8 @@ export default function Copilot({ kind, onChanged }: { kind: Kind; onChanged: ()
         <textarea
           ref={field}
           rows={2}
-          placeholder={text.placeholder}
+          placeholder="Apunta, cambia, borra o pregunta lo que quieras…"
           value={input}
-          disabled={busy}
           onChange={(e) => setInput(e.target.value)}
           onKeyDown={(e) => {
             if (e.key === "Enter" && !e.shiftKey) {
@@ -627,7 +482,7 @@ export default function Copilot({ kind, onChanged }: { kind: Kind; onChanged: ()
             }
           }}
         />
-        <button className="primary" type="submit" disabled={busy || !input.trim()}>
+        <button className="primary" type="submit" disabled={busy || !chat.ready || !input.trim()}>
           {busy ? "Pensando…" : "Enviar"}
         </button>
       </form>
