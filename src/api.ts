@@ -706,8 +706,37 @@ export interface SeasonEntry {
 export interface SeasonPreview {
   series: SeriesRef[];
   entries: SeasonEntry[];
-  /** Filas sin color de fondo, que no se tienen en cuenta. */
-  uncolored: number;
+}
+
+/** Juego de la biblioteca que se puede actualizar desde el Excel, con lo que tiene ahora. */
+export interface GameRef extends Key {
+  title: string;
+  status: Status | null;
+  completedYear: number | null;
+  minutes: number;
+  /** Ninguna tienda da sus horas: se pueden poner las del Excel. */
+  hoursEditable: boolean;
+}
+
+export interface GameEntry {
+  title: string;
+  log: YearLog[];
+  /** Posición en `games`; null si no se ha encontrado. */
+  target: number | null;
+  suggestions: number[];
+}
+
+export interface ExcelUpdatePreview {
+  games: { games: GameRef[]; entries: GameEntry[] };
+  seasons: SeasonPreview;
+}
+
+/** Lo que cambia en un juego; null es «se queda como está». */
+export interface GameUpdate extends Key {
+  status: Status | null;
+  completedYear: number | null;
+  minutes: number | null;
+  log: YearLog[];
 }
 
 export type SeasonUpdate = Key & { seen: SeasonYear[] };
@@ -969,8 +998,10 @@ export const api = {
   addTag: (k: Key, tag: string) => invoke<void>("add_tag", { ...k, tag }),
   removeTag: (k: Key, tag: string) => invoke<void>("remove_tag", { ...k, tag }),
   previewExcelImport: (path: string) => invoke<ImportPreview>("preview_excel_import", { path }),
-  previewSeasonImport: (path: string) => invoke<SeasonPreview>("preview_season_import", { path }),
-  applySeasonImport: (items: SeasonUpdate[], keep: boolean) => invoke<number>("apply_season_import", { items, keep }),
+  previewExcelUpdate: (path: string) => invoke<ExcelUpdatePreview>("preview_excel_update", { path }),
+  /** Devuelve cuántos juegos y cuántas series ha cambiado. */
+  applyExcelUpdate: (path: string, games: GameUpdate[], series: SeasonUpdate[], keep: boolean) =>
+    invoke<[number, number]>("apply_excel_update", { path, games, series, keep }),
   importYearLog: (path: string) => invoke<YearLogSummary>("import_year_log", { path }),
   applyExcelImport: (path: string) => invoke<ImportSummary>("apply_excel_import", { path }),
   syncWishlists: () => invoke<number>("sync_wishlists"),
@@ -1172,7 +1203,7 @@ export function backupReason(b: BackupInfo): string {
     case "antes-de-restaurar":
       return "Antes de restaurar otra";
     case "antes-del-excel":
-      return "Antes de actualizar temporadas desde el Excel";
+      return "Antes de actualizar desde el Excel";
     case "version":
       return b.version ? `Antes de instalar la ${b.version}` : "Antes de una actualización";
     default:

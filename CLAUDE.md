@@ -52,6 +52,7 @@ src-tauri/src/             Rust (Tauri 2, rusqlite, reqwest + rustls, tokio)
   kinds.rs                 tipos (juego/serie/pelicula) y plataformas locales (manual*, propio_*)
   sources.rs               junta un juego presente en varias tiendas (horas sumadas) al listar
   import_excel.rs, xlsx.rs importación del Excel por años y reconcile() (enlaza locales con tiendas)
+  game_import.rs           juegos de golpe desde el Excel, a partir de year_log (qué cambia: src/excelGames.ts)
   season_import.rs         temporadas vistas de golpe desde el Excel (solo filas con color)
   steam.rs epic.rs psn.rs xbox.rs nintendo.rs   conectores de tiendas
   igdb.rs tmdb.rs          fichas y portadas

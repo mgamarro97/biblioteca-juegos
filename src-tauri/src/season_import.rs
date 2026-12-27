@@ -51,8 +51,6 @@ pub struct SeasonEntry {
 pub struct SeasonPreview {
     pub series: Vec<SeriesRef>,
     pub entries: Vec<SeasonEntry>,
-    /// Filas sin color, que no se tienen en cuenta.
-    pub uncolored: usize,
 }
 
 #[derive(Debug, Deserialize, Clone)]
@@ -96,7 +94,6 @@ pub fn build_preview(sheets: &[Sheet], library: &[GameView], current_year: i32) 
             .position(|x| x.platform == g.platform && x.external_id == g.external_id)
     };
 
-    let mut uncolored = 0;
     let mut grouped: BTreeMap<String, Vec<ExcelRow>> = BTreeMap::new();
     for mut r in sheets
         .iter()
@@ -104,7 +101,6 @@ pub fn build_preview(sheets: &[Sheet], library: &[GameView], current_year: i32) 
         .filter(|r| r.kind == kinds::SERIES && r.year <= current_year)
     {
         if r.status == Some("sin_empezar") {
-            uncolored += 1;
             continue;
         }
         if r.season.is_none()
@@ -210,7 +206,6 @@ pub fn build_preview(sheets: &[Sheet], library: &[GameView], current_year: i32) 
             })
             .collect(),
         entries,
-        uncolored,
     }
 }
 
@@ -320,7 +315,6 @@ mod tests {
             &lib,
             2026,
         );
-        assert_eq!(p.uncolored, 2);
         // En curso: la S5 aún no está vista.
         assert_eq!(
             entry(&p, "House").seen,
