@@ -1282,12 +1282,21 @@ function pausedEpisodeDate(g: Game): string | null | undefined {
   return isUpcoming(up.airDate) ? up.airDate : undefined;
 }
 
+/** Serie de la que no ha salido nada: su estreno está por llegar o lo anunciado es la primera temporada. */
+function unreleasedSerie(g: Game): boolean {
+  if (isUpcoming(g.releaseDate)) return true;
+  const up = announcedSeason(g);
+  return up != null && up.number <= 1 && (!up.airDate || isUpcoming(up.airDate));
+}
+
 /** Watchlist: en «Próximamente», lo que aún no se ha estrenado y las series con capítulo o temporada nueva
  * anunciados (salvo las que estás viendo con capítulos por ver); en «Viendo», las series en curso; y en
- * «Pendientes», lo marcado como Pendiente. Lo abandonado nunca sale. */
+ * «Pendientes», lo marcado como Pendiente, también las series con temporada nueva anunciada: si no las has
+ * empezado, ya tienes qué ver. Lo abandonado nunca sale. */
 export function watchlistSection(g: Game): WatchlistSection | null {
   if (g.kind !== "serie" && g.kind !== "pelicula") return null;
   if (g.status === "abandonado") return null;
+  if (g.kind === "serie" && g.status === "sin_empezar") return unreleasedSerie(g) ? "proximamente" : "pendiente";
   if (isUpcoming(g.releaseDate) || announcedSerie(g) || pausedEpisodeDate(g) !== undefined) return "proximamente";
   if (g.kind === "serie" && (g.status === "jugando" || g.status === "live_service")) return "viendo";
   if (g.status === "sin_empezar") return "pendiente";
