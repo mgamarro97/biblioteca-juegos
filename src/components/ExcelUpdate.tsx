@@ -307,7 +307,7 @@ export default function ExcelUpdate({ disabled, onDone, onError }: Props) {
           {gamesToReview.length + changingGames.length > 0 && <h3>Juegos</h3>}
           {group(
             gamesToReview.length,
-            "por revisar: no encuentro el juego o en la app va por delante del Excel. Lo que no marques se queda como está.",
+            "por revisar: no encuentro el juego o en la app tiene otro estado o un año posterior. Lo que no marques se queda como está.",
             gameTable(gamesToReview),
           )}
           {group(changingGames.length, "con cambios", gameTable(changingGames))}

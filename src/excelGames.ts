@@ -29,6 +29,12 @@ export function gameAfter(now: GameRef, log: YearLog[]): GameState {
 export const sameGame = (a: GameState, b: GameState) =>
   a.status === b.status && a.completedYear === b.completedYear && a.minutes === b.minutes;
 
-/** La app va por delante del Excel (ya terminado, o terminado en un año posterior): mejor preguntar. */
-export const goesBack = (now: GameState, next: GameState) =>
-  (isDone(now.status) && !isDone(next.status)) || (now.completedYear ?? 0) > (next.completedYear ?? 0);
+/** La app puede ir por delante del Excel: tiene otro estado y el Excel no lo da por terminado, o lo
+ *  completaste en un año posterior. Mejor preguntar. */
+export const goesBack = (now: GameState, next: GameState) => {
+  const started = !!now.status && now.status !== "sin_empezar";
+  return (
+    (started && now.status !== next.status && !isDone(next.status)) ||
+    (now.completedYear ?? 0) > (next.completedYear ?? 0)
+  );
+};

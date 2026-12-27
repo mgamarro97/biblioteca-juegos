@@ -26,6 +26,12 @@ test("avisa si la app va por delante del Excel", () => {
   const done = now({ status: "completado", completedYear: 2026 });
   assert.ok(goesBack(done, gameAfter(done, [log(2025, "jugando")])));
   assert.ok(goesBack(done, gameAfter(done, [log(2025, "completado")])));
+  // En amarillo en el Excel y aparcado o abandonado después en la app.
+  for (const status of ["en_pausa", "abandonado"]) {
+    const parked = now({ status });
+    assert.ok(goesBack(parked, gameAfter(parked, [log(2024, "jugando")])));
+    assert.ok(!goesBack(parked, gameAfter(parked, [log(2025, "completado")])));
+  }
   const pending = now({ status: "sin_empezar" });
   assert.ok(!goesBack(pending, gameAfter(pending, [log(2025, "abandonado")])));
 });

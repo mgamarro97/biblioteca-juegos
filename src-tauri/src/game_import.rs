@@ -136,6 +136,7 @@ pub fn apply(db: &Db, items: &[GameUpdate]) -> AppResult<usize> {
         if let Some(m) = i.minutes {
             db.set_playtime_override(p, id, Some(m))?;
         }
+        // `year_log::apply` ya ha guardado los que se llaman igual; esto es para los enlazados a mano.
         db.set_year_log(p, id, &i.log)?;
         done += 1;
     }

@@ -258,7 +258,8 @@ cómo está y cómo quedará cada título, y la app hace una copia de seguridad.
 - El estado es el del color del último año en que aparece, y el año de completado, el de la última hoja en verde.
 - Un verde sin nota no quita un «Completado al 100%» que ya tuvieras.
 - Las horas son la suma de todos los años. Solo se ponen si ninguna tienda las da y son más que las que ya tenías.
-- Si en la app vas por delante del Excel (ya lo terminaste, o en un año posterior), sale en **por revisar** sin marcar.
+- Si en la app puedes ir por delante del Excel (lo terminaste, lo dejaste o lo pausaste, o lo completaste en un año
+  posterior), sale en **por revisar** sin marcar.
 - Si el nombre no coincide con ningún juego tuyo, eliges a cuál corresponde o lo dejas sin actualizar.
 
 **Series y animes**
