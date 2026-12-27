@@ -20,7 +20,8 @@ export function gameAfter(now: GameRef, log: YearLog[]): GameState {
   const full = now.status === "completado_100" || sorted.some((l) => l.status === "completado_100");
   return {
     status: last.status === "completado" && full ? "completado_100" : last.status,
-    completedYear: doneYears.length ? Math.max(...doneYears) : now.completedYear,
+    // Los años se suman: haberlo terminado después en la app no quita los del Excel.
+    completedYear: Math.max(now.completedYear ?? 0, ...doneYears) || null,
     // Las horas de la tienda son las buenas, y si en la app hay más es que ha seguido jugando.
     minutes: now.hoursEditable ? Math.max(now.minutes, minutes) : now.minutes,
   };
@@ -29,12 +30,8 @@ export function gameAfter(now: GameRef, log: YearLog[]): GameState {
 export const sameGame = (a: GameState, b: GameState) =>
   a.status === b.status && a.completedYear === b.completedYear && a.minutes === b.minutes;
 
-/** La app puede ir por delante del Excel: tiene otro estado y el Excel no lo da por terminado, o lo
- *  completaste en un año posterior. Mejor preguntar. */
+/** La app puede ir por delante del Excel: tiene otro estado y el Excel no lo da por terminado. Mejor preguntar. */
 export const goesBack = (now: GameState, next: GameState) => {
   const started = !!now.status && now.status !== "sin_empezar";
-  return (
-    (started && now.status !== next.status && !isDone(next.status)) ||
-    (now.completedYear ?? 0) > (next.completedYear ?? 0)
-  );
+  return started && now.status !== next.status && !isDone(next.status);
 };

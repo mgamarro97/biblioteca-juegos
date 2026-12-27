@@ -144,6 +144,8 @@ export interface Game {
   episodes?: EpisodeGuide | null;
   /** En qué año se vio cada temporada (series). */
   seasonYears?: SeasonYear[];
+  /** Años en que se terminó o se vio, del más antiguo al más reciente (juegos y películas). */
+  years?: number[];
   /** Lo que dice el Excel de cada año (casillas con color). */
   yearLog?: YearLog[];
   /** Logros conseguidos y totales (Steam). */
@@ -1000,6 +1002,7 @@ export const api = {
   setStatus: (k: Key, status: Status | null) => invoke<void>("set_status", { ...k, status }),
   setCompletedYear: (k: Key, year: number | null) => invoke<void>("set_completed_year", { ...k, year }),
   /** Lista completa de temporadas y años de una serie. */
+  setTitleYears: (k: Key, years: number[]) => invoke<void>("set_title_years", { ...k, years }),
   setSeasonYears: (k: Key, years: SeasonYear[]) => invoke<void>("set_season_years", { ...k, years }),
   setManualHours: (k: Key, hours: number | null) => invoke<void>("set_manual_hours", { ...k, hours }),
   getHomeHidden: () => invoke<string[]>("get_home_hidden"),
@@ -1312,7 +1315,8 @@ export async function watchEpisode(g: Game, step: { season: number; episode: num
   }
 }
 
-/** Al darlo por terminado: el año actual, si no tenía. En las series, el de la última temporada. */
+/** Al darlo por terminado: el año actual, si no tenía o si lo estaba repitiendo. En las series, el de la
+ *  última temporada. `g` es el título antes de cambiarle el estado. */
 export async function noteFinishedYear(g: Game): Promise<void> {
   const k: Key = { platform: g.platform, externalId: g.externalId };
   const year = new Date().getFullYear();
@@ -1320,7 +1324,9 @@ export async function noteFinishedYear(g: Game): Promise<void> {
   const last = airedSeasons(g).pop() ?? g.season;
   if (g.kind === "serie" && last) {
     if (!list.some((s) => s.season === last)) await api.setSeasonYears(k, withSeasons(list, [last], year));
-  } else if (!g.completedYear) {
-    await api.setCompletedYear(k, year);
+  } else if (g.kind === "serie") {
+    if (!g.completedYear) await api.setCompletedYear(k, year);
+  } else if (!g.years?.length || (g.status === "jugando" && !g.years.includes(year))) {
+    await api.setTitleYears(k, [...(g.years ?? []), year]);
   }
 }

@@ -248,7 +248,7 @@ Formato que entiende:
 
 Da igual el orden: si importas el Excel antes de conectar Steam, al sincronizar los juegos se enlazan solos. Las horas
 de Steam mandan sobre las del Excel cuando la tienda tiene horas. Volver a importar sobrescribe estado, año y notas
-con lo que diga el Excel; las etiquetas no se tocan, y los años por temporada se suman a los que ya tuvieras.
+con lo que diga el Excel; las etiquetas no se tocan, y los años (también los de cada temporada) se suman a los que ya tuvieras.
 
 ### Actualizar juegos y temporadas vistas
 
@@ -259,7 +259,7 @@ cómo está y cómo quedará cada título, y la app hace una copia de seguridad.
 
 **Juegos**
 
-- El estado es el del color del último año en que aparece, y el año de completado, el de la última hoja en verde.
+- El estado es el del color del último año en que aparece, y los años de las hojas en verde se suman a los que ya tuviera en su ficha.
 - Un verde sin nota no quita un «Completado al 100%» que ya tuvieras.
 - Las horas son la suma de todos los años. Solo se ponen si ninguna tienda las da y son más que las que ya tenías.
 - Si en la app puedes ir por delante del Excel (lo terminaste, lo dejaste o lo pausaste, o lo completaste en un año
@@ -280,10 +280,11 @@ cómo está y cómo quedará cada título, y la app hace una copia de seguridad.
 
 ### Los años en «Overview»
 
-La pestaña **📊 Overview** enseña lo que jugaste y viste cada año. La biblioteca solo guarda el total de horas de cada
-juego, así que la primera vez pulsa **Leer años del Excel** y elige tu fichero: guarda el color, las horas y las
-temporadas de cada casilla con color. No cambia estados, notas ni horas, y no añade títulos; si alguno del Excel no está
-en tu biblioteca, te lo dice. Puedes repetirlo cuando actualices el Excel. Importar el Excel entero también lo guarda.
+La pestaña **📊 Overview** enseña lo que jugaste y viste cada año. La primera vez pulsa **Leer años del Excel** y elige
+tu fichero: guarda el color y las temporadas de cada casilla con color, y en la ficha de cada juego y peli apunta los años
+en que los terminaste. No cambia estados, notas ni horas, y no añade títulos; si alguno del Excel no está en tu
+biblioteca, te lo dice. Puedes repetirlo cuando actualices el Excel: los años que hayas quitado a mano no vuelven.
+Importar el Excel entero también lo guarda, y ese sí pone de nuevo el último año terminado.
 
 ## 5. Buscar fichas y portadas
 

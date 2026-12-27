@@ -474,7 +474,8 @@ fn prompt(
          pero no toda la serie, es jugando con seasons_seen.\n\
          - completed_year: año en que lo vio o terminó, calculado desde la fecha de hoy («hoy», «anoche», «acabo de», \
          «este año», «el año pasado», «hace dos años», «en 2023»). 0 si no dice cuándo. -1 si deja claro que fue hace \
-         tiempo pero no el año («de pequeño», «hace mucho»). Nunca el año de estreno, ni el año en que quiere verlo.\n\
+         tiempo pero no el año («de pequeño», «hace mucho»). Si lo ha repetido («he vuelto a ver X», «me he \
+         vuelto a pasar X») y no dice cuándo, el año de hoy. Nunca el año de estreno, ni el año en que quiere verlo.\n\
          - hours: horas jugadas (-1 si no lo dice).\n\
          - console: consola o plataforma (PC, PS5, Switch, PS2, GBA, NDS, 3DS, Wii, PS3…), o \"\".\n\
          - season / episode: temporada y capítulo por el que va (0 si no lo dice).\n\
@@ -1719,6 +1720,10 @@ fn complete_finished(f: &mut Fields, raw_year: i64, current: Option<&GameView>, 
                 crate::seasons::last_watched(Some("completado"), g.season, g.episodes.as_ref());
             return g.season_years.iter().any(|s| Some(s.season) == last);
         }
+        // Lo que se estaba repitiendo se ha terminado otra vez: su año es el de ahora.
+        if !g.years.is_empty() && g.status.as_deref() == Some("jugando") {
+            return false;
+        }
         g.completed_year.is_some() || (finished(g.status.as_deref()) && g.excel_year.is_some())
     });
     if !has_year && (1970..=2100).contains(&this_year) {
@@ -2028,6 +2033,7 @@ mod tests {
             modified_at: None,
             episodes: None,
             season_years: vec![],
+            years: vec![],
             year_log: vec![],
             achievements: None,
             hltb: None,
@@ -2836,6 +2842,24 @@ mod tests {
             resolve(kinds::GAME, a, &l, 2026).fields.status.as_deref(),
             Some("abandonado")
         );
+    }
+
+    #[test]
+    fn replayed_gets_this_year() {
+        let year = |status: &str| {
+            let mut hades = g("steam", "Hades repetido");
+            hades.completed_year = Some(2023);
+            hades.years = vec![2023];
+            hades.status = Some(status.into());
+            let mut a = raw("update", "Hades repetido");
+            a.status = "completado".into();
+            resolve(kinds::GAME, a, &[hades], 2026)
+                .fields
+                .completed_year
+        };
+        assert_eq!(year("jugando"), Some(2026));
+        // Ya terminado: repetir que lo está no le cambia el año.
+        assert_eq!(year("completado"), None);
     }
 
     #[test]
