@@ -148,7 +148,6 @@ main { flex: 1; overflow: hidden; }
 }
 @keyframes refresh-slide { from { transform: translateX(-100%); } to { transform: translateX(250%); } }
 .detail.refreshing .cover { opacity: 0.6; transition: opacity 0.2s; }
-.refresh-btn { display: inline-flex; align-items: center; justify-content: center; gap: 8px; }
 .spinner {
   width: 14px; height: 14px; border-radius: 50%; border: 2px solid currentColor; border-right-color: transparent;
   animation: spin 0.8s linear infinite; flex: none;
@@ -237,6 +236,48 @@ button.danger { border-color: #7a3a3a; color: #f0a0a0; align-self: flex-start; }
 /* Banda de ancho completo y poco alto: los pósters se recortan por arriba y por abajo. */
 .detail-head > .cover { width: 100%; aspect-ratio: auto; height: 110px; object-fit: cover; object-position: center 30%; }
 .detail > .close { z-index: 3; background: rgba(0, 0, 0, .55); border-radius: 50%; }
+.refresh-corner {
+  position: absolute; top: 6px; right: 51px; z-index: 3; width: 36px; height: 36px; padding: 0; border: none; border-radius: 50%;
+  background: rgba(0, 0, 0, .55); display: grid; place-items: center;
+}
+.refresh-corner:disabled { opacity: 1; }
+.refresh-corner.busy .refresh-icon { animation: spin 0.9s linear infinite; }
+.refresh-icon {
+  width: 1.15em; height: 1.15em; vertical-align: -0.22em; fill: none; stroke: currentColor; stroke-width: 2.2;
+  stroke-linecap: round; stroke-linejoin: round;
+}
+/* Año de cada temporada: línea de tiempo con un punto por año (hueco si la has vuelto a ver). */
+.sy-title { color: var(--muted); }
+.season-years ol { list-style: none; margin: 4px 0 0; padding: 0; }
+.season-years li { position: relative; padding: 0 0 4px 26px; }
+.season-years li:not(:last-child)::before { content: ""; position: absolute; left: 8px; top: 25px; bottom: -7px; width: 2px; background: var(--line); }
+.season-years li::after {
+  content: ""; position: absolute; left: 4px; top: 11px; width: 10px; height: 10px; box-sizing: border-box; border-radius: 50%;
+  border: 2px solid var(--kind); background: var(--kind);
+}
+.season-years li.sy-again::after { background: var(--panel); }
+.season-years li.sy-new::after { background: none; border: 2px dashed var(--muted); }
+.sy-row { width: 100%; background: none; border-color: transparent; text-align: left; display: flex; gap: 10px; align-items: baseline; padding: 5px 8px; }
+.sy-row:hover:not(:disabled) { background: var(--panel-2); border-color: transparent; }
+.sy-row[aria-expanded="true"] { background: var(--panel-2); }
+.sy-row strong { font-size: 15px; }
+.sy-what { flex: 1; min-width: 0; }
+.sy-row small, .sy-arrow, .sy-new .sy-row { color: var(--muted); }
+.sy-row[aria-expanded="true"] .sy-arrow { transform: rotate(90deg); }
+.season-years form { display: flex; gap: 6px; padding: 0 0 4px 6px; }
+.season-years form input { width: 80px; }
+.sy-box { background: var(--panel-2); border: 1px solid var(--line); border-radius: 8px; padding: 10px; margin: 4px 0 8px; display: flex; flex-direction: column; gap: 10px; }
+.sy-span { display: flex; align-items: center; gap: 6px; color: var(--muted); }
+.sy-span select { flex: 1; min-width: 0; color: var(--text); background-color: var(--panel); }
+.sy-span button { color: var(--text); }
+.sy-chips { display: flex; flex-wrap: wrap; gap: 6px; }
+.sy-chips button { border-radius: 999px; padding: 4px 11px; background: none; color: var(--muted); }
+.sy-chips button[aria-pressed="true"] { border-color: var(--kind); color: var(--kind); }
+.sy-chips .sy-more { border-style: dashed; color: var(--accent); }
+.sy-foot { display: flex; justify-content: space-between; gap: 8px; }
+.sy-link { background: none; border: none; padding: 0; color: var(--accent); font-size: inherit; }
+.sy-link:hover:not(:disabled) { text-decoration: underline; }
+.sy-note { margin: 4px 0 0; font-size: 13px; color: var(--muted); }
 .detail-head-text { display: flex; flex-direction: column; gap: 6px; min-width: 0; }
 .detail-head-text .meta { margin: 0; }
 .detail-head-text .rename-form { flex-wrap: wrap; }
@@ -247,10 +288,12 @@ button.danger { border-color: #7a3a3a; color: #f0a0a0; align-self: flex-start; }
 .detail-actions .play { background: var(--kind, #2dd4bf); border-color: var(--kind, #2dd4bf); color: #0b1418; font-weight: 700; }
 .watch { font-size: 12px; color: #b9c7ff; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 .watch.unknown { color: var(--muted); font-style: italic; }
-.watch-box { background: var(--panel-2); border: 1px solid var(--line); border-radius: 6px; padding: 8px 10px; }
-.watch-box p { margin: 4px 0; font-size: 13px; }
-.watch-head { display: flex; justify-content: space-between; align-items: center; }
-.watch-head button { padding: 2px 8px; font-size: 12px; }
+/* Dónde verla, en una línea: si no cabe, se recortan los nombres y no los enlaces. */
+.watch-line { margin: 0; font-size: 13px; display: flex; gap: 5px; align-items: baseline; white-space: nowrap; }
+.watch-line > * { flex: none; }
+.watch-line .refresh-icon { align-self: center; }
+.watch-line > .watch-names { flex: 0 1 auto; min-width: 0; overflow: hidden; text-overflow: ellipsis; }
+.watch-line .sy-link::before { content: "· "; color: var(--muted); }
 .hint.small { font-size: 11px; }
 
 /* Backlog con chat */

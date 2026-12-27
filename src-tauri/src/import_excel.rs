@@ -19,6 +19,7 @@ use unicode_normalization::UnicodeNormalization;
 use crate::db::{Db, GameView, SyncedGame};
 use crate::error::AppResult;
 use crate::kinds;
+use crate::seasons::SeasonYear;
 use crate::xlsx::{Sheet, Value};
 
 #[cfg(test)]
@@ -153,6 +154,8 @@ struct ExcelRow {
     status: Option<&'static str>,
     note: Option<String>,
     season: Option<i64>,
+    /// Temporadas vistas ese año ("S2-S4" → 2, 3 y 4).
+    seen: Vec<i64>,
     episode: Option<i64>,
     warnings: Vec<String>,
 }
@@ -252,6 +255,7 @@ fn rows_from_sheet(sheet: &Sheet, current_year: i32) -> Vec<ExcelRow> {
             }
             let mut warnings = Vec::new();
             let (mut season, mut episode) = (None, None);
+            let mut seen: Vec<i64> = Vec::new();
             let next = row.cell(col + 1).map(|c| &c.value);
             let (title, mut note, status, hours) = if kind == kinds::GAME {
                 let status = status_from_fill(a.fill);
@@ -310,6 +314,18 @@ fn rows_from_sheet(sheet: &Sheet, current_year: i32) -> Vec<ExcelRow> {
                     (raw, None)
                 };
                 season = season_text.as_deref().and_then(last_season);
+                seen = season_text
+                    .as_deref()
+                    .map(crate::seasons::parse_list)
+                    .unwrap_or_default();
+                // Si no la terminó, la última de la fila no cuenta como vista.
+                match status {
+                    Some("sin_empezar") => seen.clear(),
+                    Some("jugando" | "en_pausa" | "abandonado") => {
+                        seen.pop();
+                    }
+                    _ => {}
+                }
                 let note = match (season_text, note.take()) {
                     (Some(s), Some(n)) => Some(format!("{s} ({n})")),
                     (Some(s), None) => Some(s),
@@ -330,6 +346,7 @@ fn rows_from_sheet(sheet: &Sheet, current_year: i32) -> Vec<ExcelRow> {
                 status,
                 note,
                 season,
+                seen,
                 episode,
                 warnings,
             });
@@ -360,6 +377,8 @@ pub struct ImportEntry {
     pub completed_year: Option<i32>,
     pub notes: Option<String>,
     pub season: Option<i64>,
+    /// En qué año (hoja) se vio cada temporada.
+    pub season_years: Vec<SeasonYear>,
     pub episode: Option<i64>,
     pub matches: Vec<MatchRef>,
     pub warnings: Vec<String>,
@@ -466,6 +485,15 @@ pub fn build_preview_at(
                 completed_year,
                 notes: (!notes.is_empty()).then(|| notes.join(" · ")),
                 season,
+                season_years: rows
+                    .iter()
+                    .flat_map(|r| {
+                        r.seen.iter().map(|&season| SeasonYear {
+                            season,
+                            year: r.year as i64,
+                        })
+                    })
+                    .collect(),
                 episode,
                 matches,
                 warnings: rows.iter().flat_map(|r| r.warnings.clone()).collect(),
@@ -558,6 +586,10 @@ pub fn apply(db: &Db, preview: &ImportPreview) -> AppResult<ImportSummary> {
             }
             if let Some(y) = e.completed_year {
                 db.set_completed_year(&platform, &id, Some(y as i64))?;
+            }
+            if !e.season_years.is_empty() {
+                // Se suman a las que ya tuviera apuntadas a mano, sin quitar ninguna.
+                db.add_season_years(&platform, &id, &e.season_years)?;
             }
             if let Some(y) = e.years.iter().max() {
                 db.set_excel_year(&platform, &id, *y as i64)?;
@@ -768,6 +800,7 @@ mod tests {
             excel_year: None,
             modified_at: None,
             episodes: None,
+            season_years: vec![],
             achievements: None,
             hltb: None,
             sources: Vec::new(),
@@ -1124,6 +1157,11 @@ mod tests {
         assert_eq!(community.completed_year, Some(2025));
         assert_eq!(community.notes.as_deref(), Some("2024: S2-S4 · 2025: S5"));
         assert_eq!((community.season, community.episode), (Some(5), None));
+        assert_eq!(
+            community.season_years,
+            [(2, 2024), (3, 2024), (4, 2024), (5, 2025)]
+                .map(|(season, year)| SeasonYear { season, year })
+        );
         assert!(community.tags.is_empty());
 
         let frieren = get(kinds::SERIES, "Frieren");
@@ -1143,6 +1181,20 @@ mod tests {
         assert_eq!(fr.platform, "manual_serie");
         assert_eq!(fr.tags, vec!["anime"]);
         assert_eq!(fr.season, Some(1));
+        // En curso: la temporada por la que va aún no está vista.
+        assert!(fr.season_years.is_empty());
+        let community = |db: &Db| {
+            let games = db.list_games().unwrap();
+            let g = games.into_iter().find(|g| g.title == "Community").unwrap();
+            (g.platform, g.external_id, g.season_years, g.completed_year)
+        };
+        let (platform, id, years, _) = community(&db);
+        assert_eq!(years.len(), 4);
+        // Volver a importar no quita lo apuntado a mano.
+        db.note_seasons(&platform, &id, &[1], 2019, false).unwrap();
+        apply(&db, &p).unwrap();
+        let (_, _, years, year) = community(&db);
+        assert_eq!((years.len(), year), (5, Some(2025)));
     }
 
     #[test]

@@ -14,6 +14,7 @@ use serde::{Deserialize, Serialize};
 use crate::error::{AppError, AppResult};
 use crate::gemini_quota::{self, Call, QuotaHit};
 use crate::ollama::ChatMessage;
+use crate::seasons::SeasonYear;
 pub use crate::tmdb::WatchInfo;
 
 pub const STATUSES: &[&str] = &[
@@ -160,6 +161,14 @@ CREATE TABLE IF NOT EXISTS episodes (
     external_id TEXT NOT NULL,
     data        TEXT NOT NULL,
     PRIMARY KEY (platform, external_id)
+);
+-- En qué año se vio cada temporada de una serie (varios si se ha vuelto a ver).
+CREATE TABLE IF NOT EXISTS season_years (
+    platform    TEXT NOT NULL,
+    external_id TEXT NOT NULL,
+    season      INTEGER NOT NULL,
+    year        INTEGER NOT NULL,
+    PRIMARY KEY (platform, external_id, season, year)
 );
 -- Duración según HowLongToBeat.
 CREATE TABLE IF NOT EXISTS hltb (
@@ -345,6 +354,9 @@ pub struct GameView {
     pub modified_at: Option<i64>,
     /// Temporadas y capítulos (solo series).
     pub episodes: Option<crate::episodes::EpisodeGuide>,
+    /// En qué año se vio cada temporada (solo series), por temporada.
+    #[serde(default)]
+    pub season_years: Vec<SeasonYear>,
     /// Duración según HowLongToBeat (solo juegos).
     #[serde(default)]
     pub hltb: Option<crate::hltb::Hltb>,
@@ -508,7 +520,81 @@ fn migrate(conn: &Connection) -> AppResult<()> {
             conn.execute_batch(&format!("ALTER TABLE {table} ADD COLUMN {col} {ty}"))?;
         }
     }
+    season_years_from_notes(conn)
+}
+
+/// Una sola vez: las temporadas que el Excel dejó en las notas («2024: S2-S4») pasan a tener su año.
+/// Las notas no se tocan, y no cuenta como modificación.
+fn season_years_from_notes(conn: &Connection) -> AppResult<()> {
+    const DONE: &str = "season_years_from_notes";
+    let done: bool = conn.query_row(
+        "SELECT EXISTS (SELECT 1 FROM settings WHERE key = ?1)",
+        params![DONE],
+        |r| r.get(0),
+    )?;
+    if done {
+        return Ok(());
+    }
+    let tx = conn.unchecked_transaction()?;
+    {
+        let mut stmt = tx.prepare(
+            "SELECT platform, external_id, notes, status, season FROM user_data
+             WHERE notes IS NOT NULL AND platform IN (?1, ?2)",
+        )?;
+        let rows = stmt
+            .query_map(
+                params![
+                    crate::kinds::excel_platform(crate::kinds::SERIES),
+                    crate::kinds::own_platform(crate::kinds::SERIES)
+                ],
+                |r| {
+                    Ok((
+                        r.get::<_, String>(0)?,
+                        r.get::<_, String>(1)?,
+                        r.get::<_, String>(2)?,
+                        r.get::<_, Option<String>>(3)?,
+                        r.get::<_, Option<i64>>(4)?,
+                    ))
+                },
+            )?
+            .collect::<Result<Vec<_>, _>>()?;
+        for (platform, external_id, notes, status, season) in rows {
+            // La temporada por la que va aún no está vista.
+            let unfinished = matches!(
+                status.as_deref(),
+                Some("jugando" | "en_pausa" | "abandonado" | "sin_empezar")
+            );
+            for s in crate::seasons::from_notes(&notes) {
+                if unfinished && Some(s.season) == season {
+                    continue;
+                }
+                tx.execute(
+                    "INSERT OR IGNORE INTO season_years (platform, external_id, season, year) VALUES (?1, ?2, ?3, ?4)",
+                    params![platform, external_id, s.season, s.year],
+                )?;
+            }
+        }
+    }
+    tx.execute(
+        "INSERT INTO settings (key, value) VALUES (?1, '1')",
+        params![DONE],
+    )?;
+    tx.commit()?;
     Ok(())
+}
+
+/// Lee «temporada:año» separados por comas.
+fn parse_season_years(v: Option<String>) -> Vec<SeasonYear> {
+    v.unwrap_or_default()
+        .split(',')
+        .filter_map(|p| {
+            let (season, year) = p.split_once(':')?;
+            Some(SeasonYear {
+                season: season.parse().ok()?,
+                year: year.parse().ok()?,
+            })
+        })
+        .collect()
 }
 
 fn parse_watch(v: Option<String>) -> Option<WatchInfo> {
@@ -705,7 +791,9 @@ impl Db {
                     (SELECT data FROM episodes e WHERE e.platform = g.platform AND e.external_id = g.external_id),
                     ach.unlocked, ach.total,
                     (SELECT data FROM hltb h WHERE h.platform = g.platform AND h.external_id = g.external_id),
-                    m.videos, m.rating, m.rating_read
+                    m.videos, m.rating, m.rating_read,
+                    (SELECT group_concat(sy.season || ':' || sy.year) FROM season_years sy
+                      WHERE sy.platform = g.platform AND sy.external_id = g.external_id)
              FROM games g
              LEFT JOIN modified md ON md.platform = g.platform AND md.external_id = g.external_id
              LEFT JOIN achievements ach ON ach.platform = g.platform AND ach.external_id = g.external_id
@@ -725,6 +813,18 @@ impl Db {
             tags.sort_by_key(|t| t.to_lowercase());
             let platform: String = r.get(0)?;
             let status = status_for(&platform, r.get(6)?);
+            let episodes: Option<crate::episodes::EpisodeGuide> = r
+                .get::<_, Option<String>>(29)?
+                .and_then(|j| serde_json::from_str(&j).ok());
+            let season_years = if crate::kinds::kind_of(&platform) == crate::kinds::SERIES {
+                crate::seasons::with_legacy(
+                    parse_season_years(r.get(36)?),
+                    r.get(7)?,
+                    crate::seasons::last_watched(status.as_deref(), r.get(19)?, episodes.as_ref()),
+                )
+            } else {
+                Vec::new()
+            };
             Ok(GameView {
                 kind: crate::kinds::kind_of(&platform).to_owned(),
                 platform,
@@ -748,9 +848,8 @@ impl Db {
                 early_access: r.get(26)?,
                 excel_year: r.get(27)?,
                 modified_at: r.get(28)?,
-                episodes: r
-                    .get::<_, Option<String>>(29)?
-                    .and_then(|j| serde_json::from_str(&j).ok()),
+                episodes,
+                season_years,
                 sources: Vec::new(),
                 hltb: r
                     .get::<_, Option<String>>(32)?
@@ -1075,6 +1174,8 @@ impl Db {
         external_id: &str,
         guide: &crate::episodes::EpisodeGuide,
     ) -> AppResult<()> {
+        // Antes de que una temporada nueva se quede con el año de la anterior.
+        self.fix_season_years(platform, external_id)?;
         self.conn().execute(
             "INSERT INTO episodes (platform, external_id, data) VALUES (?1, ?2, ?3)
              ON CONFLICT(platform, external_id) DO UPDATE SET data = excluded.data",
@@ -1186,6 +1287,11 @@ impl Db {
             "INSERT OR IGNORE INTO game_meta (platform, external_id, igdb_id, name, cover_url, release_year, genres, summary, platforms, release_date, videos, rating, rating_read)
              SELECT ?3, ?4, igdb_id, name, cover_url, release_year, genres, summary, platforms, release_date, videos, rating, rating_read
              FROM game_meta WHERE platform = ?1 AND external_id = ?2",
+            params![from.0, from.1, to.0, to.1],
+        )?;
+        tx.execute(
+            "INSERT OR IGNORE INTO season_years (platform, external_id, season, year)
+             SELECT ?3, ?4, season, year FROM season_years WHERE platform = ?1 AND external_id = ?2",
             params![from.0, from.1, to.0, to.1],
         )?;
         for table in ["watch", "trailer", "episodes", "hltb"] {
@@ -1310,6 +1416,7 @@ impl Db {
             "watch",
             "trailer",
             "episodes",
+            "season_years",
             "hltb",
             "meta_searched",
             "modified",
@@ -1458,6 +1565,7 @@ impl Db {
                 "La temporada y el capítulo no pueden ser negativos".into(),
             ));
         }
+        self.fix_season_years(platform, external_id)?;
         self.conn().execute(
             "INSERT INTO user_data (platform, external_id, season, episode) VALUES (?1, ?2, ?3, ?4)
              ON CONFLICT(platform, external_id) DO UPDATE SET season = excluded.season, episode = excluded.episode",
@@ -1646,6 +1754,7 @@ impl Db {
             return Err(AppError::Invalid(format!("Estado desconocido: {s}")));
         }
         let status = status_for(platform, status.map(str::to_owned));
+        self.fix_season_years(platform, external_id)?;
         self.conn().execute(
             "INSERT INTO user_data (platform, external_id, status) VALUES (?1, ?2, ?3)
              ON CONFLICT(platform, external_id) DO UPDATE SET status = excluded.status",
@@ -1702,6 +1811,145 @@ impl Db {
             params![platform, external_id, year],
         )?;
         Ok(())
+    }
+
+    /// Una serie con año de vista pero sin temporadas apuntadas lo enseña en la última que se ha visto.
+    /// Antes de cambiar por dónde va, se guarda: si no, el año se movería a otra temporada.
+    fn fix_season_years(&self, platform: &str, external_id: &str) -> AppResult<()> {
+        if crate::kinds::kind_of(platform) != crate::kinds::SERIES {
+            return Ok(());
+        }
+        let key = (platform.to_owned(), external_id.to_owned());
+        let Some(g) = self.list_games_by_keys(&[key])?.into_iter().next() else {
+            return Ok(());
+        };
+        if crate::seasons::last_watched(g.status.as_deref(), g.season, g.episodes.as_ref())
+            .is_none()
+        {
+            return Ok(());
+        }
+        self.add_season_years(platform, external_id, &g.season_years)
+    }
+
+    /// Guarda la lista completa de en qué año se vio cada temporada. El año de vista de la serie pasa a
+    /// ser el más reciente.
+    pub fn set_season_years(
+        &self,
+        platform: &str,
+        external_id: &str,
+        years: &[SeasonYear],
+    ) -> AppResult<()> {
+        if crate::kinds::kind_of(platform) != crate::kinds::SERIES {
+            return Err(AppError::Invalid(
+                "Solo las series tienen temporadas".into(),
+            ));
+        }
+        for s in years {
+            if !(1970..=2100).contains(&s.year) {
+                return Err(AppError::Invalid(format!("Año no válido: {}", s.year)));
+            }
+            if !(1..=crate::seasons::MAX_SEASON).contains(&s.season) {
+                return Err(AppError::Invalid(format!(
+                    "Temporada no válida: {}",
+                    s.season
+                )));
+            }
+        }
+        let mut conn = self.conn();
+        let tx = conn.transaction()?;
+        tx.execute(
+            "DELETE FROM season_years WHERE platform = ?1 AND external_id = ?2",
+            params![platform, external_id],
+        )?;
+        for s in years {
+            tx.execute(
+                "INSERT OR IGNORE INTO season_years (platform, external_id, season, year) VALUES (?1, ?2, ?3, ?4)",
+                params![platform, external_id, s.season, s.year],
+            )?;
+        }
+        tx.execute(
+            "INSERT INTO user_data (platform, external_id, completed_year) VALUES (?1, ?2, ?3)
+             ON CONFLICT(platform, external_id) DO UPDATE SET completed_year = excluded.completed_year",
+            params![platform, external_id, years.iter().map(|s| s.year).max()],
+        )?;
+        tx.commit()?;
+        Ok(())
+    }
+
+    /// Suma temporadas vistas a las que ya hubiera (importación), sin tocar el año de la serie.
+    pub fn add_season_years(
+        &self,
+        platform: &str,
+        external_id: &str,
+        years: &[SeasonYear],
+    ) -> AppResult<()> {
+        let conn = self.conn();
+        for s in years {
+            conn.execute(
+                "INSERT OR IGNORE INTO season_years (platform, external_id, season, year) VALUES (?1, ?2, ?3, ?4)",
+                params![platform, external_id, s.season, s.year],
+            )?;
+        }
+        Ok(())
+    }
+
+    /// Apunta esas temporadas como vistas en `year`, sin quitar lo que hubiera. Con `only_missing`, solo
+    /// las que aún no tienen ningún año.
+    pub fn note_seasons(
+        &self,
+        platform: &str,
+        external_id: &str,
+        seasons: &[i64],
+        year: i64,
+        only_missing: bool,
+    ) -> AppResult<()> {
+        let key = (platform.to_owned(), external_id.to_owned());
+        let mut years = self
+            .list_games_by_keys(&[key])?
+            .into_iter()
+            .next()
+            .map(|g| g.season_years)
+            .unwrap_or_default();
+        for &season in seasons {
+            if !years
+                .iter()
+                .any(|s| s.season == season && (only_missing || s.year == year))
+            {
+                years.push(SeasonYear { season, year });
+            }
+        }
+        self.set_season_years(platform, external_id, &years)
+    }
+
+    /// Año en que se terminó una serie, dicho sin temporadas: se apunta en la última. Si aún no se sabe
+    /// cuál es (recién añadida, sin guía), queda como año de la serie hasta que se sepa. Con `replace`
+    /// es una corrección: sustituye al año más reciente que tuviera esa temporada.
+    pub fn set_series_year(
+        &self,
+        platform: &str,
+        external_id: &str,
+        year: i64,
+        only_missing: bool,
+        replace: bool,
+    ) -> AppResult<()> {
+        let key = (platform.to_owned(), external_id.to_owned());
+        let Some(g) = self.list_games_by_keys(&[key])?.into_iter().next() else {
+            return Ok(());
+        };
+        let Some(last) =
+            crate::seasons::last_watched(g.status.as_deref(), g.season, g.episodes.as_ref())
+        else {
+            return self.set_completed_year(platform, external_id, Some(year));
+        };
+        if replace {
+            let mut years = g.season_years;
+            // Van por temporada y año: el último de la temporada es el más reciente.
+            if let Some(i) = years.iter().rposition(|s| s.season == last) {
+                years.remove(i);
+            }
+            self.set_season_years(platform, external_id, &years)?;
+        }
+        self.note_seasons(platform, external_id, &[last], year, only_missing)
     }
 
     /// Pone al día las horas de un solo juego (al cerrarlo), solo si suben: una tienda que aún no
@@ -2857,5 +3105,128 @@ mod tests {
         db.set_setting("x", "1").unwrap();
         db.set_setting("x", "2").unwrap();
         assert_eq!(db.get_setting("x").unwrap().as_deref(), Some("2"));
+    }
+
+    fn one(db: &Db, platform: &str, id: &str) -> GameView {
+        db.list_games_by_keys(&[(platform.into(), id.into())])
+            .unwrap()
+            .remove(0)
+    }
+
+    fn years(g: &GameView) -> Vec<(i64, i64)> {
+        g.season_years.iter().map(|s| (s.season, s.year)).collect()
+    }
+
+    fn guide(aired: &[i64]) -> crate::episodes::EpisodeGuide {
+        crate::episodes::EpisodeGuide {
+            seasons: aired
+                .iter()
+                .enumerate()
+                .map(|(i, &n)| crate::episodes::SeasonInfo {
+                    number: i as i64 + 1,
+                    episodes: n,
+                    aired: n,
+                })
+                .collect(),
+            ..Default::default()
+        }
+    }
+
+    #[test]
+    fn season_years_follow_the_series() {
+        let db = Db::open_in_memory().unwrap();
+        let (p, id) = db.add_own_item("serie", "The Bear").unwrap();
+        // Con solo el año de antes, se enseña en la temporada por la que va.
+        db.set_episodes(&p, &id, &guide(&[8, 10, 10])).unwrap();
+        db.set_progress(&p, &id, Some(3), Some(10)).unwrap();
+        db.set_status(&p, &id, Some("al_dia")).unwrap();
+        db.set_completed_year(&p, &id, Some(2024)).unwrap();
+        assert_eq!(years(&one(&db, &p, &id)), vec![(3, 2024)]);
+        // Sale otra temporada y se empieza: el año se queda en la suya.
+        db.set_episodes(&p, &id, &guide(&[8, 10, 10, 10])).unwrap();
+        db.set_progress(&p, &id, Some(4), Some(1)).unwrap();
+        db.set_status(&p, &id, Some("jugando")).unwrap();
+        assert_eq!(years(&one(&db, &p, &id)), vec![(3, 2024)]);
+
+        db.note_seasons(&p, &id, &[4], 2026, false).unwrap();
+        db.note_seasons(&p, &id, &[3, 1], 2025, true).unwrap();
+        let g = one(&db, &p, &id);
+        assert_eq!(years(&g), vec![(1, 2025), (3, 2024), (4, 2026)]);
+        assert_eq!(g.completed_year, Some(2026));
+
+        // La lista entera manda, y el año de la serie es siempre el más reciente.
+        let list = [SeasonYear {
+            season: 1,
+            year: 2020,
+        }];
+        db.set_season_years(&p, &id, &list).unwrap();
+        assert_eq!(one(&db, &p, &id).completed_year, Some(2020));
+        db.set_season_years(&p, &id, &[]).unwrap();
+        let g = one(&db, &p, &id);
+        assert!(g.season_years.is_empty() && g.completed_year.is_none());
+
+        let bad = |season, year| db.set_season_years(&p, &id, &[SeasonYear { season, year }]);
+        assert!(bad(1, 1800).is_err() && bad(0, 2020).is_err());
+        assert!(db.set_season_years("steam", "1", &list).is_err());
+    }
+
+    #[test]
+    fn series_year_without_seasons() {
+        let db = Db::open_in_memory().unwrap();
+        let (p, id) = db.add_own_item("serie", "Dark").unwrap();
+        // Recién añadida, sin guía: el año espera hasta saber cuál es la última temporada.
+        db.set_status(&p, &id, Some("completado")).unwrap();
+        db.set_series_year(&p, &id, 2020, false, false).unwrap();
+        db.set_episodes(&p, &id, &guide(&[10, 8, 8])).unwrap();
+        assert_eq!(years(&one(&db, &p, &id)), vec![(3, 2020)]);
+        // Vista otra vez: se suma. Corregida: se cambia.
+        db.set_series_year(&p, &id, 2025, false, false).unwrap();
+        assert_eq!(years(&one(&db, &p, &id)), vec![(3, 2020), (3, 2025)]);
+        db.set_series_year(&p, &id, 2024, false, true).unwrap();
+        assert_eq!(years(&one(&db, &p, &id)), vec![(3, 2020), (3, 2024)]);
+
+        // Al juntarla con otra o borrarla, sus años van detrás.
+        let (p2, id2) = db.add_own_item("serie", "Dark (2017)").unwrap();
+        db.copy_user_data((&p, &id), (&p2, &id2)).unwrap();
+        assert_eq!(years(&one(&db, &p2, &id2)).len(), 2);
+        db.delete_game(&p, &id).unwrap();
+        let left: i64 = db
+            .conn()
+            .query_row(
+                "SELECT COUNT(*) FROM season_years WHERE external_id = ?1",
+                params![id],
+                |r| r.get(0),
+            )
+            .unwrap();
+        assert_eq!(left, 0);
+    }
+
+    #[test]
+    fn season_years_come_from_old_notes_once() {
+        let db = Db::open_in_memory().unwrap();
+        let (p, id) = db.add_own_item("serie", "Community").unwrap();
+        let notes = "2024: S2-S4 · 2025: S5";
+        db.set_notes(&p, &id, Some(notes)).unwrap();
+        db.set_status(&p, &id, Some("jugando")).unwrap();
+        db.set_progress(&p, &id, Some(5), None).unwrap();
+        // Base de una versión anterior: aún no se han leído las notas.
+        db.conn()
+            .execute(
+                "DELETE FROM settings WHERE key = 'season_years_from_notes'",
+                [],
+            )
+            .unwrap();
+        db.conn()
+            .execute("UPDATE modified SET at = 1000", [])
+            .unwrap();
+        migrate(&db.conn()).unwrap();
+        let g = one(&db, &p, &id);
+        assert_eq!(years(&g), vec![(2, 2024), (3, 2024), (4, 2024)]);
+        assert_eq!(g.notes.as_deref(), Some(notes));
+        assert_eq!(g.modified_at, Some(1000));
+        // Lo que se quite después no vuelve al abrir la app.
+        db.set_season_years(&p, &id, &[]).unwrap();
+        migrate(&db.conn()).unwrap();
+        assert!(one(&db, &p, &id).season_years.is_empty());
     }
 }

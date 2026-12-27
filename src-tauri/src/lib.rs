@@ -22,6 +22,7 @@ mod nintendo;
 mod ollama;
 mod playing;
 mod psn;
+mod seasons;
 mod sources;
 mod steam;
 mod throttle;
@@ -1038,6 +1039,17 @@ fn set_completed_year(
     year: Option<i64>,
 ) -> AppResult<()> {
     state.db.set_completed_year(&platform, &external_id, year)
+}
+
+/// Lista completa de en qué año se vio cada temporada de una serie.
+#[tauri::command(async)]
+fn set_season_years(
+    state: State<'_, AppState>,
+    platform: String,
+    external_id: String,
+    years: Vec<seasons::SeasonYear>,
+) -> AppResult<()> {
+    state.db.set_season_years(&platform, &external_id, &years)
 }
 
 #[tauri::command(async)]
@@ -3645,6 +3657,28 @@ struct ActionResult {
     detail: Option<String>,
 }
 
+fn find_game(db: &Db, platform: &str, external_id: &str) -> AppResult<Option<GameView>> {
+    let key = (platform.to_owned(), external_id.to_owned());
+    Ok(db.list_games_by_keys(&[key])?.into_iter().next())
+}
+
+/// Deja el progreso al final de la última de esas temporadas, si iba por detrás.
+fn reach_season(db: &Db, platform: &str, external_id: &str, seen: &[i64]) -> AppResult<()> {
+    let (Some(&last), Some(g)) = (seen.last(), find_game(db, platform, external_id)?) else {
+        return Ok(());
+    };
+    let aired = g
+        .episodes
+        .as_ref()
+        .and_then(|e| e.seasons.iter().find(|s| s.number == last))
+        .map(|s| s.aired);
+    let (season, episode) = (g.season.unwrap_or(0), g.episode.unwrap_or(0));
+    if last > season || (last == season && aired.is_some_and(|n| n > episode)) {
+        db.set_progress(platform, external_id, Some(last), aired)?;
+    }
+    Ok(())
+}
+
 fn apply_fields(
     db: &Db,
     platform: &str,
@@ -3652,10 +3686,25 @@ fn apply_fields(
     f: &assistant::Fields,
 ) -> AppResult<()> {
     if let Some(s) = &f.status {
-        db.set_status(platform, external_id, Some(s))?;
+        // Contar que ha visto una temporada no reabre una serie que ya estaba terminada o aparcada.
+        let reopens = !f.seasons_seen.is_empty()
+            && s == "jugando"
+            && find_game(db, platform, external_id)?
+                .and_then(|g| g.status)
+                .is_some_and(|s| s != "sin_empezar");
+        if !reopens {
+            db.set_status(platform, external_id, Some(s))?;
+        }
     }
     if let Some(y) = f.completed_year {
-        db.set_completed_year(platform, external_id, Some(y))?;
+        if !f.seasons_seen.is_empty() {
+            db.note_seasons(platform, external_id, &f.seasons_seen, y, f.year_guessed)?;
+        } else if kinds::kind_of(platform) == kinds::SERIES {
+            // Solo el año, sin decir que la ha visto: está corrigiendo el que había.
+            db.set_series_year(platform, external_id, y, f.year_guessed, f.status.is_none())?;
+        } else {
+            db.set_completed_year(platform, external_id, Some(y))?;
+        }
     }
     if let Some(h) = f.hours {
         db.set_playtime_override(
@@ -3667,11 +3716,10 @@ fn apply_fields(
     if let Some(c) = &f.console {
         db.set_console(platform, external_id, Some(c))?;
     }
-    if f.season.is_some() || f.episode.is_some() {
-        let current = db
-            .list_games()?
-            .into_iter()
-            .find(|g| g.platform == platform && g.external_id == external_id);
+    if f.season.is_some() && f.season == f.seasons_seen.last().copied() {
+        reach_season(db, platform, external_id, &f.seasons_seen)?;
+    } else if f.season.is_some() || f.episode.is_some() {
+        let current = find_game(db, platform, external_id)?;
         let season = f.season.or(current.as_ref().and_then(|g| g.season));
         // Al cambiar de temporada sin decir capítulo, el capítulo anterior ya no vale.
         let episode = f.episode.or(if f.season.is_some() {
@@ -3728,6 +3776,8 @@ async fn apply_action(
             apply_fields(&state.db, &platform, &id, &a.fields)?;
             // Completa lo demás: ficha, portada, dónde verlo, tráiler y fecha.
             let report = refresh(state, &platform, &id).await?;
+            // Con la guía recién traída ya se sabe cuántos capítulos tiene la temporada que ha visto.
+            reach_season(&state.db, &platform, &id, &a.fields.seasons_seen)?;
             let mut text = refresh_text(&report);
             // Se guarda con el nombre oficial de la ficha: así se enlaza solo cuando lo traiga una tienda.
             if let Some(name) = &report.suggested_title
@@ -4230,6 +4280,7 @@ pub fn run() {
             list_tags,
             set_status,
             set_completed_year,
+            set_season_years,
             set_manual_hours,
             set_notes,
             add_tag,
@@ -4512,5 +4563,60 @@ mod tests {
         assert!(wants_watch(kinds::SERIES, Some("live_service")));
         assert!(wants_watch(kinds::SERIES, Some("al_dia")));
         assert!(!wants_watch(kinds::SERIES, Some("abandonado")));
+    }
+
+    #[test]
+    fn temporadas_vistas_con_el_copilot() {
+        let db = Db::open_in_memory().unwrap();
+        let (p, id) = db.add_own_item(kinds::SERIES, "The Bear").unwrap();
+        let guide = episodes::EpisodeGuide {
+            seasons: [(1, 8), (2, 10), (3, 10)]
+                .map(|(number, n)| episodes::SeasonInfo {
+                    number,
+                    episodes: n,
+                    aired: n,
+                })
+                .to_vec(),
+            ..Default::default()
+        };
+        db.set_episodes(&p, &id, &guide).unwrap();
+        let mut f = assistant::Fields {
+            status: Some("jugando".into()),
+            completed_year: Some(2025),
+            season: Some(2),
+            seasons_seen: vec![1, 2],
+            ..Default::default()
+        };
+        apply_fields(&db, &p, &id, &f).unwrap();
+        let g = find_game(&db, &p, &id).unwrap().unwrap();
+        assert_eq!((g.season, g.episode), (Some(2), Some(10)));
+        assert_eq!(g.season_years.len(), 2);
+        assert_eq!(g.completed_year, Some(2025));
+
+        // Una temporada anterior, con la serie terminada: ni la reabre ni retrocede.
+        db.set_status(&p, &id, Some("completado")).unwrap();
+        f.seasons_seen = vec![1];
+        f.season = Some(1);
+        f.completed_year = Some(2026);
+        apply_fields(&db, &p, &id, &f).unwrap();
+        let g = find_game(&db, &p, &id).unwrap().unwrap();
+        assert_eq!(g.status.as_deref(), Some("completado"));
+        assert_eq!((g.season, g.season_years.len()), (Some(2), 3));
+
+        // Corregir solo el año cambia el de la última temporada, sin sumar otro.
+        let fix = |y| assistant::Fields {
+            completed_year: Some(y),
+            ..Default::default()
+        };
+        apply_fields(&db, &p, &id, &fix(2023)).unwrap();
+        apply_fields(&db, &p, &id, &fix(2024)).unwrap();
+        let g = find_game(&db, &p, &id).unwrap().unwrap();
+        let last: Vec<i64> = g
+            .season_years
+            .iter()
+            .filter(|s| s.season == 3)
+            .map(|s| s.year)
+            .collect();
+        assert_eq!(last, vec![2024]);
     }
 }

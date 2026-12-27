@@ -11,6 +11,7 @@ Lo que ha ido cambiando en Media Tracker, de lo más nuevo a lo más antiguo.
 - La pestaña Backlog pasa a ser el filtro **Pendientes** de la Biblioteca.
 - Al **añadir** con el Copilot pone también el **estado** según lo que cuentes: terminado si dices el año o «me lo pasé», en curso si dices por qué capítulo vas o cuántas horas llevas, y pendiente si no dices nada.
 - Cuéntale al Copilot que **has visto una serie o una peli** («anoche vi Akira», «terminé Andor el año pasado») y la marca como vista con su **año**, aunque la tuvieras pendiente o sin apuntar. Si no dices cuándo, pone el año actual. Con los juegos hace lo mismo.
+- En las series entiende **temporadas sueltas**: «vi la segunda de The Bear el año pasado» apunta esa temporada en su año.
 - Si dices que un título **no muestra datos** o tiene la portada de otro, te enseña fichas parecidas de IGDB o TMDB para que elijas la buena antes de cambiar nada.
 - **Cada categoría sigue como la dejaste**: si tienes una ficha abierta en Series y vas a Pelis o al inicio, al volver sigue ahí, con su scroll y su filtro.
 - Las recomendaciones salen **de mayor a menor nota media** entre prensa y usuarios (en juegos, la nota de IGDB junto al título) y siempre traen, al final, una **💎 menos conocida**.
@@ -81,6 +82,12 @@ Lo que ha ido cambiando en Media Tracker, de lo más nuevo a lo más antiguo.
 - La etiqueta **Early access** va sobre la portada de la tarjeta, y también sale en los juegos de tu biblioteca de Steam.
 
 ### Fichas
+- En las series, la ficha tiene una **línea de tiempo** con el **año en que viste cada temporada**: toca un año para marcar las suyas, añade o quita años y, si la has vuelto a ver, también queda apuntado. Sustituye a «Vista en».
+- Al terminar una temporada con el **+1**, se apunta sola en el año actual. Si a alguna le falta el año, la ficha te lo dice y se lo pones de un toque.
+- Los años por temporada que tenías en el Excel («Community S2-S4» en la hoja de 2024) ya salen en la línea de tiempo.
+- **Dónde verla** es ahora una sola línea bajo la descripción; al pasar el ratón ves el alquiler, la compra y de cuándo son los datos.
+- **Actualizar todo** pasa a ser un icono en la esquina de la ficha, junto a la X.
+- Las series ya no tienen la sección **Notas**. Lo que tuvieras escrito sigue guardado.
 - **Ficha más compacta**: portada pequeña junto al título y la descripción justo debajo.
 - La portada de la ficha pasa a ser una **banda horizontal** arriba, de poco alto.
 - **Nota de IGDB o TMDB** en cada ficha («★ 8,8 / 10»). En las fichas que ya tenías aparece al pulsar Actualizar todo o «Buscar fichas» en Ajustes.

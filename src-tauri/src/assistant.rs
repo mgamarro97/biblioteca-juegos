@@ -27,6 +27,9 @@ pub struct Fields {
     pub console: Option<String>,
     pub season: Option<i64>,
     pub episode: Option<i64>,
+    /// Solo series: temporadas que dice haber visto enteras, en `completed_year`.
+    #[serde(default)]
+    pub seasons_seen: Vec<i64>,
     #[serde(default)]
     pub tags_add: Vec<String>,
     #[serde(default)]
@@ -240,6 +243,8 @@ struct RawAction {
     #[serde(default)]
     episode: i64,
     #[serde(default)]
+    seasons_seen: Vec<i64>,
+    #[serde(default)]
     tags_add: Vec<String>,
     #[serde(default)]
     tags_remove: Vec<String>,
@@ -355,15 +360,19 @@ fn prompt(
     p.push_str(
         "- Si cuenta que ha visto o terminado algo («he visto X», «anoche vi X», «acabé X»), pon siempre status \
          completado, aunque ya esté en la lista como pendiente o en curso: con update si está y con add si no. \
-         Si solo ha visto un capítulo o una temporada suelta, es jugando con su season / episode.\n\
+         Si solo ha visto un capítulo suelto, es jugando con su season / episode; si ha visto temporadas enteras \
+         pero no toda la serie, es jugando con seasons_seen.\n\
          - completed_year: año en que lo vio o terminó, calculado desde la fecha de hoy («hoy», «anoche», «acabo de», \
          «este año», «el año pasado», «hace dos años», «en 2023»). 0 si no dice cuándo. -1 si deja claro que fue hace \
          tiempo pero no el año («de pequeño», «hace mucho»). Nunca el año de estreno, ni el año en que quiere verlo.\n\
          - hours: horas jugadas (-1 si no lo dice).\n\
          - console: consola o plataforma (PC, PS5, Switch, PS2, GBA, NDS, 3DS, Wii, PS3…), o \"\".\n\
          - season / episode: temporada y capítulo por el que va (0 si no lo dice).\n\
+         - seasons_seen: solo en series, lista de temporadas concretas que dice haber visto enteras («vi la segunda \
+         el año pasado» = [2], «de la 1 a la 3» = [1, 2, 3]); el año en que las vio va en completed_year. [] si no \
+         nombra temporadas o solo va por la mitad. Si vio temporadas distintas en años distintos, una acción por año.\n\
          - tags_add / tags_remove: etiquetas que poner o quitar.\n\
-         - notes: nota que quiera guardar, o \"\".\n\
+         - notes: nota que quiera guardar, o \"\" (en series, siempre \"\").\n\
          Correcciones de datos mal puestos (usa update):\n\
          - new_title: el nombre correcto si dice que el nombre está mal, o \"\".\n\
          - release_date: fecha de salida correcta (AAAA-MM-DD, AAAA-MM o AAAA), o \"\".\n\
@@ -438,6 +447,7 @@ pub async fn interpret(
                         "console": { "type": "string" },
                         "season": { "type": "integer" },
                         "episode": { "type": "integer" },
+                        "seasons_seen": { "type": "array", "items": { "type": "integer" } },
                         "tags_add": text_list,
                         "tags_remove": text_list,
                         "notes": { "type": "string" },
@@ -1248,9 +1258,23 @@ fn fields_of(a: &RawAction, kind: &str) -> Fields {
         console: text(&a.console),
         season: (a.season > 0 && kind == kinds::SERIES).then_some(a.season),
         episode: (a.episode > 0 && kind == kinds::SERIES).then_some(a.episode),
+        seasons_seen: if kind == kinds::SERIES {
+            let mut seen: Vec<i64> = a
+                .seasons_seen
+                .iter()
+                .copied()
+                .filter(|s| (1..=crate::seasons::MAX_SEASON).contains(s))
+                .collect();
+            seen.sort_unstable();
+            seen.dedup();
+            seen
+        } else {
+            Vec::new()
+        },
         tags_add: a.tags_add.iter().filter_map(|t| text(t)).collect(),
         tags_remove: a.tags_remove.iter().filter_map(|t| text(t)).collect(),
-        notes: text(&a.notes),
+        // Las series no enseñan notas en su ficha: no se guarda algo que luego no se ve.
+        notes: text(&a.notes).filter(|_| kind != kinds::SERIES),
         new_title: text(&a.new_title).filter(|t| t != a.title.trim()),
         release_date: crate::ollama::clean_date(&a.release_date),
         trailer_url: crate::ollama::youtube_id(&a.trailer_url)
@@ -1316,11 +1340,51 @@ fn complete_finished(f: &mut Fields, raw_year: i64, current: Option<&GameView>, 
     // El año guardado no se pisa. El de la hoja del Excel solo vale si allí ya constaba terminado:
     // un pendiente apuntado en 2023 y visto hoy es de este año.
     let has_year = current.is_some_and(|g| {
+        // Con años por temporada, cuenta el de la última: puede tener solo el de las primeras.
+        if !g.season_years.is_empty() {
+            let last =
+                crate::seasons::last_watched(Some("completado"), g.season, g.episodes.as_ref());
+            return g.season_years.iter().any(|s| Some(s.season) == last);
+        }
         g.completed_year.is_some() || (finished(g.status.as_deref()) && g.excel_year.is_some())
     });
     if !has_year && (1970..=2100).contains(&this_year) {
         f.completed_year = Some(this_year);
         f.year_guessed = true;
+    }
+}
+
+/// «Vi la T2 el año pasado»: el año es de esas temporadas, no de la serie entera, y el progreso avanza
+/// hasta la última si iba por detrás. Sin decir cuándo, es de este año.
+fn seasons_watched(f: &mut Fields, raw_year: i64, current: Option<&GameView>, this_year: i64) {
+    let Some(&last) = f.seasons_seen.last() else {
+        return;
+    };
+    if f.completed_year.is_none() && raw_year >= 0 && (1970..=2100).contains(&this_year) {
+        f.completed_year = Some(this_year);
+        f.year_guessed = true;
+    }
+    if !finished(f.status.as_deref()) {
+        // Haber visto una temporada no reabre una serie terminada, al día, en pausa o abandonada.
+        let open =
+            current.is_none_or(|g| matches!(g.status.as_deref(), None | Some("sin_empezar")));
+        f.status = open.then(|| "jugando".into());
+    }
+    let (at, episode) = current.map_or((0, 0), |g| (g.season.unwrap_or(0), g.episode.unwrap_or(0)));
+    // Si además dice por dónde va («y voy por el 3 de la tercera»), manda eso.
+    if f.season.is_some_and(|s| s > last) {
+        return;
+    }
+    let aired = current
+        .and_then(|g| g.episodes.as_ref())
+        .and_then(|e| e.seasons.iter().find(|s| s.number == last))
+        .map(|s| s.aired);
+    if last > at || (last == at && aired.is_some_and(|n| n > episode)) {
+        f.season = Some(last);
+        f.episode = aired;
+    } else {
+        f.season = None;
+        f.episode = None;
     }
 }
 
@@ -1330,7 +1394,21 @@ pub fn describe(kind: &str, f: &Fields) -> String {
     if let Some(s) = &f.status {
         parts.push(status_label(kind, s));
     }
-    if let Some(y) = f.completed_year {
+    if !f.seasons_seen.is_empty() {
+        let seen = if f.seasons_seen.len() == 1 {
+            "vista"
+        } else {
+            "vistas"
+        };
+        let when = f
+            .completed_year
+            .map(|y| format!(" en {y}"))
+            .unwrap_or_default();
+        parts.push(format!(
+            "{} {seen}{when}",
+            crate::seasons::names(&f.seasons_seen)
+        ));
+    } else if let Some(y) = f.completed_year {
         parts.push(if kind == kinds::GAME {
             format!("terminado en {y}")
         } else {
@@ -1343,11 +1421,14 @@ pub fn describe(kind: &str, f: &Fields) -> String {
     if let Some(c) = &f.console {
         parts.push(c.clone());
     }
-    if let Some(s) = f.season {
-        parts.push(format!("T{s}"));
-    }
-    if let Some(e) = f.episode {
-        parts.push(format!("cap. {e}"));
+    // El progreso que sale de haber visto una temporada entera ya se entiende.
+    if f.season.is_none() || f.season != f.seasons_seen.last().copied() {
+        if let Some(s) = f.season {
+            parts.push(format!("T{s}"));
+        }
+        if let Some(e) = f.episode {
+            parts.push(format!("cap. {e}"));
+        }
     }
     parts.extend(f.tags_add.iter().map(|t| format!("+{t}")));
     parts.extend(f.tags_remove.iter().map(|t| format!("−{t}")));
@@ -1396,7 +1477,11 @@ fn resolve(kind: &str, mut a: RawAction, library: &[GameView], this_year: i64) -
         a.action = "add".into();
     }
     if matches!(a.action.as_str(), "add" | "update") {
-        complete_finished(&mut fields, a.completed_year, current, this_year);
+        if fields.seasons_seen.is_empty() {
+            complete_finished(&mut fields, a.completed_year, current, this_year);
+        } else {
+            seasons_watched(&mut fields, a.completed_year, current, this_year);
+        }
     }
     let mut out = Action {
         action: a.action.clone(),
@@ -1578,6 +1663,7 @@ mod tests {
             excel_year: None,
             modified_at: None,
             episodes: None,
+            season_years: vec![],
             achievements: None,
             hltb: None,
             sources: Vec::new(),
@@ -2248,6 +2334,66 @@ mod tests {
             ),
             ("add".into(), Some("sin_empezar".into()), None)
         );
+    }
+
+    #[test]
+    fn watched_seasons_get_their_year() {
+        use crate::seasons::SeasonYear;
+        let mut l = lib();
+        let andor = l.iter_mut().find(|g| g.title == "Andor").unwrap();
+        andor.status = Some("jugando".into());
+        (andor.season, andor.episode) = (Some(1), Some(3));
+        andor.episodes = Some(crate::episodes::EpisodeGuide {
+            seasons: (1..=2)
+                .map(|number| crate::episodes::SeasonInfo {
+                    number,
+                    episodes: 12,
+                    aired: 12,
+                })
+                .collect(),
+            ..Default::default()
+        });
+        let seen = |seasons: &[i64], year: i64| {
+            let mut a = raw("update", "Andor");
+            a.status = "jugando".into();
+            a.seasons_seen = seasons.to_vec();
+            a.completed_year = year;
+            a
+        };
+        // «Vi la primera el año pasado»: su año, y el progreso llega al final de esa temporada.
+        let r = resolve(kinds::SERIES, seen(&[1], 2025), &l, 2026);
+        assert_eq!(r.summary, "Actualizar «Andor»: T1 vista en 2025");
+        assert_eq!(
+            (r.fields.status, r.fields.season, r.fields.episode),
+            (None, Some(1), Some(12))
+        );
+        // Sin decir cuándo, este año.
+        let r = resolve(kinds::SERIES, seen(&[2, 1], 0), &l, 2026);
+        assert_eq!(r.summary, "Actualizar «Andor»: T1 y T2 vistas en 2026");
+        assert!(r.fields.year_guessed);
+
+        // Terminada: apuntar una temporada vieja no la reabre ni mueve el progreso.
+        let andor = l.iter_mut().find(|g| g.title == "Andor").unwrap();
+        andor.status = Some("completado".into());
+        (andor.season, andor.episode) = (Some(2), Some(12));
+        andor.completed_year = Some(2022);
+        andor.season_years = vec![SeasonYear {
+            season: 1,
+            year: 2022,
+        }];
+        let r = resolve(kinds::SERIES, seen(&[1], 2024), &l, 2026);
+        assert_eq!((r.fields.status, r.fields.season), (None, None));
+        // «Ya la terminé»: solo tenía año la primera, así que falta el de la última.
+        let mut a = raw("update", "Andor");
+        a.status = "completado".into();
+        assert_eq!(
+            resolve(kinds::SERIES, a, &l, 2026).fields.completed_year,
+            Some(2026)
+        );
+        // Las series ya no llevan notas; el resto, sí.
+        let mut a = raw("update", "Andor");
+        a.notes = "genial".into();
+        assert!(resolve(kinds::SERIES, a, &l, 2026).fields.notes.is_none());
     }
 
     #[test]

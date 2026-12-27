@@ -871,6 +871,7 @@ mod tests {
             excel_year: None,
             modified_at: None,
             episodes: None,
+            season_years: vec![],
             achievements: None,
             hltb: None,
             sources: Vec::new(),

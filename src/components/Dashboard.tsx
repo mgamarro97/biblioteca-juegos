@@ -23,6 +23,7 @@ import {
   Status,
   Wish,
   Key,
+  watchEpisode,
 } from "../api";
 import Cover, { CoverRating } from "./Cover";
 import { notify } from "./Notice";
@@ -723,7 +724,7 @@ function SeriesCard({
             onClick={async () => {
               setBusy(true);
               try {
-                await api.setProgress({ platform: g.platform, externalId: g.externalId }, step.season, step.episode);
+                await watchEpisode(g, step);
                 if (pending === 1) notify("ok", `Al día con «${g.title}».`);
                 await onChanged();
               } catch (e) {

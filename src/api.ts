@@ -135,12 +135,20 @@ export interface Game {
   modifiedAt?: number | null;
   /** Temporadas y capítulos (series). */
   episodes?: EpisodeGuide | null;
+  /** En qué año se vio cada temporada (series). */
+  seasonYears?: SeasonYear[];
   /** Logros conseguidos y totales (Steam). */
   achievements?: { unlocked: number; total: number } | null;
   /** Duración según HowLongToBeat (minutos). */
   hltb?: Hltb | null;
   /** Tiendas de las que viene este juego cuando está en varias (horas sumadas). */
   sources?: GameSource[];
+}
+
+/** Una temporada vista en un año. Si se ha vuelto a ver, está una vez por año. */
+export interface SeasonYear {
+  season: number;
+  year: number;
 }
 
 export interface SeasonInfo {
@@ -214,6 +222,42 @@ export function nextStep(g: Pick<Game, "season" | "episode" | "episodes">): Next
   if (later) return { kind: "next", season: later.number, episode: 1 };
   if (guide.ended) return { kind: "finish" };
   return { kind: "uptodate", date: guide.nextAirDate };
+}
+
+/** Temporadas de las que ya ha salido algún capítulo. */
+export const airedSeasons = (g: Pick<Game, "episodes">): number[] =>
+  (g.episodes?.seasons ?? []).filter((s) => s.aired > 0).map((s) => s.number);
+
+export const sortSeasonYears = (list: SeasonYear[]): SeasonYear[] =>
+  [...list].sort((a, b) => a.season - b.season || a.year - b.year);
+
+/** La lista con esas temporadas vistas también en `year`. */
+export function withSeasons(list: SeasonYear[], seasons: number[], year: number): SeasonYear[] {
+  const added = seasons.filter((n) => !list.some((s) => s.season === n && s.year === year));
+  return sortSeasonYears([...list, ...added.map((season) => ({ season, year }))]);
+}
+
+/** Temporadas vistas enteras que aún no tienen año. */
+export function seasonsWithoutYear(g: Pick<Game, "status" | "season" | "episode" | "episodes">, list: SeasonYear[]): number[] {
+  const at = g.season ?? 0;
+  const all = g.status === "completado";
+  const guide = (g.episodes?.seasons ?? []).filter((s) => s.aired > 0);
+  const seen = guide.length
+    ? guide.filter((s) => all || s.number < at || (s.number === at && (g.episode ?? 0) >= s.episodes)).map((s) => s.number)
+    : Array.from({ length: Math.max(0, all ? at : at - 1) }, (_, i) => i + 1);
+  return seen.filter((n) => !list.some((s) => s.season === n));
+}
+
+/** "T1 a T3", "T1 y T2", "T1, T4 a T6 y T9". */
+export function seasonNames(seasons: number[]): string {
+  const runs: [number, number][] = [];
+  for (const n of [...seasons].sort((a, b) => a - b)) {
+    const last = runs[runs.length - 1];
+    if (last && last[1] === n - 1) last[1] = n;
+    else runs.push([n, n]);
+  }
+  const parts = runs.flatMap(([a, b]) => (a === b ? [`T${a}`] : b === a + 1 ? [`T${a}`, `T${b}`] : [`T${a} a T${b}`]));
+  return parts.length > 1 ? `${parts.slice(0, -1).join(", ")} y ${parts[parts.length - 1]}` : (parts[0] ?? "");
 }
 
 /** "2027-01-15" → "15 ene 2027". */
@@ -595,6 +639,8 @@ export interface AssistantFields {
   console: string | null;
   season: number | null;
   episode: number | null;
+  /** Temporadas vistas enteras, en `completedYear`. */
+  seasonsSeen?: number[];
   tagsAdd: string[];
   tagsRemove: string[];
   notes: string | null;
@@ -824,6 +870,8 @@ export const api = {
   listTags: () => invoke<Tag[]>("list_tags"),
   setStatus: (k: Key, status: Status | null) => invoke<void>("set_status", { ...k, status }),
   setCompletedYear: (k: Key, year: number | null) => invoke<void>("set_completed_year", { ...k, year }),
+  /** Lista completa de temporadas y años de una serie. */
+  setSeasonYears: (k: Key, years: SeasonYear[]) => invoke<void>("set_season_years", { ...k, years }),
   setManualHours: (k: Key, hours: number | null) => invoke<void>("set_manual_hours", { ...k, hours }),
   getHomeHidden: () => invoke<string[]>("get_home_hidden"),
   setHomeHidden: (keys: string[]) => invoke<void>("set_home_hidden", { keys }),
@@ -1117,4 +1165,27 @@ export function watchlistDate(g: Game): string | null {
   const paused = pausedEpisodeDate(g);
   if (paused !== undefined) return paused;
   return isUpcoming(g.releaseDate) ? (g.releaseDate ?? null) : null;
+}
+
+/** Marca visto el capítulo del +1. Si con él se acaba la temporada, la apunta en el año actual. */
+export async function watchEpisode(g: Game, step: { season: number; episode: number }): Promise<void> {
+  const k: Key = { platform: g.platform, externalId: g.externalId };
+  await api.setProgress(k, step.season, step.episode);
+  const total = g.episodes?.seasons.find((s) => s.number === step.season)?.episodes;
+  if (total && step.episode >= total) {
+    await api.setSeasonYears(k, withSeasons(g.seasonYears ?? [], [step.season], new Date().getFullYear()));
+  }
+}
+
+/** Al darlo por terminado: el año actual, si no tenía. En las series, el de la última temporada. */
+export async function noteFinishedYear(g: Game): Promise<void> {
+  const k: Key = { platform: g.platform, externalId: g.externalId };
+  const year = new Date().getFullYear();
+  const list = g.seasonYears ?? [];
+  const last = airedSeasons(g).pop() ?? g.season;
+  if (g.kind === "serie" && last) {
+    if (!list.some((s) => s.season === last)) await api.setSeasonYears(k, withSeasons(list, [last], year));
+  } else if (!g.completedYear) {
+    await api.setCompletedYear(k, year);
+  }
 }

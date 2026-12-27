@@ -189,7 +189,7 @@ España (suscripción, gratis, alquiler o compra; datos de JustWatch).
 
 Dónde verlo se consulta solo al añadir una serie o película, al importar el Excel (para lo nuevo) y al buscar su ficha.
 Como los catálogos cambian, en Series y Películas hay un botón **Actualizar dónde verlo** que lo refresca todo, y otro
-**Actualizar** en la ficha de cada título. La biblioteca se puede filtrar por servicio ("En Netflix"…).
+icono de **Actualizar todo** en la esquina de la ficha de cada título. La biblioteca se puede filtrar por servicio ("En Netflix"…).
 Las tarjetas muestran dónde verlo en todas las series y películas, también en las ya vistas (en esas solo si hay
 datos).
 
@@ -224,7 +224,8 @@ Formato que entiende:
 - Películas, series y animes: se localizan por la cabecera de la fila 1 (PELIS, SERIES, ANIMES / DIBUS). La columna
   de al lado se guarda como nota (plataforma, episodios…).
 - Los animes entran como series con la etiqueta "anime". La temporada del final del nombre ("Community S2-S4") se
-  quita para juntar todas las temporadas en una sola serie, y se guarda en las notas de ese año.
+  quita para juntar todas las temporadas en una sola serie, y cada una queda con el año de su
+  hoja en la línea de tiempo de la ficha (si la serie está en curso o abandonada, la última no cuenta como vista).
 - Las películas sin color cuentan como vistas ese año, salvo en hojas de años futuros, que son pendientes.
 - El color de fondo del nombre es el estado:
 
@@ -243,7 +244,7 @@ Formato que entiende:
 
 Da igual el orden: si importas el Excel antes de conectar Steam, al sincronizar los juegos se enlazan solos. Las horas
 de Steam mandan sobre las del Excel cuando la tienda tiene horas. Volver a importar sobrescribe estado, año y notas
-con lo que diga el Excel; las etiquetas no se tocan.
+con lo que diga el Excel; las etiquetas no se tocan, y los años por temporada se suman a los que ya tuvieras.
 
 ## 5. Buscar fichas y portadas
 
@@ -310,9 +311,9 @@ de juegos, series y películas. El tráiler se elige en este orden:
    de ese juego, serie o película: se descartan secuelas («Hades II» para «Hades»), versiones de otra época («Dune»
    de 1984 para la de 2021), reacciones, reseñas y vídeos de otros títulos. Si ninguno vale, se queda el que hubiera.
 
-- En la ficha de cualquier juego, serie o película, **Actualizar todo** busca de una vez la ficha y la portada
+- En la ficha de cualquier juego, serie o película, **Actualizar todo** (el icono con dos flechas de la esquina) busca de una vez la ficha y la portada
   (si no las tiene), dónde verlo (series y películas), el tráiler y la fecha de salida. Cada parte va por su lado:
-  si una falla, las demás se guardan, y debajo del botón se ve qué se ha conseguido y qué no.
+  si una falla, las demás se guardan, y en la ficha se ve qué se ha conseguido y qué no.
 - Para varias a la vez: en la biblioteca, **Seleccionar**, marca las tarjetas y pulsa **Actualizar** en la barra de
   abajo. Hace lo mismo con cada una (de 3 en 3) y al final avisa de las que no encontraron ficha clara. La app no
   pasa de 4 peticiones por segundo a IGDB (unos 100 juegos en un minuto o dos) ni de 20 a TMDB. En masa no se busca
@@ -340,6 +341,8 @@ acciones o te contesta:
 - **Lo que has visto:** "he visto Dune", "anoche vi Akira", "terminé Andor el año pasado". La marca como vista o
   terminada y pone el año en que la viste, estuviera pendiente, en curso o sin apuntar. Si no dices cuándo, pone el año
   actual, salvo que ya tuviera uno guardado; si dices que fue hace mucho, deja el año vacío. Con los juegos, igual.
+- **Temporadas sueltas:** "vi la segunda de The Bear el año pasado", "vi de la 1 a la 3 de Lost en 2015". Apunta esas
+  temporadas en su año y adelanta tu progreso si ibas por detrás, sin reabrir una serie ya terminada.
 - **Cambiar:** "pon Hades II en pausa", "voy por el capítulo 5 de Severance", "añade la etiqueta roguelike a Balatro".
 - **Borrar y fusionar**, solo si lo pides expresamente: "borra Tetris", "fusiona Silksong con Hollow Knight:
   Silksong". Antes de hacerlo enseña qué va a pasar y espera a que pulses **Sí, hazlo**. Solo se borran títulos

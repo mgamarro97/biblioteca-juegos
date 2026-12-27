@@ -24,12 +24,16 @@ import {
   refreshText,
   formatRating,
   Key,
+  noteFinishedYear,
 } from "../api";
 import Cover from "./Cover";
 import { ReleaseLabel, TrailerAction } from "./Trailer";
 import { installGame, playGame, useInstalled } from "../hooks/useInstalled";
 import { MetaChoiceList, useItemCandidates } from "./MetaCandidates";
 import { notify } from "./Notice";
+import RefreshButton, { RefreshIcon } from "./RefreshButton";
+import SeasonYears from "./SeasonYears";
+import WatchLine from "./WatchLine";
 
 interface Props {
   kind: Kind;
@@ -149,10 +153,9 @@ export default function GameDetail({ kind, game, onClose, onChanged, onItemChang
       const s = (value || null) as Status | null;
       await api.setStatus(k, s);
       // Al marcarlo completado, propone el año actual si no tenía.
-      if ((s === "completado" || s === "completado_100") && !game.completedYear) {
-        const y = new Date().getFullYear();
-        setYear(String(y));
-        await api.setCompletedYear(k, y);
+      if (s === "completado" || s === "completado_100") {
+        if (!game.completedYear) setYear(String(new Date().getFullYear()));
+        await noteFinishedYear(game);
       }
     });
 
@@ -170,6 +173,7 @@ export default function GameDetail({ kind, game, onClose, onChanged, onItemChang
   return (
     <aside className={`detail${refreshing ? " refreshing" : ""}`} aria-busy={refreshing}>
       {refreshing && <div className="refresh-bar" role="progressbar" aria-label="Actualizando la ficha" />}
+      <RefreshButton busy={refreshing} onClick={refreshAll} />
       <button className="close" onClick={onClose} aria-label="Cerrar">
         ×
       </button>
@@ -232,7 +236,7 @@ export default function GameDetail({ kind, game, onClose, onChanged, onItemChang
             </span>
           )}
           {game.meta && !game.meta.ratingRead && !rating && (
-            <span className="hint small">Pulsa Actualizar todo para ver la nota de {ratingSource}.</span>
+            <span className="hint small">Pulsa <RefreshIcon /> para ver la nota de {ratingSource}.</span>
           )}
           {game.releaseDate ? (
             <ReleaseLabel date={game.releaseDate} kind={kind} earlyAccess={game.earlyAccess} />
@@ -247,6 +251,7 @@ export default function GameDetail({ kind, game, onClose, onChanged, onItemChang
           {game.meta.summary && <p className="summary-text">{game.meta.summary}</p>}
         </div>
       )}
+      {!isGame && <WatchLine watch={game.watch} />}
       <div className="detail-actions">
         {canPlay ? (
           <button className="primary play" onClick={() => playGame(game, installed)} title="Abrir el juego en su launcher">
@@ -269,15 +274,6 @@ export default function GameDetail({ kind, game, onClose, onChanged, onItemChang
           onChanged={() => onItemChanged(k)}
           onError={onError}
         />
-        <button
-          className="refresh-btn"
-          onClick={refreshAll}
-          disabled={refreshing}
-          title="Ficha, nota, portada, dónde verlo, tráiler y fecha de salida"
-        >
-          {refreshing && <span className="spinner" aria-hidden="true" />}
-          {refreshing ? "Actualizando…" : "Actualizar todo"}
-        </button>
       </div>
       {refreshing && <p className="hint">Buscando ficha, nota, portada, dónde verlo y tráiler. Puede tardar un poco.</p>}
       {refreshMsg && (
@@ -320,6 +316,7 @@ export default function GameDetail({ kind, game, onClose, onChanged, onItemChang
           ))}
         </select>
       </label>
+      {kind !== "serie" && (
       <label>
         {isGame ? "Año de completado" : "Vista en"}
         <input
@@ -333,6 +330,7 @@ export default function GameDetail({ kind, game, onClose, onChanged, onItemChang
           onKeyDown={(e) => e.key === "Enter" && saveYear()}
         />
       </label>
+      )}
       {isGame && (
       <label>
         Horas manuales
@@ -416,6 +414,7 @@ export default function GameDetail({ kind, game, onClose, onChanged, onItemChang
           )}
         </div>
       )}
+      {kind === "serie" && <SeasonYears game={game} onSaved={() => onItemChanged(k)} onError={onError} />}
       {kind === "serie" && (
         <p className="hint small episodes-hint">
           {guide
@@ -426,7 +425,7 @@ export default function GameDetail({ kind, game, onClose, onChanged, onItemChang
                     ? "serie terminada"
                     : "sigue en emisión"
               }${guide.source === "busqueda" ? " (según una búsqueda web)" : ""}`
-            : "Pulsa Actualizar todo para saber cuántos capítulos tiene cada temporada."}
+            : <>Pulsa <RefreshIcon /> para saber cuántos capítulos tiene cada temporada.</>}
         </p>
       )}
       {announced && (
@@ -453,8 +452,6 @@ export default function GameDetail({ kind, game, onClose, onChanged, onItemChang
           <HltbBox hltb={game.hltb} k={k} onChanged={() => onItemChanged(k)} onError={onError} />
         </DetailSection>
       )}
-
-      {!isGame && <WatchBox watch={game.watch} />}
 
       {/* Series y películas con ficha no tienen nada más que mostrar aquí: sin la sección vacía. */}
       {(isGame || !game.meta) && (
@@ -517,12 +514,15 @@ export default function GameDetail({ kind, game, onClose, onChanged, onItemChang
       </DetailSection>
       )}
 
+      {/* En series, lo que se apuntaba en las notas (qué temporadas y cuándo) está en la línea de tiempo. */}
+      {kind !== "serie" && (
       <DetailSection title="Notas">
       <label>
         Tus notas
         <textarea rows={3} value={notes} onChange={(e) => setNotes(e.target.value)} onBlur={saveNotes} />
       </label>
       </DetailSection>
+      )}
 
       <div className="detail-footer">
       <p className="modified hint small" title="Se actualiza sola cuando cambias algo o la tienda trae horas o nombre nuevos">
@@ -555,48 +555,6 @@ export default function GameDetail({ kind, game, onClose, onChanged, onItemChang
       )}
       </div>
     </aside>
-  );
-}
-
-/** Dónde ver una serie o película (JustWatch vía TMDB, o búsqueda web). */
-export function WatchBox({ watch }: { watch: Game["watch"] }) {
-  return (
-    <div className="watch-box">
-      <div className="watch-head">
-        <strong>Dónde verla</strong>
-      </div>
-      {!watch && <p className="hint">Sin datos todavía. Pulsa Actualizar todo.</p>}
-      {watch && (
-        <>
-          {[
-            ["Suscripción", watch.flatrate],
-            ["Gratis", watch.free],
-            ["Alquiler", watch.rent],
-            ["Compra", watch.buy],
-          ].map(([label, list]) =>
-            (list as string[]).length ? (
-              <p key={label as string}>
-                <span className="hint">{label as string}:</span> {(list as string[]).join(", ")}
-              </p>
-            ) : null,
-          )}
-          {!watch.flatrate.length && !watch.free.length && !watch.rent.length && !watch.buy.length && (
-            <p className="hint">No está disponible en ningún servicio en {watch.country}.</p>
-          )}
-          <p className="hint small">
-            {watch.link && (
-              <a href="#" onClick={(e) => (e.preventDefault(), openExternal(watch!.link!))}>
-                Ver enlaces
-              </a>
-            )}{" "}
-            {watch.source === "busqueda"
-              ? "Según una búsqueda web resumida por el modelo local, el"
-              : "Datos de JustWatch vía TMDB, actualizados el"}{" "}
-            {new Date(watch.updatedAt * 1000).toLocaleDateString("es-ES")}.
-          </p>
-        </>
-      )}
-    </div>
   );
 }
 
