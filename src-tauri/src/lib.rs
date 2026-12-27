@@ -884,6 +884,16 @@ async fn connect_ea(app: tauri::AppHandle, state: State<'_, AppState>) -> AppRes
     Ok(name)
 }
 
+/// Token nuevo con las cookies guardadas. Solo si EA dice que la sesión ha caducado se olvida.
+async fn renew_ea_token(state: &AppState, cookies: &str) -> AppResult<String> {
+    let (token, secs, cookies) =
+        forget_on_auth_error(&state.db, KEY_EA_COOKIES, ea::renew(cookies).await)?;
+    // EA cambia alguna cookie de sesión en cada renovación.
+    state.db.set_setting(KEY_EA_COOKIES, &cookies)?;
+    save_ea_token(&state.db, &token, secs)?;
+    Ok(token)
+}
+
 fn save_ea_token(db: &Db, token: &str, secs: i64) -> AppResult<()> {
     db.set_setting(KEY_EA_TOKEN, token)?;
     db.set_setting(KEY_EA_TOKEN_EXP, &(db::now() + secs).to_string())
@@ -915,25 +925,23 @@ async fn sync_ea_now(state: &AppState) -> AppResult<SyncResult> {
         .get_setting(KEY_EA_TOKEN_EXP)?
         .and_then(|v| v.parse().ok())
         .unwrap_or(0);
-    let token = match saved {
-        // Margen de un minuto para que no caduque a mitad de la sincronización.
-        Some(t) if expires > db::now() + 60 => t,
-        _ => {
-            let (token, secs, cookies) =
-                forget_on_auth_error(&state.db, KEY_EA_COOKIES, ea::renew(&cookies).await)?;
-            // EA cambia alguna cookie de sesión en cada renovación.
-            state.db.set_setting(KEY_EA_COOKIES, &cookies)?;
-            save_ea_token(&state.db, &token, secs)?;
-            token
+    // Margen de un minuto para que no caduque a mitad de la sincronización.
+    let saved = saved.filter(|_| expires > db::now() + 60);
+    let list = match saved {
+        Some(token) => match ea::fetch_games(&state.http, &token).await {
+            // El token guardado ya no vale (EA lo ha anulado antes de tiempo): se renueva una
+            // vez con las cookies antes de dar la sesión por caducada.
+            Err(AppError::Invalid(_)) => {
+                state.db.delete_setting(KEY_EA_TOKEN)?;
+                let token = renew_ea_token(state, &cookies).await?;
+                ea::fetch_games(&state.http, &token).await?
+            }
+            r => r?,
+        },
+        None => {
+            let token = renew_ea_token(state, &cookies).await?;
+            ea::fetch_games(&state.http, &token).await?
         }
-    };
-    let list = match ea::fetch_games(&state.http, &token).await {
-        Err(e @ AppError::Invalid(_)) => {
-            // El token guardado ya no vale: la próxima vez se renueva.
-            state.db.delete_setting(KEY_EA_TOKEN)?;
-            return Err(e);
-        }
-        r => r?,
     };
     let games = state.db.replace_games(ea::PLATFORM, &list)?;
     state.db.set_setting(KEY_EA_SYNC, &db::now().to_string())?;

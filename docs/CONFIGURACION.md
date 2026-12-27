@@ -145,6 +145,10 @@ en tu ordenador.
 Trae los juegos que compraste en EA (antes Origin) con sus horas y la última vez que jugaste. No trae DLC,
 expansiones ni pruebas. Los juegos de EA que tienes en Steam o Epic llegan por esas tiendas.
 
+Para hablar con EA, la app se identifica como el navegador de la ventana de inicio de sesión (y no con su
+nombre, como hace con el resto de servicios): la web de EA rechaza a veces a los clientes que no lo parecen. Las
+cookies de tu sesión solo se envían a direcciones de ea.com.
+
 **Ubisoft Connect**
 
 1. Pulsa **Conectar con Ubisoft**. Se abre una ventana con la página de Ubisoft Connect.

@@ -199,9 +199,30 @@ fn step(status: reqwest::StatusCode, location: &str) -> Step {
                 "La sesión de EA ha caducado: vuelve a conectar EA en Ajustes".into(),
             )));
         }
+        // Las cookies de sesión solo viajan a EA: una redirección a otro sitio se corta.
+        if !is_ea_url(location) {
+            return Step::Done(Err(AppError::Service(
+                "EA redirigió a un sitio que no es suyo al renovar la sesión. Prueba más tarde"
+                    .into(),
+            )));
+        }
         return Step::Follow;
     }
     Step::Done(renew_outcome(status, location))
+}
+
+/// https y de ea.com (o del servidor de pruebas de `EA_ACCOUNTS_BASE`).
+fn is_ea_url(url: &str) -> bool {
+    let Ok(u) = reqwest::Url::parse(url) else {
+        return false;
+    };
+    let host = u.host_str().unwrap_or_default();
+    let test_host = std::env::var("EA_ACCOUNTS_BASE")
+        .ok()
+        .and_then(|b| reqwest::Url::parse(&b).ok())
+        .and_then(|b| b.host_str().map(str::to_owned));
+    (u.scheme() == "https" && (host == "ea.com" || host.ends_with(".ea.com")))
+        || test_host.as_deref() == Some(host)
 }
 
 /// Solo es sesión caducada si EA lo dice (`error=…` en la vuelta, 401 o 403). Lo demás (500, 429,
@@ -493,6 +514,20 @@ mod tests {
             step(StatusCode::OK, ""),
             Step::Done(Err(AppError::Service(_)))
         ));
+        // Nunca se mandan las cookies fuera de EA.
+        for fuera in [
+            "https://evil.example/connect/auth",
+            "https://ea.com.evil.example/x",
+            "http://accounts.ea.com/connect/auth?fid=1",
+        ] {
+            assert!(
+                matches!(
+                    step(StatusCode::FOUND, fuera),
+                    Step::Done(Err(AppError::Service(_)))
+                ),
+                "{fuera}"
+            );
+        }
         assert_eq!(
             next_url(
                 "https://accounts.ea.com/connect/auth?a=1",
