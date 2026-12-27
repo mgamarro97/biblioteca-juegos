@@ -16,6 +16,7 @@ use crate::gemini_quota::{self, Call, QuotaHit};
 use crate::ollama::ChatMessage;
 use crate::seasons::SeasonYear;
 pub use crate::tmdb::WatchInfo;
+use crate::year_log::YearLog;
 
 pub const STATUSES: &[&str] = &[
     "sin_empezar",
@@ -169,6 +170,17 @@ CREATE TABLE IF NOT EXISTS season_years (
     season      INTEGER NOT NULL,
     year        INTEGER NOT NULL,
     PRIMARY KEY (platform, external_id, season, year)
+);
+-- Lo que dice el Excel de cada título en cada año (casillas con color): estado, horas y temporadas.
+CREATE TABLE IF NOT EXISTS year_log (
+    platform    TEXT NOT NULL,
+    external_id TEXT NOT NULL,
+    year        INTEGER NOT NULL,
+    pos         INTEGER NOT NULL,
+    status      TEXT NOT NULL,
+    minutes     INTEGER,
+    seasons     TEXT NOT NULL,
+    PRIMARY KEY (platform, external_id, year, pos)
 );
 -- Duración según HowLongToBeat.
 CREATE TABLE IF NOT EXISTS hltb (
@@ -383,6 +395,9 @@ pub struct GameView {
     /// En qué año se vio cada temporada (solo series), por temporada.
     #[serde(default)]
     pub season_years: Vec<SeasonYear>,
+    /// Lo que dice el Excel de cada año, por año y orden de la hoja.
+    #[serde(default)]
+    pub year_log: Vec<YearLog>,
     /// Duración según HowLongToBeat (solo juegos).
     #[serde(default)]
     pub hltb: Option<crate::hltb::Hltb>,
@@ -649,6 +664,14 @@ fn parse_season_years(v: Option<String>) -> Vec<SeasonYear> {
         .collect()
 }
 
+fn parse_year_log(v: Option<String>) -> Vec<YearLog> {
+    let mut log: Vec<YearLog> = v
+        .and_then(|j| serde_json::from_str(&j).ok())
+        .unwrap_or_default();
+    log.sort_by_key(|l| (l.year, l.pos));
+    log
+}
+
 fn parse_watch(v: Option<String>) -> Option<WatchInfo> {
     v.and_then(|s| serde_json::from_str(&s).ok())
 }
@@ -848,7 +871,10 @@ impl Db {
                     (SELECT group_concat(sy.season || ':' || sy.year) FROM season_years sy
                       WHERE sy.platform = g.platform AND sy.external_id = g.external_id),
                     (SELECT group_concat(mn.season || ':' || mn.date) FROM manual_dates mn
-                      WHERE mn.platform = g.platform AND mn.external_id = g.external_id)
+                      WHERE mn.platform = g.platform AND mn.external_id = g.external_id),
+                    (SELECT json_group_array(json_object('year', yl.year, 'pos', yl.pos, 'status', yl.status,
+                                                         'minutes', yl.minutes, 'seasons', json(yl.seasons)))
+                       FROM year_log yl WHERE yl.platform = g.platform AND yl.external_id = g.external_id)
              FROM games g
              LEFT JOIN modified md ON md.platform = g.platform AND md.external_id = g.external_id
              LEFT JOIN achievements ach ON ach.platform = g.platform AND ach.external_id = g.external_id
@@ -919,6 +945,7 @@ impl Db {
                 modified_at: r.get(28)?,
                 episodes,
                 season_years,
+                year_log: parse_year_log(r.get(39)?),
                 sources: Vec::new(),
                 hltb: r
                     .get::<_, Option<String>>(32)?
@@ -1436,6 +1463,11 @@ impl Db {
             params![from.0, from.1, to.0, to.1],
         )?;
         tx.execute(
+            "INSERT OR IGNORE INTO year_log (platform, external_id, year, pos, status, minutes, seasons)
+             SELECT ?3, ?4, year, pos, status, minutes, seasons FROM year_log WHERE platform = ?1 AND external_id = ?2",
+            params![from.0, from.1, to.0, to.1],
+        )?;
+        tx.execute(
             "INSERT OR IGNORE INTO manual_dates (platform, external_id, season, date)
              SELECT ?3, ?4, season, date FROM manual_dates WHERE platform = ?1 AND external_id = ?2",
             params![from.0, from.1, to.0, to.1],
@@ -1568,6 +1600,7 @@ impl Db {
             "trailer",
             "episodes",
             "season_years",
+            "year_log",
             "hltb",
             "meta_searched",
             "modified",
@@ -2041,6 +2074,38 @@ impl Db {
              ON CONFLICT(platform, external_id) DO UPDATE SET completed_year = excluded.completed_year",
             params![platform, external_id, years.iter().map(|s| s.year).max()],
         )?;
+        tx.commit()?;
+        Ok(())
+    }
+
+    /// Cambia lo que dice el Excel de cada año por lo recién leído.
+    pub fn set_year_log(
+        &self,
+        platform: &str,
+        external_id: &str,
+        log: &[YearLog],
+    ) -> AppResult<()> {
+        let mut conn = self.conn();
+        let tx = conn.transaction()?;
+        tx.execute(
+            "DELETE FROM year_log WHERE platform = ?1 AND external_id = ?2",
+            params![platform, external_id],
+        )?;
+        for l in log {
+            tx.execute(
+                "INSERT OR IGNORE INTO year_log (platform, external_id, year, pos, status, minutes, seasons)
+                 VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7)",
+                params![
+                    platform,
+                    external_id,
+                    l.year,
+                    l.pos,
+                    l.status,
+                    l.minutes,
+                    serde_json::to_string(&l.seasons)?
+                ],
+            )?;
+        }
         tx.commit()?;
         Ok(())
     }

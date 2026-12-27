@@ -61,7 +61,14 @@ const SAMPLE: State = {
         ratingRead: true,
       },
     },
-    sample("steam", "1030300", "Hollow Knight: Silksong", 8300, "completado_100", 2025, ["metroidvania"]),
+    {
+      ...sample("steam", "1030300", "Hollow Knight: Silksong", 8300, "completado_100", 2025, ["metroidvania"]),
+      // Jugado en dos años según el Excel, para ver «Overview».
+      yearLog: [
+        { year: 2025, pos: 24, status: "completado_100", minutes: 6350, seasons: [] },
+        { year: 2026, pos: 35, status: "completado", minutes: 1950, seasons: [] },
+      ],
+    },
     sample("steam", "2246340", "Monster Hunter Wilds", 2350, "completado", 2025, []),
     // En early access: en la app lo dice la tienda de Steam al sincronizar.
     { ...sample("steam", "2868840", "Slay the Spire 2", 1260, "jugando", null, []), earlyAccess: true, lastPlayed: daysAgo(1) },
@@ -840,6 +847,8 @@ export async function previewInvoke<T>(cmd: string, args: Args = {}): Promise<T>
       return onlyInApp("Sincronizar Steam") as Promise<T & SyncResult>;
     case "preview_excel_import":
       return onlyInApp("Importar el Excel") as Promise<T & ImportPreview>;
+    case "import_year_log":
+      return onlyInApp("Leer los años del Excel");
     case "apply_excel_import":
       return onlyInApp("Importar el Excel") as Promise<T & ImportSummary>;
     case "preview_season_import": {

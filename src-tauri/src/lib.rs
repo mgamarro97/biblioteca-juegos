@@ -33,6 +33,7 @@ mod ubisoft;
 mod update;
 mod xbox;
 mod xlsx;
+mod year_log;
 
 use std::fs::File;
 use std::io::BufReader;
@@ -1153,6 +1154,18 @@ fn apply_excel_import(
     let summary = import_excel::apply(&state.db, &preview)?;
     state.db.restore_modified(&before)?;
     Ok(summary)
+}
+
+/// Lee del Excel solo lo de cada año (color, horas y temporadas) para «Overview»; no cambia nada más.
+#[tauri::command(async)]
+fn import_year_log(
+    state: State<'_, AppState>,
+    path: String,
+) -> AppResult<year_log::YearLogSummary> {
+    let sheets = read_excel(&path)?;
+    let library = state.db.list_games()?;
+    let preview = import_excel::build_preview(&sheets, &library);
+    year_log::apply(&state.db, &preview, &library)
 }
 
 /// Qué temporadas vistas dice el Excel y a qué series de la biblioteca corresponden. No guarda nada.
@@ -4375,6 +4388,7 @@ pub fn run() {
             remove_tag,
             preview_excel_import,
             apply_excel_import,
+            import_year_log,
             preview_season_import,
             apply_season_import,
             link_excel_games,
