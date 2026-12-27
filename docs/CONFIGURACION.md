@@ -434,8 +434,8 @@ La app mira qué juegos de **Steam** y **Epic** tienen instalados sus launchers 
 las bibliotecas de Steam (`steamapps`, en todos los discos que tengas añadidos) y la lista de instalados de Epic
 (`C:\ProgramData\Epic\UnrealEngineLauncher\LauncherInstalled.dat`). Se vuelve a mirar cada vez que vuelves a la app.
 
-- En los instalados aparece **▶ Jugar** al pasar el ratón por la tarjeta y en la ficha. Abre el juego con su launcher,
-  que se encarga de actualizarlo y de la nube de partidas.
+- En los instalados aparece **▶ Jugar** al pasar el ratón por la tarjeta (en la Biblioteca y en «Jugando ahora» del
+  inicio) y en la ficha. Abre el juego con su launcher, que se encarga de actualizarlo y de la nube de partidas.
 - Si un juego de Steam no está instalado, la ficha muestra **Instalar con Steam**, que abre el diálogo de instalación.
 - Hace falta tener el juego sincronizado desde esa tienda (un juego solo del Excel no sabe qué id tiene en Steam).
 
