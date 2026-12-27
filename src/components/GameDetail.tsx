@@ -7,7 +7,6 @@ import {
   PLATFORM_LABELS,
   nextStep,
   shortDate,
-  announcedSeason,
   newEpisodeDate,
   modifiedText,
   Game,
@@ -29,7 +28,8 @@ import {
   noteFinishedYear,
 } from "../api";
 import Cover from "./Cover";
-import { ReleaseLabel, TrailerAction } from "./Trailer";
+import { TrailerAction } from "./Trailer";
+import { NextSeasonEditor, ReleaseEditor } from "./ReleaseDate";
 import { installGame, playGame, useInstalled } from "../hooks/useInstalled";
 import { MetaChoiceList, useItemCandidates } from "./MetaCandidates";
 import { notify } from "./Notice";
@@ -66,7 +66,6 @@ export default function GameDetail({ kind, game, onClose, onChanged, onItemChang
   const num = (v: string) => (v.trim() ? Math.max(0, Math.floor(Number(v))) : null);
   const saveProgress = (s = season, e = episode) => run(() => api.setProgress(k, num(s), num(e)));
   const guide = game.episodes?.seasons.length ? game.episodes : null;
-  const announced = kind === "serie" ? announcedSeason(game) : null;
   const step = nextStep({ season: num(season), episode: num(episode), episodes: game.episodes });
   // Con guía, solo temporadas emitidas (y la actual, aunque no salga en la guía).
   const seasonOptions = guide
@@ -241,11 +240,7 @@ export default function GameDetail({ kind, game, onClose, onChanged, onItemChang
           {game.meta && !game.meta.ratingRead && !rating && (
             <span className="hint small">Pulsa <RefreshIcon /> para ver la nota de {ratingSource}.</span>
           )}
-          {game.releaseDate ? (
-            <ReleaseLabel date={game.releaseDate} kind={kind} earlyAccess={game.earlyAccess} />
-          ) : (
-            <span className="release">Fecha de salida desconocida</span>
-          )}
+          <ReleaseEditor item={game} onChanged={() => onItemChanged(k)} onError={onError} />
         </div>
       </div>
       {game.meta && (game.meta.summary || game.meta.genres.length > 0) && (
@@ -273,7 +268,6 @@ export default function GameDetail({ kind, game, onClose, onChanged, onItemChang
           title={game.title}
           trailerUrl={game.trailerUrl}
           videos={game.meta?.videos ?? []}
-          releaseDate={game.releaseDate}
           onChanged={() => onItemChanged(k)}
           onError={onError}
         />
@@ -441,12 +435,7 @@ export default function GameDetail({ kind, game, onClose, onChanged, onItemChang
             : <>Pulsa <RefreshIcon /> para saber cuántos capítulos tiene cada temporada.</>}
         </p>
       )}
-      {announced && (
-        <p className="announced detail-announced">
-          <span aria-hidden="true">✦</span> Nueva temporada anunciada: temporada {announced.number}
-          {announced.airDate ? `, se estrena ${announced.airDate.length === 10 ? "el" : "en"} ${shortDate(announced.airDate)}` : ", sin fecha todavía"}
-        </p>
-      )}
+      {kind === "serie" && <NextSeasonEditor game={game} onChanged={() => onItemChanged(k)} onError={onError} />}
       {isGame && game.sources && game.sources.length > 1 && (
         <ul className="hours-breakdown">
           {game.sources.map((s) => (

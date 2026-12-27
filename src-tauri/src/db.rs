@@ -244,6 +244,15 @@ CREATE TABLE IF NOT EXISTS shortlist (
     external_id TEXT NOT NULL,
     PRIMARY KEY (platform, external_id)
 );
+-- Fechas de estreno puestas por el usuario. Van aparte de `trailer`, `game_meta` y `episodes`, que se
+-- reescriben al actualizar. season = 0: estreno del título; si no, el de esa temporada de la serie.
+CREATE TABLE IF NOT EXISTS manual_dates (
+    platform    TEXT NOT NULL,
+    external_id TEXT NOT NULL,
+    season      INTEGER NOT NULL DEFAULT 0,
+    date        TEXT NOT NULL,
+    PRIMARY KEY (platform, external_id, season)
+);
 -- Avisos de la campana 🔔 (estrenos, capítulos nuevos, bajadas de precio). `key` evita repetir un
 -- aviso; los que se borran desde la campana solo se ocultan, para que no vuelvan.
 CREATE TABLE IF NOT EXISTS alerts (
@@ -352,8 +361,14 @@ pub struct GameView {
     pub watch: Option<WatchInfo>,
     /// Tráiler de YouTube (https://www.youtube.com/watch?v=…).
     pub trailer_url: Option<String>,
-    /// Fecha de salida del juego: "2025-09-04", "2026-03" o "2027".
+    /// Fecha de salida del juego: "2025-09-04", "2026-03" o "2027". Manda la puesta a mano.
     pub release_date: Option<String>,
+    /// La que ha encontrado la app (ficha, tienda o búsqueda), sin contar la puesta a mano.
+    #[serde(default)]
+    pub auto_release_date: Option<String>,
+    /// `release_date` la ha puesto el usuario.
+    #[serde(default)]
+    pub release_manual: bool,
     /// Cuándo se buscó el tráiler por última vez (aunque no se encontrara).
     pub trailer_checked_at: Option<i64>,
     /// Sigue en early access (sin versión 1.0). `None` si no se sabe.
@@ -455,7 +470,12 @@ pub struct WishView {
     pub notes: Option<String>,
     pub watch: Option<WatchInfo>,
     pub trailer_url: Option<String>,
+    /// Manda la puesta a mano.
     pub release_date: Option<String>,
+    /// La que ha encontrado la app, sin contar la puesta a mano.
+    pub auto_release_date: Option<String>,
+    /// `release_date` la ha puesto el usuario.
+    pub release_manual: bool,
     pub trailer_checked_at: Option<i64>,
     pub early_access: Option<bool>,
     /// Precios de gg.deals (mínimo en tiendas oficiales y en keyshops).
@@ -496,6 +516,27 @@ pub struct TagView {
 
 pub struct Db {
     conn: Mutex<Connection>,
+}
+
+/// "0:2027-03,4:2027-05-01" → {temporada: fecha}.
+fn parse_manual_dates(s: Option<String>) -> std::collections::BTreeMap<i64, String> {
+    s.unwrap_or_default()
+        .split(',')
+        .filter_map(|p| p.split_once(':'))
+        .filter_map(|(n, d)| Some((n.parse().ok()?, d.to_owned())))
+        .collect()
+}
+
+/// Fecha que se enseña y si es la puesta a mano. Manda la del usuario, salvo que la encontrada diga lo
+/// mismo con más detalle (puso «2027» y ya se sabe que es el 5 de marzo de 2027).
+pub fn effective_date(manual: Option<&String>, auto: Option<&String>) -> (Option<String>, bool) {
+    match (manual, auto) {
+        (Some(m), Some(a)) if a.len() > m.len() && a.starts_with(m.as_str()) => {
+            (Some(a.clone()), false)
+        }
+        (Some(m), _) => (Some(m.clone()), true),
+        (None, a) => (a.cloned(), false),
+    }
 }
 
 /// Añade columnas nuevas a bases creadas con versiones anteriores.
@@ -804,7 +845,9 @@ impl Db {
                     m.videos, m.rating, m.rating_read,
                     EXISTS (SELECT 1 FROM shortlist sl WHERE sl.platform = g.platform AND sl.external_id = g.external_id),
                     (SELECT group_concat(sy.season || ':' || sy.year) FROM season_years sy
-                      WHERE sy.platform = g.platform AND sy.external_id = g.external_id)
+                      WHERE sy.platform = g.platform AND sy.external_id = g.external_id),
+                    (SELECT group_concat(mn.season || ':' || mn.date) FROM manual_dates mn
+                      WHERE mn.platform = g.platform AND mn.external_id = g.external_id)
              FROM games g
              LEFT JOIN modified md ON md.platform = g.platform AND md.external_id = g.external_id
              LEFT JOIN achievements ach ON ach.platform = g.platform AND ach.external_id = g.external_id
@@ -816,6 +859,7 @@ impl Db {
                AND (?1 IS NULL OR g.platform || char(31) || g.external_id IN (SELECT value FROM json_each(?1)))
              ORDER BY g.title COLLATE NOCASE",
         )?;
+        let today = crate::igdb::date_from_unix(now());
         let rows = stmt.query_map([keys], |r| {
             let tags: Option<String> = r.get(10)?;
             let mut tags: Vec<String> = tags
@@ -836,6 +880,16 @@ impl Db {
             } else {
                 Vec::new()
             };
+            let manual = parse_manual_dates(r.get(38)?);
+            // Después de los años por temporada: esos se calculan con la guía tal como vino.
+            let episodes = if crate::kinds::kind_of(&platform) == crate::kinds::SERIES {
+                crate::episodes::with_manual_dates(episodes, &manual, &today)
+            } else {
+                episodes
+            };
+            let auto_release_date: Option<String> = r.get(23)?;
+            let (release_date, release_manual) =
+                effective_date(manual.get(&0), auto_release_date.as_ref());
             Ok(GameView {
                 kind: crate::kinds::kind_of(&platform).to_owned(),
                 platform,
@@ -855,7 +909,9 @@ impl Db {
                 episode: r.get(20)?,
                 watch: parse_watch(r.get(21)?),
                 trailer_url: r.get(22)?,
-                release_date: r.get(23)?,
+                release_date,
+                auto_release_date,
+                release_manual,
                 trailer_checked_at: r.get(24)?,
                 early_access: r.get(26)?,
                 excel_year: r.get(27)?,
@@ -991,7 +1047,13 @@ impl Db {
             "DELETE FROM watch WHERE platform = ?1 AND external_id = ?2",
             params![platform, external_id],
         )?;
-        for table in ["trailer", "game_meta", "hltb", "meta_searched"] {
+        for table in [
+            "trailer",
+            "game_meta",
+            "hltb",
+            "meta_searched",
+            "manual_dates",
+        ] {
             conn.execute(
                 &format!("DELETE FROM {table} WHERE platform = ?1 AND external_id = ?2"),
                 params![platform, external_id],
@@ -1041,7 +1103,8 @@ impl Db {
                     d.prices, d.on_steam, md.at,
                     m.igdb_id, m.name, m.cover_url, m.release_year, m.release_date, m.genres, m.summary, m.platforms,
                     m.videos, m.rating, m.rating_read,
-                    (SELECT data FROM hltb h WHERE h.platform = wishlist.platform AND h.external_id = wishlist.external_id)
+                    (SELECT data FROM hltb h WHERE h.platform = wishlist.platform AND h.external_id = wishlist.external_id),
+                    (SELECT date FROM manual_dates mn WHERE mn.platform = wishlist.platform AND mn.external_id = wishlist.external_id AND mn.season = 0)
              FROM wishlist
              LEFT JOIN game_meta m ON m.platform = wishlist.platform AND m.external_id = wishlist.external_id
              LEFT JOIN modified md ON md.platform = wishlist.platform AND md.external_id = wishlist.external_id
@@ -1053,6 +1116,10 @@ impl Db {
         let rows = stmt.query_map([], |r| {
             let platform: String = r.get(0)?;
             let platform_is_steam = platform == crate::steam::PLATFORM;
+            let auto_release_date: Option<String> = r.get(15)?;
+            let manual: Option<String> = r.get(33)?;
+            let (release_date, release_manual) =
+                effective_date(manual.as_ref(), auto_release_date.as_ref());
             Ok(WishView {
                 kind: crate::kinds::kind_of(&platform).to_owned(),
                 platform,
@@ -1070,7 +1137,9 @@ impl Db {
                 console: r.get(12)?,
                 watch: parse_watch(r.get(13)?),
                 trailer_url: r.get(14)?,
-                release_date: r.get(15)?,
+                release_date,
+                auto_release_date,
+                release_manual,
                 trailer_checked_at: r.get(16)?,
                 early_access: r.get(17)?,
                 deal: r
@@ -1196,6 +1265,65 @@ impl Db {
         Ok(())
     }
 
+    /// Guía tal como la dio la fuente, sin las fechas puestas a mano (la de `list_games` las lleva).
+    pub fn stored_episodes(
+        &self,
+        platform: &str,
+        external_id: &str,
+    ) -> AppResult<Option<crate::episodes::EpisodeGuide>> {
+        let data: Option<String> = self
+            .conn()
+            .query_row(
+                "SELECT data FROM episodes WHERE platform = ?1 AND external_id = ?2",
+                params![platform, external_id],
+                |r| r.get(0),
+            )
+            .optional()?;
+        Ok(data.and_then(|j| serde_json::from_str(&j).ok()))
+    }
+
+    /// Pone a mano la fecha de estreno (`season` = 0) o la de una temporada. `None` la quita y vuelve
+    /// a valer la que encuentre la app.
+    pub fn set_manual_date(
+        &self,
+        platform: &str,
+        external_id: &str,
+        season: i64,
+        date: Option<&str>,
+    ) -> AppResult<()> {
+        let conn = self.conn();
+        let changed = match date {
+            Some(d) => conn.execute(
+                "INSERT INTO manual_dates (platform, external_id, season, date) VALUES (?1, ?2, ?3, ?4)
+                 ON CONFLICT(platform, external_id, season) DO UPDATE SET date = excluded.date
+                 WHERE date IS NOT excluded.date",
+                params![platform, external_id, season, d],
+            )?,
+            None => conn.execute(
+                "DELETE FROM manual_dates WHERE platform = ?1 AND external_id = ?2 AND season = ?3",
+                params![platform, external_id, season],
+            )?,
+        };
+        if changed > 0 {
+            conn.execute(
+                "INSERT INTO modified VALUES (?1, ?2, ?3)
+                 ON CONFLICT(platform, external_id) DO UPDATE SET at = excluded.at",
+                params![platform, external_id, now()],
+            )?;
+        }
+        Ok(())
+    }
+
+    /// Temporadas con fecha puesta a mano: (plataforma, id, temporada, fecha).
+    pub fn manual_season_dates(&self) -> AppResult<Vec<(String, String, i64, String)>> {
+        let conn = self.conn();
+        let mut stmt = conn.prepare(
+            "SELECT platform, external_id, season, date FROM manual_dates WHERE season > 0",
+        )?;
+        let rows = stmt.query_map([], |r| Ok((r.get(0)?, r.get(1)?, r.get(2)?, r.get(3)?)))?;
+        Ok(rows.collect::<Result<_, _>>()?)
+    }
+
     /// Fechas de última modificación guardadas, para dejarlas como estaban tras una importación.
     pub fn modified_snapshot(&self) -> AppResult<Vec<(String, String, i64)>> {
         let conn = self.conn();
@@ -1304,6 +1432,11 @@ impl Db {
         tx.execute(
             "INSERT OR IGNORE INTO season_years (platform, external_id, season, year)
              SELECT ?3, ?4, season, year FROM season_years WHERE platform = ?1 AND external_id = ?2",
+            params![from.0, from.1, to.0, to.1],
+        )?;
+        tx.execute(
+            "INSERT OR IGNORE INTO manual_dates (platform, external_id, season, date)
+             SELECT ?3, ?4, season, date FROM manual_dates WHERE platform = ?1 AND external_id = ?2",
             params![from.0, from.1, to.0, to.1],
         )?;
         for table in ["watch", "trailer", "episodes", "hltb"] {
@@ -1441,6 +1574,7 @@ impl Db {
             "alert_seen",
             "meta_candidates",
             "shortlist",
+            "manual_dates",
         ] {
             tx.execute(
                 &format!("DELETE FROM {table} WHERE platform = ?1 AND external_id = ?2"),
@@ -3299,5 +3433,62 @@ mod tests {
         db.set_season_years(&p, &id, &[]).unwrap();
         migrate(&db.conn()).unwrap();
         assert!(one(&db, &p, &id).season_years.is_empty());
+    }
+
+    #[test]
+    fn la_fecha_puesta_a_mano_no_la_pisa_la_app() {
+        let db = Db::open_in_memory().unwrap();
+        let (p, id) = db.add_own_item(crate::kinds::MOVIE, "Peli").unwrap();
+        let get = |db: &Db| {
+            let g = db.list_games().unwrap().remove(0);
+            (g.release_date, g.auto_release_date, g.release_manual)
+        };
+        let some = |d: &str| Some(d.to_string());
+        db.set_manual_date(&p, &id, 0, Some("2027-05")).unwrap();
+        assert_eq!(get(&db), (some("2027-05"), None, true));
+        // «Actualizar todo» encuentra otra: se guarda aparte.
+        db.set_trailer(&p, &id, None, Some("2027-06-01")).unwrap();
+        assert_eq!(get(&db), (some("2027-05"), some("2027-06-01"), true));
+        // Encuentra el día exacto de lo que puso el usuario: vale ese.
+        db.set_trailer(&p, &id, None, Some("2027-05-14")).unwrap();
+        assert_eq!(get(&db), (some("2027-05-14"), some("2027-05-14"), false));
+        // Al fusionar se conserva, y al quitar la fecha vuelve la de la app.
+        let (p2, id2) = db.add_own_item(crate::kinds::MOVIE, "Otra").unwrap();
+        db.set_manual_date(&p, &id, 0, Some("2028")).unwrap();
+        db.copy_user_data((&p, &id), (&p2, &id2)).unwrap();
+        db.delete_game(&p, &id).unwrap();
+        assert_eq!(get(&db), (some("2028"), some("2027-05-14"), true));
+        db.set_manual_date(&p2, &id2, 0, None).unwrap();
+        assert_eq!(get(&db), (some("2027-05-14"), some("2027-05-14"), false));
+    }
+
+    #[test]
+    fn fecha_a_mano_en_deseados_y_temporadas() {
+        let db = Db::open_in_memory().unwrap();
+        let kind = crate::kinds::SERIES;
+        let own = crate::kinds::own_platform(kind);
+        let wish = db
+            .add_manual_wish(kind, "Deseada", None, None, None, None)
+            .unwrap();
+        db.set_manual_date(own, &wish, 0, Some("2099-05-01"))
+            .unwrap();
+        let w = db.list_wishlist().unwrap().remove(0);
+        assert_eq!(w.release_date.as_deref(), Some("2099-05-01"));
+        assert!(w.release_manual);
+        db.remove_manual_wish(own, &wish).unwrap();
+        let left: i64 = db
+            .conn()
+            .query_row("SELECT COUNT(*) FROM manual_dates", [], |r| r.get(0))
+            .unwrap();
+        assert_eq!(left, 0);
+
+        // Temporada sin guía: sale como anunciada, pero no se guarda como dato de la fuente.
+        let (p, id) = db.add_own_item(kind, "Serie").unwrap();
+        db.set_manual_date(&p, &id, 2, Some("2099")).unwrap();
+        let g = db.list_games().unwrap().remove(0);
+        assert_eq!(g.episodes.unwrap().upcoming.unwrap().number, 2);
+        assert_eq!(g.release_date, None);
+        assert_eq!(db.stored_episodes(&p, &id).unwrap(), None);
+        assert_eq!(db.manual_season_dates().unwrap().len(), 1);
     }
 }

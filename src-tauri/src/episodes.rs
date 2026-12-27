@@ -39,8 +39,69 @@ pub struct EpisodeGuide {
 #[serde(rename_all = "camelCase")]
 pub struct UpcomingSeason {
     pub number: i64,
-    /// Estreno (AAAA-MM-DD), si ya tiene fecha.
+    /// Estreno (AAAA-MM-DD), si ya tiene fecha. Las puestas a mano pueden ser solo mes o año.
     pub air_date: Option<String>,
+    /// La fecha la ha puesto el usuario. Solo al listar: en la guía guardada es siempre `false`.
+    #[serde(default)]
+    pub manual: bool,
+    /// Con fecha puesta a mano, la que da la fuente (si da alguna).
+    #[serde(default)]
+    pub auto_date: Option<String>,
+    /// La temporada no está anunciada en la fuente: solo se conoce por la fecha del usuario.
+    #[serde(default)]
+    pub only_manual: bool,
+}
+
+/// Pone en la guía las fechas de temporada que ha escrito el usuario (la clave 0 es el estreno de la
+/// serie y aquí no cuenta). Si la fuente no ha anunciado la temporada, se añade mientras no pase su fecha.
+pub fn with_manual_dates(
+    guide: Option<EpisodeGuide>,
+    manual: &std::collections::BTreeMap<i64, String>,
+    today: &str,
+) -> Option<EpisodeGuide> {
+    if !manual.keys().any(|n| *n > 0) {
+        return guide;
+    }
+    let found = guide.as_ref().and_then(|g| g.upcoming.clone());
+    if let Some(up) = found {
+        let mut guide = guide?;
+        let (date, is_manual) =
+            crate::db::effective_date(manual.get(&up.number), up.air_date.as_ref());
+        if is_manual {
+            // El próximo capítulo era justo ese estreno: se mueve con él.
+            if guide.next_air_date.is_some() && guide.next_air_date == up.air_date {
+                guide.next_air_date = date.clone();
+            }
+            guide.upcoming = Some(UpcomingSeason {
+                number: up.number,
+                air_date: date,
+                manual: true,
+                auto_date: up.air_date,
+                only_manual: false,
+            });
+        }
+        return Some(guide);
+    }
+    let last = guide
+        .as_ref()
+        .and_then(crate::alerts::last_aired)
+        .map_or(0, |m| m.0);
+    let next = manual.iter().find(|(n, d)| {
+        // Con solo mes o año se compara ese trozo: «2027» vale hasta que acabe 2027.
+        **n > last && d.as_str() >= today.get(..d.len()).unwrap_or(today)
+    });
+    let Some((number, date)) = next else {
+        return guide;
+    };
+    let mut guide = guide.unwrap_or_default();
+    guide.upcoming = Some(UpcomingSeason {
+        number: *number,
+        air_date: Some(date.clone()),
+        manual: true,
+        auto_date: None,
+        only_manual: true,
+    });
+    Some(guide)
 }
 
 fn int(v: Option<&Value>) -> Option<i64> {
@@ -121,6 +182,7 @@ pub fn parse_tmdb(body: &Value, now: i64) -> EpisodeGuide {
                         .then(|| next_air_date.clone())
                         .flatten()
                 }),
+                ..Default::default()
             }),
         _ => None,
     };
@@ -235,6 +297,7 @@ pub fn parse_model(text: &str, now: i64) -> AppResult<EpisodeGuide> {
         .map(|number| UpcomingSeason {
             number,
             air_date: date(v.get("upcoming_date")),
+            ..Default::default()
         });
     Ok(EpisodeGuide {
         seasons,
@@ -344,7 +407,8 @@ mod tests {
             g.upcoming,
             Some(UpcomingSeason {
                 number: 4,
-                air_date: Some("2027-03-05".into())
+                air_date: Some("2027-03-05".into()),
+                ..Default::default()
             })
         );
 
@@ -399,7 +463,8 @@ mod tests {
             ok.upcoming,
             Some(UpcomingSeason {
                 number: 2,
-                air_date: Some("2027-04".into())
+                air_date: Some("2027-04".into()),
+                ..Default::default()
             })
         );
         // Ninguna, una que no va justo después o una serie terminada: nada.
@@ -453,6 +518,7 @@ mod tests {
             upcoming: Some(UpcomingSeason {
                 number: 4,
                 air_date: Some("2026-10-23".into()),
+                ..Default::default()
             }),
             ..Default::default()
         };
@@ -477,5 +543,61 @@ mod tests {
             ..guide
         };
         assert!(search_guide_is_stale(&next, "2026-12-18", week + 1));
+    }
+
+    #[test]
+    fn fechas_de_temporada_puestas_a_mano() {
+        let manual = |list: &[(i64, &str)]| {
+            list.iter()
+                .map(|(n, d)| (*n, d.to_string()))
+                .collect::<std::collections::BTreeMap<_, _>>()
+        };
+        let today = "2026-12-27";
+        let guide = |upcoming: Option<(i64, Option<&str>)>| EpisodeGuide {
+            seasons: vec![SeasonInfo {
+                number: 1,
+                episodes: 8,
+                aired: 8,
+            }],
+            upcoming: upcoming.map(|(number, d)| UpcomingSeason {
+                number,
+                air_date: d.map(Into::into),
+                ..Default::default()
+            }),
+            next_air_date: upcoming.and_then(|u| u.1).map(Into::into),
+            ..Default::default()
+        };
+        let up = |g: Option<EpisodeGuide>, m: &[(i64, &str)]| {
+            with_manual_dates(g, &manual(m), today).and_then(|g| g.upcoming)
+        };
+
+        // Anunciada sin fecha: se le pone la del usuario.
+        let u = up(Some(guide(Some((2, None)))), &[(2, "2027-05")]).unwrap();
+        assert_eq!(u.air_date.as_deref(), Some("2027-05"));
+        assert!(u.manual && !u.only_manual && u.auto_date.is_none());
+        // Con otra fecha en la fuente manda la del usuario, y se mueve también el próximo capítulo.
+        let g = with_manual_dates(
+            Some(guide(Some((2, Some("2027-01-10"))))),
+            &manual(&[(2, "2027-02-01")]),
+            today,
+        )
+        .unwrap();
+        assert_eq!(g.next_air_date.as_deref(), Some("2027-02-01"));
+        let u = g.upcoming.unwrap();
+        assert_eq!(u.auto_date.as_deref(), Some("2027-01-10"));
+        // La fuente concreta lo que puso el usuario: vale la de la fuente.
+        let u = up(Some(guide(Some((2, Some("2027-01-10"))))), &[(2, "2027")]).unwrap();
+        assert_eq!(u.air_date.as_deref(), Some("2027-01-10"));
+        assert!(!u.manual);
+        // Sin anunciar, o sin guía: sale mientras no pase la fecha ni se haya emitido.
+        assert!(up(Some(guide(None)), &[(2, "2026")]).unwrap().only_manual);
+        assert_eq!(up(None, &[(3, "2027-01-01")]).unwrap().number, 3);
+        assert_eq!(up(Some(guide(None)), &[(2, "2026-12-26")]), None);
+        assert_eq!(up(Some(guide(None)), &[(1, "2027")]), None);
+        // La fecha de estreno de la serie no toca la guía.
+        assert_eq!(
+            with_manual_dates(None, &manual(&[(0, "2027")]), today),
+            None
+        );
     }
 }

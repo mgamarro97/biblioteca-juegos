@@ -326,6 +326,11 @@ de juegos, series y películas. El tráiler se elige en este orden:
   vídeo. No hace falta el modelo de IA. Para fichas elegidas antes de esta versión, pulsa **Actualizar todo**.
 - La fecha de salida sale en todas las tarjetas y fichas. Si la ficha de IGDB o TMDB tiene la fecha exacta, manda
   sobre la de la búsqueda; si solo tiene el año, se usa el año.
+- ¿Falta la fecha o está mal? En la ficha, **Poner fecha** (o ✎ junto a la que haya) deja escribir día, mes y año; si
+  no sabes el día o el mes, déjalos en «No se sabe». En las series puedes poner también la de la **próxima temporada**,
+  en «Tu progreso». La fecha que pones tú manda siempre y **Actualizar todo** no la cambia: si la app encuentra otra, la
+  verás debajo con **Usar esa**. Solo si la suya dice lo mismo con más detalle (pusiste «2027» y ya se sabe el día) se
+  usa sola.
 - Las fechas futuras se resaltan ("Sale en marzo de 2027", "Se estrena el …").
 
 ### Copilot de la biblioteca
@@ -465,7 +470,8 @@ Al cerrar con la X la app **sigue en segundo plano** con su icono junto al reloj
 **Salir** para cerrarla del todo. Consume muy poco: no hace nada entre comprobación y comprobación.
 
 - **Estrenos**: el día que sale un deseado (juego, serie o película) o algo que tienes sin empezar. Hace falta la fecha
-  completa (día, mes y año); las fechas de los deseados de juegos se rellenan solas una vez al día.
+  completa (día, mes y año); las fechas de los deseados de juegos se rellenan solas una vez al día. Las que pones a
+  mano también avisan, incluidas las de temporadas nuevas.
 - **Capítulos nuevos** de las series que estás viendo, en pausa o al día. Necesita **TMDB** y que la serie tenga su
   ficha; la guía de capítulos se lee como mucho una vez al día por serie (antes si ya tocaba un capítulo anunciado).
 - **Temporadas nuevas** de todas tus series salvo las abandonadas: cuando se anuncia una y cuando empieza (aunque se

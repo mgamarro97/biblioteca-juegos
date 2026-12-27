@@ -482,6 +482,25 @@ pub(crate) fn clean_date(d: &str) -> Option<String> {
     ok.then(|| d.to_owned())
 }
 
+/// Fecha escrita por el usuario: AAAA-MM-DD, AAAA-MM o AAAA, y que exista en el calendario.
+pub(crate) fn valid_date(d: &str) -> Option<String> {
+    let d = clean_date(d)?;
+    let p: Vec<u32> = d.split('-').filter_map(|p| p.parse().ok()).collect();
+    let year = p[0];
+    let days = |month: u32| match month {
+        2 if year.is_multiple_of(4) && (!year.is_multiple_of(100) || year.is_multiple_of(400)) => {
+            29
+        }
+        2 => 28,
+        4 | 6 | 9 | 11 => 30,
+        _ => 31,
+    };
+    let ok = (1900..=2100).contains(&year)
+        && p.get(1).is_none_or(|m| (1..=12).contains(m))
+        && p.get(2).is_none_or(|day| (1..=days(p[1])).contains(day));
+    ok.then_some(d)
+}
+
 /// (palabra para buscar, cómo nombrarlo en la frase, palabra para la fecha)
 pub(crate) fn kind_words(kind: &str) -> (&'static str, &'static str, &'static str) {
     match kind {
@@ -866,6 +885,8 @@ mod tests {
             watch: None,
             trailer_url: None,
             release_date: None,
+            auto_release_date: None,
+            release_manual: false,
             trailer_checked_at: None,
             early_access: None,
             excel_year: None,
@@ -996,6 +1017,19 @@ mod tests {
         assert_eq!(clean_date("2026-03").as_deref(), Some("2026-03"));
         assert_eq!(clean_date("19 de noviembre"), None);
         assert_eq!(clean_date(""), None);
+        for ok in ["2027", "2027-02", "2028-02-29", "2027-12-31"] {
+            assert_eq!(valid_date(ok).as_deref(), Some(ok));
+        }
+        for bad in [
+            "2027-13",
+            "2027-02-29",
+            "2027-04-31",
+            "0027",
+            "2027-00",
+            "mañana",
+        ] {
+            assert_eq!(valid_date(bad), None, "{bad}");
+        }
     }
 
     #[test]
