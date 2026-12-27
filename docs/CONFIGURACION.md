@@ -262,6 +262,13 @@ por dónde vas.
   los años que ya tuvieran esas temporadas**.
 - Antes de guardar, la app hace una copia de seguridad.
 
+### Los años en «Overview»
+
+La pestaña **📊 Overview** enseña lo que jugaste y viste cada año. La biblioteca solo guarda el total de horas de cada
+juego, así que la primera vez pulsa **Leer años del Excel** y elige tu fichero: guarda el color, las horas y las
+temporadas de cada casilla con color. No cambia estados, notas ni horas, y no añade títulos; si alguno del Excel no está
+en tu biblioteca, te lo dice. Puedes repetirlo cuando actualices el Excel. Importar el Excel entero también lo guarda.
+
 ## 5. Buscar fichas y portadas
 
 Arriba a la izquierda eliges la categoría: **Juegos**, **Series** o **Películas**. Cada una tiene su biblioteca y sus

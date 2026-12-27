@@ -144,12 +144,31 @@ export interface Game {
   episodes?: EpisodeGuide | null;
   /** En qué año se vio cada temporada (series). */
   seasonYears?: SeasonYear[];
+  /** Lo que dice el Excel de cada año (casillas con color). */
+  yearLog?: YearLog[];
   /** Logros conseguidos y totales (Steam). */
   achievements?: { unlocked: number; total: number } | null;
   /** Duración según HowLongToBeat (minutos). */
   hltb?: Hltb | null;
   /** Tiendas de las que viene este juego cuando está en varias (horas sumadas). */
   sources?: GameSource[];
+}
+
+/** Una casilla con color del Excel, en la hoja de un año. */
+export interface YearLog {
+  year: number;
+  /** Fila de la hoja. */
+  pos: number;
+  status: Status;
+  minutes: number | null;
+  /** Temporadas que nombra, también la que se dejó a medias. */
+  seasons: number[];
+}
+
+export interface YearLogSummary {
+  found: number;
+  /** Títulos del Excel que no están en la biblioteca. */
+  missing: string[];
 }
 
 /** Una temporada vista en un año. Si se ha vuelto a ver, está una vez por año. */
@@ -952,6 +971,7 @@ export const api = {
   previewExcelImport: (path: string) => invoke<ImportPreview>("preview_excel_import", { path }),
   previewSeasonImport: (path: string) => invoke<SeasonPreview>("preview_season_import", { path }),
   applySeasonImport: (items: SeasonUpdate[], keep: boolean) => invoke<number>("apply_season_import", { items, keep }),
+  importYearLog: (path: string) => invoke<YearLogSummary>("import_year_log", { path }),
   applyExcelImport: (path: string) => invoke<ImportSummary>("apply_excel_import", { path }),
   syncWishlists: () => invoke<number>("sync_wishlists"),
   syncPrices: () => invoke<PriceSync>("sync_prices"),

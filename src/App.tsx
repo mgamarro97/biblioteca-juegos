@@ -21,6 +21,7 @@ import Copilot from "./components/Copilot";
 import { TopbarSlot } from "./components/Topbar";
 import Wishlist from "./components/Wishlist";
 import SettingsView from "./components/SettingsView";
+import Overview from "./components/Overview";
 import Dashboard, { OpenTarget } from "./components/Dashboard";
 import { isPreview, resetPreview } from "./preview";
 import "./styles.css";
@@ -32,8 +33,8 @@ import { Pane } from "./components/KeepAlive";
 // Pendientes: solo juegos (pendientes, en pausa y de tienda sin estado ni horas); salen de la Biblioteca.
 // Watchlist: solo series y películas (estrenos, capítulos nuevos, series que ves y lo pendiente).
 type Tab = "biblioteca" | "pendientes" | "deseados" | "watchlist";
-// Inicio y Ajustes son pantallas comunes a toda la app; «categoria» es la de Juegos, Series o Pelis.
-type Screen = "inicio" | "categoria" | "ajustes";
+// Inicio, Overview y Ajustes son pantallas comunes a toda la app; «categoria» es la de Juegos, Series o Pelis.
+type Screen = "inicio" | "overview" | "categoria" | "ajustes";
 
 const KIND_KEY = "biblioteca.kind";
 const CHAT_KEY = "biblioteca.chatOpen";
@@ -57,6 +58,7 @@ export default function App() {
   // La app se abre en el panel de inicio; elegir una categoría lo cierra.
   const [screen, setScreen] = useState<Screen>("inicio");
   const home = screen === "inicio";
+  const overview = screen === "overview";
   const settings = screen === "ajustes";
   const inKind = screen === "categoria";
   const setHome = (on: boolean) => setScreen(on ? "inicio" : "categoria");
@@ -265,11 +267,14 @@ export default function App() {
 
   return (
     <TopbarSlot.Provider value={slot}>
-    <div className={`app ${home ? "at-home" : ""} ${settings ? "at-settings" : ""}`} data-kind={inKind ? kind : "comun"}>
+    <div className={`app ${home ? "at-home" : ""} ${settings ? "at-settings" : ""} ${overview ? "at-overview" : ""}`} data-kind={inKind ? kind : "comun"}>
       <header className="topbar">
         <div className="kind-tabs" role="tablist" aria-label="Categoría">
           <button role="tab" aria-selected={home} className={`k-inicio ${home ? "on" : ""}`} onClick={() => setHome(true)} title="Inicio (Ctrl+0)">
             <span aria-hidden>🏠</span> Inicio
+          </button>
+          <button role="tab" aria-selected={overview} className={`k-inicio ${overview ? "on" : ""}`} onClick={() => setScreen("overview")} title="Todos tus años de un vistazo">
+            <span aria-hidden>📊</span> Overview
           </button>
           {KINDS.map((k, i) => (
             <button
@@ -351,6 +356,7 @@ export default function App() {
       <Toasts />
       <main>
         {home && <Dashboard games={games} wishes={wishes} onOpen={openFromHome} onItemChanged={reloadOne} onError={setError} />}
+        {overview && <Overview games={games} onOpen={openFromHome} onChanged={reload} onError={setError} />}
         {KINDS.map(({ id: k }) => {
           const here = inKind && kind === k;
           const own = byKind[k];
