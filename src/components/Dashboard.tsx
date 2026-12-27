@@ -14,6 +14,7 @@ import {
   isLocal,
   Kind,
   lastPlayedKey,
+  launchTarget,
   money,
   nextStep,
   openExternal,
@@ -27,6 +28,7 @@ import {
 } from "../api";
 import Cover, { CoverRating } from "./Cover";
 import { notify } from "./Notice";
+import { playGame, useInstalled } from "../hooks/useInstalled";
 
 /** Qué abrir al pulsar un elemento del panel: su categoría, su pestaña y, si se puede, su ficha. */
 export interface OpenTarget {
@@ -198,6 +200,8 @@ export default function Dashboard({ games, wishes, onOpen, onItemChanged, onErro
   );
   const hide = (key: string) => saveHidden(new Set(hidden).add(key));
 
+  const installed = useInstalled();
+
   // Solo un menú abierto a la vez: «clave:tipo».
   const [menu, setMenu] = useState<string | null>(null);
 
@@ -333,6 +337,7 @@ export default function Dashboard({ games, wishes, onOpen, onItemChanged, onErro
                 menu={menu?.startsWith(`${keyOf(g)}|`) ? menu.slice(keyOf(g).length + 1) : null}
                 setMenu={(m) => setMenu(m ? `${keyOf(g)}|${m}` : null)}
                 onOpen={() => onOpen({ kind: "juego", tab: "biblioteca", id: keyOf(g) })}
+                onPlay={launchTarget(g, installed) ? () => playGame(g, installed) : undefined}
                 onHide={() => hide(keyOf(g))}
                 onStatus={(s, text) => setStatus(g, s, text)}
                 onChanged={() => onItemChanged({ platform: g.platform, externalId: g.externalId })}
@@ -592,6 +597,7 @@ function PlayingCard({
   menu,
   setMenu,
   onOpen,
+  onPlay,
   onHide,
   onStatus,
   onChanged,
@@ -601,6 +607,8 @@ function PlayingCard({
   menu: string | null;
   setMenu: (m: "tiempo" | "quitar" | null) => void;
   onOpen: () => void;
+  /** Solo si el juego está instalado en este equipo. */
+  onPlay?: () => void;
   onHide: () => void;
   onStatus: (s: Status, text: string) => void;
   onChanged: () => Promise<void> | void;
@@ -642,6 +650,11 @@ function PlayingCard({
           ✕
         </button>
       </div>
+      {onPlay && (
+        <button className="play-btn" title="Abrir el juego en su launcher" aria-label={`Jugar a ${g.title}`} onClick={onPlay}>
+          ▶ Jugar
+        </button>
+      )}
       {menu === "tiempo" && (
         <Popover anchor={actions} onClose={close}>
           <span className="dash-pop-title">Sumar horas</span>

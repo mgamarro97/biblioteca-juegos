@@ -34,6 +34,7 @@ Lo que ha ido cambiando en Media Tracker, de lo más nuevo a lo más antiguo.
 - En **Próximos lanzamientos** puedes filtrar por **juegos, series o películas**, y cada tarjeta lleva su tipo bien visible con el color de su categoría.
 - Los estrenos con **solo mes o solo año** se ordenan como si salieran el último día de ese mes o año, detrás de los que seguro salen antes (también en «Próximamente» de la Biblioteca).
 - En **Próximos lanzamientos**, lo que solo tiene mes o año ya no aparece si el final de ese mes o año queda fuera del rango elegido: «2027» no sale en los próximos 30 días.
+- En **Jugando ahora**, los juegos instalados de Steam y Epic tienen su botón **▶ Jugar** al pasar el ratón.
 
 ### Avisos
 - **Campana de avisos** 🔔 junto a Ajustes: estrenos de tus deseados, capítulos nuevos y bajadas de precio.

@@ -1031,10 +1031,11 @@ export async function previewInvoke<T>(cmd: string, args: Args = {}): Promise<T>
         models: ["qwen3.5:9b"],
       } satisfies OllamaStatus);
     case "installed_games":
-      // En la vista previa, Balatro y Hades II están «instalados».
+      // En la vista previa, Balatro, Hades II y Slay the Spire 2 están «instalados».
       return r([
         { platform: "steam", externalId: "2379780" },
         { platform: "steam", externalId: "1145350" },
+        { platform: "steam", externalId: "2868840" },
       ]);
     case "launch_game":
     case "install_game":
