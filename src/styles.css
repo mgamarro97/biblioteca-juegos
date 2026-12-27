@@ -375,7 +375,7 @@ button.danger { border-color: #7a3a3a; color: #f0a0a0; align-self: flex-start; }
 @media (prefers-reduced-motion: reduce) { .fab::before, .fab.working::before { animation: none; } }
 /* No tapa la barra de «Seleccionar» ni los avisos, que salen en la misma esquina. */
 .app:has(.copilot-fab) .bulk-bar { padding-right: 96px; }
-.app:has(.bulk-bar) .copilot-fab { flex-direction: column; align-items: flex-end; }
+.app:has(.bulk-bar) .fab-peek { display: none; }
 .app:has(.copilot-fab) .toasts { bottom: 96px; }
 .app:has(.bulk-bar):has(.copilot-fab) .toasts { bottom: 156px; }
 .copilot-turn { display: flex; flex-direction: column; gap: 6px; }
