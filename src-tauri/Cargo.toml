@@ -1,6 +1,6 @@
 [package]
 name = "biblioteca-juegos"
-version = "0.3.0"
+version = "0.4.0"
 description = "Biblioteca unificada de juegos"
 authors = ["Mario"]
 edition = "2024"
