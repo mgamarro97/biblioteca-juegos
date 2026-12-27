@@ -236,6 +236,13 @@ button.danger { border-color: #7a3a3a; color: #f0a0a0; align-self: flex-start; }
 .progress-row { display: grid; grid-template-columns: 1fr 1fr auto; gap: 8px; align-items: end; }
 .progress-row label { display: flex; flex-direction: column; gap: 4px; color: var(--muted); }
 .progress-row input { color: var(--text); width: 100%; }
+/* Estado y año en la misma fila; en las series, sin año, el estado ocupa todo el ancho. */
+.status-row { display: flex; gap: 8px; align-items: end; }
+.status-row label { flex: 1; min-width: 0; }
+/* El año se queda en lo justo para que quepa «Completado al 100%». */
+.status-row label + label { flex: none; width: 130px; white-space: nowrap; }
+.status-row select, .status-row input { width: 100%; }
+.status-row select { padding-right: 2px; }
 /* Series y películas: pósters verticales, como en TMDB. */
 .kind-serie .grid, .kind-pelicula .grid { grid-template-columns: repeat(auto-fill, minmax(160px, 1fr)); }
 .kind-serie .card .cover, .kind-pelicula .card .cover { aspect-ratio: 2 / 3; }
