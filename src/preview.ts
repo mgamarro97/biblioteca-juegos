@@ -127,7 +127,7 @@ const SAMPLE: State = {
     // Pendiente y abandonada, para ver todas las secciones por estado.
     serie("shogun", "Shōgun", "sin_empezar", 1, 0, [10], true, null),
     serie("lost", "Lost", "abandonado", 2, 5, [25, 24], true, null),
-    // Temporadas nuevas anunciadas: una terminada con fecha y una pendiente sin fecha (sin año: «Próximamente»).
+    // Temporadas nuevas anunciadas: una terminada con fecha y una pendiente sin fecha (sale en «Pendientes»: no está empezada).
     {
       ...serie("ted lasso", "Ted Lasso", "completado", 3, 12, [10, 12, 12], false, null),
       completedYear: 2026,

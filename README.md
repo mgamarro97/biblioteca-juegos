@@ -27,8 +27,8 @@ No lanza ni instala juegos. Todo se guarda en local, en una base SQLite dentro d
   +1 la devuelve a Viendo).
 - Series y Pelis empiezan por la pestaña **Watchlist**: arriba, en «Próximamente» y por fecha, lo que aún no se ha
   estrenado y las series con temporada nueva o capítulo nuevo anunciados (salvo las que estás viendo con capítulos por
-  ver); luego, en series, las que estás **Viendo**; y debajo, en «Pendientes», lo marcado como Pendiente. Las abandonadas
-  no salen.
+  ver); luego, en series, las que estás **Viendo**; y debajo, en «Pendientes», lo marcado como Pendiente, también las
+  series sin empezar que tienen temporada nueva anunciada. Las abandonadas no salen.
 - **Mi lista** (en series antes «En curso») tiene todo lo demás: series agrupadas por estado (Al día,
   Terminada, En pausa, Abandonada) y películas por año, todo plegable. Lo de «Próximamente», lo que estás viendo
   y lo pendiente no salen aquí, sino en la Watchlist. Las series deseadas están en **Deseadas**.
