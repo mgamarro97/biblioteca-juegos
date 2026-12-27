@@ -1101,21 +1101,19 @@ function pausedEpisodeDate(g: Game): string | null | undefined {
 
 /** Watchlist: en «Próximamente», lo que aún no se ha estrenado y las series con capítulo o temporada nueva
  * anunciados (salvo las que estás viendo con capítulos por ver); en «Viendo», las series en curso; y en
- * «Pendientes», lo marcado como Pendiente. Lo abandonado nunca sale. */
+ * «Pendientes», las películas marcadas como Pendiente (las series pendientes van solo en «Mi lista»). Lo
+ * abandonado nunca sale. */
 export function watchlistSection(g: Game): WatchlistSection | null {
   if (g.kind !== "serie" && g.kind !== "pelicula") return null;
   if (g.status === "abandonado") return null;
   if (isUpcoming(g.releaseDate) || announcedSerie(g) || pausedEpisodeDate(g) !== undefined) return "proximamente";
   if (g.kind === "serie" && (g.status === "jugando" || g.status === "live_service")) return "viendo";
-  if (g.status === "sin_empezar") return "pendiente";
+  if (g.kind === "pelicula" && g.status === "sin_empezar") return "pendiente";
   return null;
 }
 
-/** «Próximamente» y «Viendo» viven solo en la Watchlist; lo demás, en «Mi lista». */
-export const inWatchlistOnly = (g: Game) => {
-  const s = watchlistSection(g);
-  return s === "proximamente" || s === "viendo";
-};
+/** Lo que sale en la Watchlist vive solo ahí; lo demás, en «Mi lista». */
+export const inWatchlist = (g: Game) => watchlistSection(g) != null;
 
 /** Fecha con la que se ordena «Próximamente»: el próximo capítulo, la temporada anunciada o el estreno. */
 export function watchlistDate(g: Game): string | null {

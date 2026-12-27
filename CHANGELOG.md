@@ -58,6 +58,8 @@ Lo que ha ido cambiando en Media Tracker, de lo más nuevo a lo más antiguo.
 - Nueva pestaña **Watchlist** en Series y Pelis: arriba, por fecha, lo que aún no se ha estrenado y las series con capítulos o temporada nueva anunciados que no estás viendo ahora; debajo, todo lo que tienes como **Pendiente**.
 - En Series y Pelis la **Watchlist** pasa a ser la primera pestaña, y en ella están ahora **Próximamente** y las series que estás **Viendo**.
 - En Series, «En curso» pasa a llamarse **Mi lista**, y las series deseadas, **Deseadas**.
+- En Series, la **Watchlist** ya no tiene la sección «Pendientes»: tus series pendientes están en **Mi lista**.
+- En Pelis, **Mi lista** ya no tiene la sección «Por ver»: tus películas pendientes están solo en la **Watchlist**.
 - Filtro por **nota** de IGDB o TMDB («8 o más»…): mientras filtras u ordenas por nota, cada tarjeta la enseña.
 - Los órdenes van **en los dos sentidos**: vuelve a pulsar el elegido, o la flecha de al lado, para darle la vuelta.
 - La **X de la búsqueda** se ve siempre que hay algo escrito, sin tener que pasar el ratón por encima (también en Deseados).
@@ -131,6 +133,7 @@ Lo que ha ido cambiando en Media Tracker, de lo más nuevo a lo más antiguo.
 - Los **juegos de Xbox vuelven a mostrar su portada**: salían en blanco porque Xbox las da con una dirección que la app bloqueaba.
 - Cuando hay una versión nueva, Ajustes → Actualizaciones te enseña **qué cambia** antes de instalarla, y el aviso de arriba trae un botón **Ver qué cambia**.
 - **Novedades** separa los cambios por cada versión publicada (0.3.190, 0.3.196…), no solo por 0.3.
+- El nombre de la categoría en la que estás (Juegos, Series o Pelis) ya **se lee bien** al pasar el ratón por encima.
 
 ## Versión 0.2
 

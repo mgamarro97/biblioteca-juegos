@@ -13,8 +13,7 @@ import {
   Played,
   UpdateInfo,
   Wish,
-  inWatchlistOnly,
-  watchlistSection,
+  inWatchlist,
 } from "./api";
 import Library from "./components/Library";
 import BacklogChat, { CHAT_TEXT } from "./components/BacklogChat";
@@ -31,7 +30,7 @@ import Changelog from "./components/Changelog";
 import { Pane } from "./components/KeepAlive";
 
 // Pendientes: solo juegos (pendientes, en pausa y de tienda sin estado ni horas); salen de la Biblioteca.
-// Watchlist: solo series y películas (estrenos, capítulos nuevos y lo pendiente).
+// Watchlist: solo series y películas (estrenos, capítulos nuevos, series que ves y pelis pendientes).
 type Tab = "biblioteca" | "pendientes" | "deseados" | "watchlist";
 // Inicio y Ajustes son pantallas comunes a toda la app; «categoria» es la de Juegos, Series o Pelis.
 type Screen = "inicio" | "categoria" | "ajustes";
@@ -115,7 +114,7 @@ export default function App() {
   const openFromHome = (t: OpenTarget) => {
     setKind(t.kind);
     // La ficha se abre en la pestaña donde está la tarjeta: un juego pendiente, en «Pendientes»; lo de
-    // «Próximamente» o «Viendo» de series y pelis, en la Watchlist.
+    // la Watchlist de series y pelis, en ella.
     const g = t.tab === "biblioteca" && t.id ? games.find((x) => `${x.platform}:${x.externalId}` === t.id) : undefined;
     const tab: Tab = !g
       ? t.tab
@@ -123,7 +122,7 @@ export default function App() {
         ? inBacklog(g)
           ? "pendientes"
           : t.tab
-        : inWatchlistOnly(g)
+        : inWatchlist(g)
           ? "watchlist"
           : t.tab;
     setTabByKind((m) => ({ ...m, [t.kind]: tab }));
@@ -233,21 +232,18 @@ export default function App() {
   );
   const watchlistByKind = useMemo(
     () =>
-      Object.fromEntries(KINDS.map(({ id }) => [id, byKind[id].filter((g) => watchlistSection(g) != null)])) as Record<
-        Kind,
-        Game[]
-      >,
+      Object.fromEntries(KINDS.map(({ id }) => [id, byKind[id].filter(inWatchlist)])) as Record<Kind, Game[]>,
     [byKind],
   );
   const wishesByKind = useMemo(
     () => Object.fromEntries(KINDS.map(({ id }) => [id, wishes.filter((w) => w.kind === id)])) as Record<Kind, Wish[]>,
     [wishes],
   );
-  // «Mi lista» de Series y Pelis: todo menos lo que vive en la Watchlist («Próximamente» y «Viendo»).
+  // «Mi lista» de Series y Pelis: todo menos lo que sale en la Watchlist.
   const libraryByKind = useMemo(
     () =>
       Object.fromEntries(
-        KINDS.map(({ id }) => [id, hasWatchlist(id) ? byKind[id].filter((g) => !inWatchlistOnly(g)) : byKind[id]]),
+        KINDS.map(({ id }) => [id, hasWatchlist(id) ? byKind[id].filter((g) => !inWatchlist(g)) : byKind[id]]),
       ) as Record<Kind, Game[]>,
     // eslint-disable-next-line react-hooks/exhaustive-deps
     [byKind],
