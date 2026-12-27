@@ -2,9 +2,11 @@ import { useEffect, useRef, useState } from "react";
 import { api, errorText, formatRating, isOwn, isPcWish, Key, Kind, openExternal, PLATFORM_LABELS, refreshText, Wish } from "../api";
 import Cover from "./Cover";
 import DealPrices from "./DealPrices";
-import { DetailSection, HltbBox, WatchBox } from "./GameDetail";
+import { DetailSection, HltbBox } from "./GameDetail";
 import { ReleaseLabel, TrailerAction } from "./Trailer";
 import { notify } from "./Notice";
+import RefreshButton, { RefreshIcon } from "./RefreshButton";
+import WatchLine from "./WatchLine";
 
 interface Props {
   kind: Kind;
@@ -75,6 +77,7 @@ export default function WishDetail({ kind, wish: w, onClose, onChanged, onError 
   return (
     <aside className={`detail wish-detail${busy ? " refreshing" : ""}`} aria-busy={busy}>
       {busy && <div className="refresh-bar" role="progressbar" aria-label="Actualizando la ficha" />}
+      <RefreshButton busy={refreshing} onClick={refreshAll} />
       <button className="close" onClick={onClose} aria-label="Cerrar">
         ×
       </button>
@@ -108,15 +111,6 @@ export default function WishDetail({ kind, wish: w, onClose, onChanged, onError 
           onChanged={onChanged}
           onError={onError}
         />
-        <button
-          className="refresh-btn"
-          onClick={refreshAll}
-          disabled={refreshing}
-          title="Ficha, nota, portada, dónde verlo, tráiler y fecha de salida"
-        >
-          {refreshing && <span className="spinner" aria-hidden="true" />}
-          {refreshing ? "Actualizando…" : "Actualizar todo"}
-        </button>
       </div>
       {loading && <p className="hint">Buscando la ficha{isGame ? " y la duración" : ""}…</p>}
       {refreshMsg && (
@@ -130,11 +124,12 @@ export default function WishDetail({ kind, wish: w, onClose, onChanged, onError 
         {w.meta?.summary ? (
           <p className="summary-text">{w.meta.summary}</p>
         ) : (
-          !loading && <p className="hint">Sin descripción todavía. Pulsa Actualizar todo.</p>
+          !loading && <p className="hint">Sin descripción todavía. Pulsa <RefreshIcon />.</p>
         )}
+        {!isGame && <WatchLine watch={w.watch} />}
       </DetailSection>
 
-      {isGame ? (
+      {isGame && (
         <DetailSection title="Tienda">
           {(store || (w.console && !isPcWish(w))) && (
             <p className="meta">
@@ -159,8 +154,6 @@ export default function WishDetail({ kind, wish: w, onClose, onChanged, onError 
             </div>
           )}
         </DetailSection>
-      ) : (
-        <WatchBox watch={w.watch} />
       )}
 
       {isGame && (

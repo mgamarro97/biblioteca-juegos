@@ -84,7 +84,8 @@ function toExisting(a: AssistantAction, c: NonNullable<AssistantAction["candidat
   let changes = a.summary.startsWith(prefix) ? a.summary.slice(prefix.length) : "";
   let fields = a.fields;
   // Ya tenía su año y el de ahora es supuesto: se respeta el guardado.
-  if (fields.yearGuessed && c.completedYear) {
+  // (Con temporadas, la app ya solo rellena las que no tengan año.)
+  if (fields.yearGuessed && c.completedYear && !fields.seasonsSeen?.length) {
     changes = changes.replace(new RegExp(` · (?:año|terminado en) ${fields.completedYear}(?= ·|$)`), "");
     fields = { ...fields, completedYear: null, yearGuessed: false };
   }

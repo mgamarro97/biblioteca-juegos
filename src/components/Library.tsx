@@ -13,6 +13,8 @@ import {
   formatHours,
   allAchievements,
   nextStep,
+  noteFinishedYear,
+  watchEpisode,
   shortDate,
   announcedSeason,
   announcedLabel,
@@ -403,12 +405,12 @@ export default function Library({
       const step = nextStep(g);
       try {
         if (step.kind === "next") {
-          await api.setProgress(k, step.season, step.episode);
+          await watchEpisode(g, step);
           // Al día y con capítulo nuevo visto: vuelves a estar viéndola.
           if (!g.status || g.status === "sin_empezar" || g.status === "al_dia") await api.setStatus(k, "jugando");
         } else if (step.kind === "finish") {
           await api.setStatus(k, "completado");
-          await api.setCompletedYear(k, new Date().getFullYear());
+          await noteFinishedYear(g);
           notify("ok", `«${g.title}» terminada. ¡A por la siguiente!`);
         }
         await onItemChanged(k);
@@ -518,11 +520,10 @@ export default function Library({
     const list = pickedShown;
     setRemoving(true);
     try {
-      const year = new Date().getFullYear();
       for (const g of list) {
         const k = { platform: g.platform, externalId: g.externalId };
         await api.setStatus(k, s);
-        if ((s === "completado" || s === "completado_100") && !g.completedYear) await api.setCompletedYear(k, year);
+        if (s === "completado" || s === "completado_100") await noteFinishedYear(g);
       }
       await onChanged();
       const what = list.length === 1 ? "1 elemento" : `${list.length} elementos`;

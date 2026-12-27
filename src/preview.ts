@@ -1,7 +1,8 @@
 // Modo vista previa: cuando la interfaz se abre en un navegador normal (fuera de la app),
 // los comandos se resuelven aquí con datos de ejemplo guardados en localStorage.
 // Sirve para enseñar y revisar la UI sin instalar nada.
-import type { Alert, AlertsConfig, AssistantAction, Game, GameMeta, GeminiUsage, ImportPreview, ImportSummary, Kind, MetaCandidates, OllamaStatus, PriceSync, Settings, SyncResult, Tag, UpdateInfo, Wish } from "./api";
+import type { Alert, AlertsConfig, AssistantAction, Game, GameMeta, GeminiUsage, ImportPreview, ImportSummary, Kind, MetaCandidates, OllamaStatus, PriceSync, SeasonYear, Settings, SyncResult, Tag, UpdateInfo, Wish } from "./api";
+import { airedSeasons, withSeasons } from "./api";
 import changelog from "../CHANGELOG.md?raw";
 
 const kindOf = (platform: string): Kind =>
@@ -95,6 +96,27 @@ const SAMPLE: State = {
     serie("mashle", "Mashle", "al_dia", 2, 12, [12, 12], false, inDays(23), [12, 24]),
     // Serie nueva aún por estrenar: Watchlist, con la fecha en la franja de la portada.
     { ...sample("manual_serie", "the wanted man", "The Wanted Man", 0, "sin_empezar", null, []), releaseDate: inDays(19) },
+    // Año de cada temporada: vista por partes y vuelta a empezar, y una muy larga.
+    {
+      ...serie("community", "Community", "completado", 6, 13, [25, 24, 22, 13, 13, 13], true, null),
+      completedYear: 2025,
+      seasonYears: seasonYears({ 2019: [1, 2, 3], 2021: [4, 5, 6], 2025: [1, 2] }),
+      watch: {
+        tmdbId: 18347,
+        country: "ES",
+        link: "https://www.themoviedb.org/tv/18347/watch",
+        flatrate: ["Netflix", "Prime Video"],
+        free: [],
+        rent: ["Apple TV"],
+        buy: ["Apple TV"],
+        updatedAt: Math.floor(Date.now() / 1000),
+      },
+    },
+    {
+      ...serie("anatomia de grey", "Anatomía de Grey", "jugando", 14, 5, Array(21).fill(24), false, null),
+      completedYear: 2024,
+      seasonYears: seasonYears({ 2010: [1], 2012: [2], 2013: [3], 2016: [4], 2018: [5], 2020: [6, 7], 2024: [8] }),
+    },
     // Pendiente y abandonada, para ver todas las secciones por estado.
     serie("shogun", "Shōgun", "sin_empezar", 1, 0, [10], true, null),
     serie("lost", "Lost", "abandonado", 2, 5, [25, 24], true, null),
@@ -286,6 +308,13 @@ function serie(
   };
 }
 
+/** {año: temporadas} → lista ordenada, como la manda la app. */
+function seasonYears(byYear: Record<number, number[]>): SeasonYear[] {
+  return Object.entries(byYear)
+    .flatMap(([y, list]) => list.map((season) => ({ season, year: Number(y) })))
+    .sort((a, b) => a.season - b.season || a.year - b.year);
+}
+
 let state: State | null = null;
 
 async function load(): Promise<State> {
@@ -328,6 +357,13 @@ async function load(): Promise<State> {
         nextAirDate: ended ? null : "2027-01-15",
         updatedAt: 0,
       };
+    });
+  // Series con solo el año de vista: va a la última temporada, como en la app.
+  state.games
+    .filter((g) => g.kind === "serie" && !g.seasonYears)
+    .forEach((g) => {
+      const last = (g.status === "completado" ? airedSeasons(g).pop() : null) ?? g.season ?? 1;
+      g.seasonYears = g.completedYear ? [{ season: last, year: g.completedYear }] : [];
     });
   // Duración inventada de HowLongToBeat (en la app sale de su web).
   state.games.filter((g) => g.kind === "juego" && g.hltb === undefined).forEach((g) => (g.hltb = fakeHltb(g)));
@@ -664,6 +700,12 @@ export async function previewInvoke<T>(cmd: string, args: Args = {}): Promise<T>
       return r(undefined);
     case "set_completed_year":
       await update(args, (g) => (g.completedYear = (args.year as number | null) ?? null));
+      return r(undefined);
+    case "set_season_years":
+      await update(args, (g) => {
+        g.seasonYears = args.years as SeasonYear[];
+        g.completedYear = g.seasonYears.length ? Math.max(...g.seasonYears.map((x) => x.year)) : null;
+      });
       return r(undefined);
     case "set_manual_hours":
       await update(args, (g) => {
@@ -1138,6 +1180,24 @@ export async function previewInvoke<T>(cmd: string, args: Args = {}): Promise<T>
           },
         ]);
       }
+      // «Vi la T2 de X (en 2024)»: esa temporada, con su año.
+      const seasonSeen = String(args.message).match(/vi la (?:T|temporada )(\d+) de (.+?)(?:\s+en\s+(\d{4}))?[.!]*$/i);
+      const seasonOf = seasonSeen && s.games.find((x) => x.kind === "serie" && x.title.toLowerCase() === seasonSeen[2].toLowerCase());
+      if (seasonSeen && seasonOf) {
+        const n = Number(seasonSeen[1]);
+        const year = seasonSeen[3] ? Number(seasonSeen[3]) : new Date().getFullYear();
+        return r([
+          {
+            action: "update",
+            title: seasonOf.title,
+            fields: { ...noFields, seasonsSeen: [n], completedYear: year, yearGuessed: !seasonSeen[3] },
+            target: { platform: seasonOf.platform, externalId: seasonOf.externalId, title: seasonOf.title },
+            into: null,
+            summary: `Actualizar «${seasonOf.title}»: T${n} vista en ${year}`,
+            error: null,
+          },
+        ]);
+      }
       // «He visto X (en 2024)»: terminada y con su año, como en la app.
       const seen = String(args.message).match(/(?:he visto|vi|terminé|acabé)\s+(.+?)(?:\s+en\s+(\d{4}))?[.!]*$/i);
       if (seen) {
@@ -1182,7 +1242,11 @@ export async function previewInvoke<T>(cmd: string, args: Args = {}): Promise<T>
         const g = a.action === "update" && s.games.find((x) => x.platform === a.target?.platform && x.externalId === a.target?.externalId);
         if (!g) continue;
         if (a.fields.status) g.status = a.fields.status;
-        if (a.fields.completedYear) g.completedYear = a.fields.completedYear;
+        if (a.fields.completedYear) {
+          const last = airedSeasons(g).pop() ?? g.season ?? 1;
+          if (g.kind === "serie") g.seasonYears = withSeasons(g.seasonYears ?? [], a.fields.seasonsSeen ?? [last], a.fields.completedYear);
+          g.completedYear = Math.max(...(g.seasonYears ?? []).map((x) => x.year), a.fields.completedYear);
+        }
       }
       save();
       return r(actions.map((a) => ({ summary: a.summary, ok: true, detail: "(vista previa: en la app busca la ficha en TMDB o IGDB)" })));

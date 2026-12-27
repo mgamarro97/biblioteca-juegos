@@ -13,9 +13,11 @@ No lanza ni instala juegos. Todo se guarda en local, en una base SQLite dentro d
 **Biblioteca**
 - Juegos, series y películas en una sola app, con un selector para cambiar de categoría.
 - Juegos de **Steam**, **Epic Games**, **PlayStation**, **Xbox**, **Nintendo Switch**, **EA App** y **Ubisoft Connect** con sus horas (un decimal). Si un juego está en varias tiendas sale una vez, con las horas sumadas y el desglose en la ficha, más los de tu **Excel** de seguimiento y los que añadas a mano con el botón **+**.
-- Estado, año de completado («Vista en» en series y películas), notas, consola y horas manuales en cada ficha, con
+- Estado, año de completado («Vista en» en películas), notas (salvo en series), consola y horas manuales en cada ficha, con
   la nota media de IGDB (juegos) o TMDB (series y películas) junto al título.
 - Series con temporada y capítulo (selectores con solo los valores válidos) y un botón **+1** en la tarjeta que salta de temporada, avisa cuando vas al día y da la serie por terminada en el último capítulo. Los capítulos de cada temporada salen de TMDB o de una búsqueda web. Si hay una **temporada nueva anunciada**, la tarjeta lo dice en una franja sobre la portada («Nueva temporada · ✦ T4 · 5 mar 2027»), también en series terminadas o pendientes (no en las abandonadas); con TMDB se revisa una vez por semana. Las que llevas al día o terminaste con un **capítulo nuevo anunciado** usan la misma franja («Nuevo capítulo · ✦ T2 E11 · 15 ene 2027»), igual que el panel de inicio y la campana. La fecha de estreno de las series ya estrenadas solo sale en la ficha.
+- **Año de cada temporada** en la ficha de las series: una línea de tiempo con lo que viste cada año, también si la has
+  vuelto a ver. Al acabar una temporada con el +1 se apunta sola, y los años del Excel ("S2-S4") se aprovechan.
 - Nombre editable a mano desde la ficha (✎).
 - Estado **Al día** en series: vista entera hasta lo emitido y a la espera de capítulos nuevos (siguen los avisos y el
   +1 la devuelve a Viendo).
@@ -49,7 +51,7 @@ No lanza ni instala juegos. Todo se guarda en local, en una base SQLite dentro d
 - Orden por título, horas, **nota**, año, **última vez jugado** (por defecto en juegos) o **última modificación**, que la app guarda sola.
   Cada orden va **en los dos sentidos**: volver a pulsar el elegido (o la flecha de al lado) le da la vuelta. Lo que
   no tiene dato (nota, año…) va siempre al final.
-- **Actualizar todo** en cada ficha: busca de nuevo portada, tráiler, fecha y early access, y propone el nombre oficial si el tuyo no coincide con ninguno de la ficha (el nombre en inglés u otro idioma de la ficha también vale).
+- **Actualizar todo** (el icono de la esquina) en cada ficha: busca de nuevo portada, tráiler, fecha y early access, y propone el nombre oficial si el tuyo no coincide con ninguno de la ficha (el nombre en inglés u otro idioma de la ficha también vale).
 - Quitar elementos de las vistas sin que vuelvan al sincronizar (se recuperan en Ajustes).
 - **Quitar varios de golpe**: en la biblioteca y el backlog, «Seleccionar» (o Ctrl+clic en una tarjeta) marca tarjetas; Mayús+clic marca un tramo y «Marcar todo lo que se ve» toma lo filtrado. Una barra abajo permite **cambiarles el estado** a la vez (al darlos por completados se pone el año actual a los que no tenían) o quitarlos tras confirmar, con las mismas reglas que de uno en uno. **Actualizar** pone al día todas las fichas marcadas como «Actualizar todo» de cada ficha, con barra de progreso, sin pasar de los límites de IGDB (4 peticiones por segundo) y TMDB; en masa el tráiler es solo el oficial de la ficha, y dónde verlo y los capítulos solo salen de TMDB, para no gastar la cuota diaria de la búsqueda web.
 
@@ -65,7 +67,7 @@ No lanza ni instala juegos. Todo se guarda en local, en una base SQLite dentro d
 - Los chats guardan sus conversaciones en la base local: no se pierden al cerrar la app y puedes volver a las anteriores.
 
 **Copilot**
-- Un panel ✨ Copilot a la derecha de la Biblioteca (Ctrl+K) con su conversación, donde escribes en lenguaje normal para crear, actualizar, corregir, borrar o fusionar elementos ("Me pasé Celeste al 100 %", "La portada de Hades es de otro juego", "Frieren no muestra datos"). Si le cuentas que has visto o terminado algo ("anoche vi Akira", "terminé Andor el año pasado"), pone el estado y el año. Recuerda lo hablado ("apúntalo", "el segundo"), y borrar o fusionar siempre te lo confirma antes. Las recomendaciones van de mayor a menor nota media de prensa y usuarios (en juegos, la de IGDB si está configurado) y siempre incluyen una opción menos conocida. De lo que aún no tienes dice dónde verlo o jugarlo, si está en curso o terminado y si está en tu idioma (el idioma se elige en Ajustes → Recomendaciones). Siempre son 5: dos de más de 85, dos de más de 78 y una menos conocida de más de 68, con portada y tráiler; se apuntan con un clic, también desde las respuestas del chat. Juegos, Series y Pelis tienen cada una su Copilot con su propia conversación, sin ver los datos de las otras, y lo que tengas abierto en una categoría sigue ahí al volver de otra.
+- Un panel ✨ Copilot a la derecha de la Biblioteca (Ctrl+K) con su conversación, donde escribes en lenguaje normal para crear, actualizar, corregir, borrar o fusionar elementos ("Me pasé Celeste al 100 %", "La portada de Hades es de otro juego", "Frieren no muestra datos"). Si le cuentas que has visto o terminado algo ("anoche vi Akira", "terminé Andor el año pasado"), pone el estado y el año; en series, también de temporadas sueltas ("vi la T2 de The Bear en 2024"). Recuerda lo hablado ("apúntalo", "el segundo"), y borrar o fusionar siempre te lo confirma antes. Las recomendaciones van de mayor a menor nota media de prensa y usuarios (en juegos, la de IGDB si está configurado) y siempre incluyen una opción menos conocida. De lo que aún no tienes dice dónde verlo o jugarlo, si está en curso o terminado y si está en tu idioma (el idioma se elige en Ajustes → Recomendaciones). Siempre son 5: dos de más de 85, dos de más de 78 y una menos conocida de más de 68, con portada y tráiler; se apuntan con un clic, también desde las respuestas del chat. Juegos, Series y Pelis tienen cada una su Copilot con su propia conversación, sin ver los datos de las otras, y lo que tengas abierto en una categoría sigue ahí al volver de otra.
 - Contesta preguntas como "Tengo un par de horas, ¿a qué juego?": tira de tus pendientes y de juegos que aún no tienes, nunca de lo que ya está en curso, en pausa, completado o abandonado.
 - También recomienda: "Quiero ver algo como Backrooms" o "Recomiéndame un juego parecido a Hades" te da unos cuantos títulos parecidos con el porqué. Compara con lo que ya has terminado (y evita lo que se parece a lo que dejaste), te dice a cuál de los tuyos se parece cada uno, no repite lo que ya has visto y cada uno se apunta como pendiente con un clic. Con Google Gemini (o Ollama con búsqueda web) busca antes en internet, así acierta también con estrenos recientes.
 - Funciona con **Ollama** en tu PC (Qwen) o con **Google Gemini** en la nube (plan gratuito), a elegir en Ajustes. Con
@@ -202,7 +204,8 @@ aparezcan en esa tienda (también hay un botón **Enlazar Excel con tiendas**). 
 notas y etiquetas sin pisar lo que ya tuviera, y las horas del Excel solo si la tienda no tiene. El duplicado del Excel
 desaparece.
 
-Volver a importar sobrescribe estado, año y notas con lo que diga el Excel; las etiquetas no se tocan.
+Volver a importar sobrescribe estado, año y notas con lo que diga el Excel; las etiquetas no se tocan, y los años de
+cada temporada se suman a los que ya tuvieras.
 
 ## Estructura
 
@@ -216,6 +219,7 @@ src-tauri/src/
   nintendo.rs
   ea.rs, ubisoft.rs  conectores de EA App y Ubisoft Connect
   login_window.rs    ventana de inicio de sesión de EA y Ubisoft
+  seasons.rs         en qué año se vio cada temporada de una serie
   sources.rs         junta un juego que está en varias tiendas y suma sus horas
   igdb.rs, tmdb.rs   fichas y portadas de juegos, series y películas
   ggdeals.rs         precios de gg.deals y comprobación de si un juego está en Steam

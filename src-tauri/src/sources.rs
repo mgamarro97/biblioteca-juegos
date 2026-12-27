@@ -160,6 +160,7 @@ pub(crate) mod tests {
             shortlisted: false,
             modified_at: None,
             episodes: None,
+            season_years: vec![],
             achievements: None,
             hltb: None,
             sources: Vec::new(),
