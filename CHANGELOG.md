@@ -94,6 +94,7 @@ Lo que ha ido cambiando en Media Tracker, de lo más nuevo a lo más antiguo.
 - **Dónde verla** es ahora una sola línea bajo la descripción; al pasar el ratón ves el alquiler, la compra y de cuándo son los datos.
 - **Actualizar todo** pasa a ser un icono en la esquina de la ficha, junto a la X.
 - Las series ya no tienen la sección **Notas**. Lo que tuvieras escrito sigue guardado.
+- En juegos y películas, el **estado y el año** van en la misma fila.
 - **Ficha más compacta**: portada pequeña junto al título y la descripción justo debajo.
 - La portada de la ficha pasa a ser una **banda horizontal** arriba, de poco alto.
 - **Nota de IGDB o TMDB** en cada ficha («★ 8,8 / 10»). En las fichas que ya tenías aparece al pulsar Actualizar todo o «Buscar fichas» en Ajustes.
