@@ -89,6 +89,18 @@ pub fn group(games: Vec<GameView>) -> Vec<GameView> {
             early.insert(*p, Some(flags.contains(&true)));
         }
     }
+    // Marcado en una tienda, marcado el juego: la que manda puede cambiar (al ponerle estado, por ejemplo).
+    let shortlisted: std::collections::HashSet<usize> = merged
+        .iter()
+        .filter(|(_, sources)| {
+            sources.iter().any(|s| {
+                games.iter().any(|g| {
+                    g.shortlisted && g.platform == s.platform && g.external_id == s.external_id
+                })
+            })
+        })
+        .map(|(p, _)| *p)
+        .collect();
     for (p, sources) in &merged {
         // Si en alguna tienda tiene todos los logros, cuenta.
         for s in sources {
@@ -116,6 +128,7 @@ pub fn group(games: Vec<GameView>) -> Vec<GameView> {
                 if let Some(ea) = early.remove(&i) {
                     g.early_access = ea;
                 }
+                g.shortlisted = shortlisted.contains(&i);
                 g.sources = sources;
             }
             g
@@ -151,6 +164,7 @@ pub(crate) mod tests {
             trailer_checked_at: None,
             early_access: None,
             excel_year: None,
+            shortlisted: false,
             modified_at: None,
             episodes: None,
             achievements: None,
@@ -184,6 +198,16 @@ pub(crate) mod tests {
             out.iter()
                 .any(|g| crate::kinds::is_excel_platform(&g.platform) && g.sources.is_empty())
         );
+    }
+
+    #[test]
+    fn la_sublista_vale_aunque_mande_otra_tienda() {
+        let mut epic = game("epic", "e1", "Hades", 0);
+        epic.shortlisted = true;
+        let out = group(vec![game("steam", "1", "Hades", 0), epic]);
+        assert_eq!(out.len(), 1);
+        assert_eq!(out[0].platform, "steam");
+        assert!(out[0].shortlisted);
     }
 
     #[test]

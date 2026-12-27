@@ -55,6 +55,7 @@ No lanza ni instala juegos. Todo se guarda en local, en una base SQLite dentro d
 
 **Pendientes y deseados**
 - Pestaña **Pendientes** en Juegos, junto a la Biblioteca: los juegos pendientes o en pausa y los de tienda sin estado ni horas. Salen de la Biblioteca y vuelven a ella al cambiarles el estado o jugarlos.
+- **Mi sublista**, dentro de Pendientes: marca los juegos que quieras con el marcador de su portada (o desde la ficha, o varios de golpe con «Seleccionar») y el botón **Mi sublista** enseña solo esos. La marca no se pierde al sincronizar ni cambia la «Última modificación».
 - En las tarjetas de juegos ya no sale la medalla del estado: se ve en la ficha.
 - **Deseados** de Steam y propios, con los precios más bajos de **gg.deals** en tienda oficial y en keyshop, el mínimo histórico, y un **!** en los juegos de PC que no están en Steam.
 - Cada deseado tiene su **ficha** (tráileres, nota, descripción, tienda y precio o dónde verla, fecha de salida y

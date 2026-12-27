@@ -1576,6 +1576,7 @@ mod tests {
             trailer_checked_at: None,
             early_access: None,
             excel_year: None,
+            shortlisted: false,
             modified_at: None,
             episodes: None,
             achievements: None,

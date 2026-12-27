@@ -19,9 +19,11 @@ import {
   statusesFor,
   statusLabel,
   openExternal,
+  inBacklog,
   installTarget,
   launchTarget,
   refreshText,
+  storeKeys,
   formatRating,
   Key,
 } from "../api";
@@ -30,6 +32,7 @@ import { ReleaseLabel, TrailerAction } from "./Trailer";
 import { installGame, playGame, useInstalled } from "../hooks/useInstalled";
 import { MetaChoiceList, useItemCandidates } from "./MetaCandidates";
 import { notify } from "./Notice";
+import { BookmarkIcon } from "./Bookmark";
 
 interface Props {
   kind: Kind;
@@ -269,6 +272,16 @@ export default function GameDetail({ kind, game, onClose, onChanged, onItemChang
           onChanged={() => onItemChanged(k)}
           onError={onError}
         />
+        {inBacklog(game) && isGame && (
+          <button
+            className={`shortlist-btn ${game.shortlisted ? "on" : ""}`}
+            aria-pressed={!!game.shortlisted}
+            onClick={() => run(() => api.setShortlisted(storeKeys(game), !game.shortlisted))}
+            title={game.shortlisted ? "Quitar de Mi sublista" : "Añadir a Mi sublista, para verlo aparte en Pendientes"}
+          >
+            <BookmarkIcon on={!!game.shortlisted} /> {game.shortlisted ? "En Mi sublista" : "Añadir a Mi sublista"}
+          </button>
+        )}
         <button
           className="refresh-btn"
           onClick={refreshAll}

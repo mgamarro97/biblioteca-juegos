@@ -122,6 +122,8 @@ export interface Game {
   season: number | null;
   episode: number | null;
   tags: string[];
+  /** En «Mi sublista» de la pestaña Pendientes. */
+  shortlisted?: boolean;
   meta: GameMeta | null;
   watch?: WatchInfo | null;
   trailerUrl?: string | null;
@@ -846,6 +848,8 @@ export const api = {
     invoke<void>("restore_item", { platform, externalId, wish }),
   addItem: (kind: Kind, title: string) => invoke<void>("add_item", { kind, title }),
   deleteItem: (k: Key) => invoke<void>("delete_item", { ...k }),
+  /** Mete o saca juegos de «Mi sublista». Con las claves de todas sus tiendas (`storeKeys`). */
+  setShortlisted: (items: Key[], on: boolean) => invoke<void>("set_shortlisted", { items, on }),
   /** Quita varios de golpe (mismas reglas que deleteItem). Devuelve cuántos se quitaron. */
   deleteItems: (items: Key[]) => invoke<number>("delete_items", { items }),
   saveTmdbSettings: (key: string) => invoke<void>("save_tmdb_settings", { key }),

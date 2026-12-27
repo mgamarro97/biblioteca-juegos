@@ -51,6 +51,7 @@ import { useIncremental } from "../hooks/useIncremental";
 import { playGame, useInstalled } from "../hooks/useInstalled";
 import { notify } from "./Notice";
 import { SearchBox } from "./SearchBox";
+import { BookmarkIcon } from "./Bookmark";
 
 /** Opción «Sin…» de los filtros de casillas (no choca con ningún valor real). */
 const NONE = "_none";
@@ -244,6 +245,9 @@ export default function Library({
   const [reversed, setReversed] = useRemembered<boolean>(mem("sortReversed"), false);
   // Nota mínima sobre 10 (0 = sin filtro). Lo que no tiene nota no pasa el filtro.
   const [minRating, setMinRating] = useRemembered<number>(mem("minRating"), 0);
+  // «Mi sublista»: solo los pendientes que has marcado.
+  const [onlyShortlist, setOnlyShortlist] = useRemembered<boolean>(mem("shortlist"), false);
+  const shortlistCount = useMemo(() => (pending ? games.filter((g) => g.shortlisted).length : 0), [games, pending]);
   // Mientras se filtra u ordena por nota, cada tarjeta la enseña.
   const showRating = minRating > 0 || sort === "nota";
   const viewActive = useViewActiveRef();
@@ -282,6 +286,7 @@ export default function Library({
     const list = games.filter(
       (g) =>
         (!q || g.title.toLowerCase().includes(q)) &&
+        (!onlyShortlist || !!g.shortlisted) &&
         passes(platform, platformsOf(g)) &&
         passes(consoleF, g.console ? [g.console] : [], NONE) &&
         passes(service, watchServices(g.watch), NONE) &&
@@ -302,7 +307,7 @@ export default function Library({
         sectionRank(b) - sectionRank(a) ||
         (sectionOf(a) === PROXIMAMENTE ? compareRelease(watchlistDate(a), watchlistDate(b)) : 0),
     );
-  }, [games, query, platform, consoleF, service, status, sort, reversed, minRating, avail, installed, isGame]);
+  }, [games, query, platform, consoleF, service, status, sort, reversed, minRating, avail, installed, isGame, onlyShortlist]);
 
   // A igualdad, siempre por título de la A a la Z.
   function sortList(list: Game[], byTitle: (a: Game, b: Game) => number): Game[] {
@@ -421,6 +426,17 @@ export default function Library({
     },
     [onItemChanged, onError],
   );
+  const toggleShortlist = useCallback(
+    async (g: Game) => {
+      try {
+        await api.setShortlisted(storeKeys(g), !g.shortlisted);
+        await onItemChanged({ platform: g.platform, externalId: g.externalId });
+      } catch (e) {
+        onError(errorText(e));
+      }
+    },
+    [onItemChanged, onError],
+  );
   const current =
     all.find((g) => `${g.platform}:${g.externalId}` === selected) ?? null;
   const selectedRef = useRef(selected);
@@ -526,6 +542,23 @@ export default function Library({
       setRemoving(false);
     }
   };
+  // Si ya están todos en la sublista, el botón los saca; si falta alguno, los mete.
+  const allShortlisted = pickedShown.length > 0 && pickedShown.every((g) => g.shortlisted);
+  const shortlistPicked = async () => {
+    const n = pickedShown.length;
+    const on = !allShortlisted;
+    setRemoving(true);
+    try {
+      await api.setShortlisted(pickedShown.flatMap(storeKeys), on);
+      await onChanged();
+      const what = n === 1 ? "1 juego" : `${n} juegos`;
+      notify("ok", on ? `${what} en Mi sublista.` : `${what} fuera de Mi sublista.`);
+    } catch (e) {
+      onError(errorText(e));
+    } finally {
+      setRemoving(false);
+    }
+  };
   // Como «Actualizar todo» de la ficha, pero con todas las seleccionadas. Van de 3 en 3: el ritmo de
   // IGDB y TMDB lo marca la app (sin pasar de sus límites), así que más a la vez no iría más rápido.
   const updatePicked = async () => {
@@ -622,6 +655,16 @@ export default function Library({
         <div className="list-head">
           <div className="filters">
             <SearchBox value={query} onChange={setQuery} />
+            {pending && (
+              <button
+                className={`shortlist-filter ${onlyShortlist ? "active" : ""}`}
+                aria-pressed={onlyShortlist}
+                onClick={() => setOnlyShortlist(!onlyShortlist)}
+                title={onlyShortlist ? "Volver a ver todos los pendientes" : "Ver solo los juegos que has marcado"}
+              >
+                <BookmarkIcon on={onlyShortlist} /> Mi sublista <span className="count">{shortlistCount}</span>
+              </button>
+            )}
             {platforms.length > 1 && (
               <CheckFilter
                 label="Plataformas"
@@ -693,7 +736,14 @@ export default function Library({
         {pending && (
           <p className="hint">
             Juegos pendientes o en pausa, y los de tus tiendas sin estado ni horas. Al cambiarles el estado o
-            jugarlos, pasan a la Biblioteca.
+            jugarlos, pasan a la Biblioteca. Con el marcador de cada portada los añades a <strong>Mi sublista</strong>.
+          </p>
+        )}
+        {pending && onlyShortlist && shown.length === 0 && (
+          <p className="hint">
+            {shortlistCount === 0
+              ? "Tu sublista está vacía. Vuelve a pulsar «Mi sublista» para ver todos los pendientes y marca los que quieras."
+              : "Ningún juego de tu sublista pasa los demás filtros."}
           </p>
         )}
         <p className="summary">
@@ -728,6 +778,7 @@ export default function Library({
                 selected={key === selected}
                 picked={picked?.has(key)}
                 onSelect={onCardClick}
+                onShortlist={pending ? toggleShortlist : undefined}
                 onPlay={!picked && isGame && launchTarget(g, installed) ? play : undefined}
                 onNextEpisode={!picked && kind === "serie" ? nextEpisode : undefined}
                 showRating={showRating}
@@ -785,6 +836,11 @@ export default function Library({
                 <option value="_none">Sin estado</option>
               </select>
             )}
+            {pending && !confirmBulk && (
+              <button onClick={shortlistPicked} disabled={pickedShown.length === 0 || removing || updating != null}>
+                {allShortlisted ? "Quitar de Mi sublista" : "Añadir a Mi sublista"}
+              </button>
+            )}
             {confirmBulk ? (
               <>
                 <span className="bulk-warn">
@@ -836,6 +892,8 @@ interface CardProps {
   /** Marcada en el modo de selección múltiple (undefined = no se está seleccionando). */
   picked?: boolean;
   onSelect: (id: string, e: React.MouseEvent) => void;
+  /** Solo en Pendientes: mete o saca el juego de «Mi sublista». */
+  onShortlist?: (g: Game) => Promise<void>;
   /** Juego instalado: botón ▶ Jugar al pasar el ratón. */
   onPlay?: (g: Game) => void;
   /** Solo series: suma un capítulo. */
@@ -852,6 +910,7 @@ const GameCard = memo(function GameCard({
   selected,
   picked,
   onSelect,
+  onShortlist,
   onPlay,
   onNextEpisode,
   showRating,
@@ -867,7 +926,19 @@ const GameCard = memo(function GameCard({
   // Lo que aún no se ha estrenado, con la misma franja; si ya hay capítulo o temporada anunciados, mandan esos.
   const releaseBand = !episodeDate && !announced && hasReleaseBand(g.releaseDate, kind, g.earlyAccess);
   return (
-    <div className="card-wrap">
+    <div className={`card-wrap ${onShortlist ? "can-shortlist" : ""}`}>
+      {onShortlist && (picked == null || g.shortlisted) && (
+        <button
+          className={`shortlist-mark ${g.shortlisted ? "on" : ""}`}
+          title={g.shortlisted ? "Quitar de Mi sublista" : "Añadir a Mi sublista"}
+          aria-label={`${g.shortlisted ? "Quitar de" : "Añadir a"} Mi sublista: ${g.title}`}
+          aria-pressed={!!g.shortlisted}
+          disabled={picked != null}
+          onClick={() => onShortlist(g)}
+        >
+          <BookmarkIcon on={!!g.shortlisted} />
+        </button>
+      )}
       {onNextEpisode && step && step.kind !== "uptodate" && (
         <button
           className={`plus-one ${confirming ? "confirm" : ""}`}
