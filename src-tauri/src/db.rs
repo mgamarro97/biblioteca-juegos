@@ -657,6 +657,8 @@ fn drop_planned_seasons(conn: &Connection) -> AppResult<()> {
     const DONE: &str = "season_years_planned_dropped";
     /// Las notas se leyeron en 2026: nada posterior podía estar visto.
     const FIRST_FUTURE: i64 = 2027;
+    /// 1 de enero de 2027 en España. Si la serie se ha tocado desde entonces, lo de 2027 puede ser de verdad.
+    const NEW_YEAR: i64 = 1_798_758_000;
     let done: bool = conn.query_row(
         "SELECT EXISTS (SELECT 1 FROM settings WHERE key = ?1)",
         params![DONE],
@@ -694,10 +696,14 @@ fn drop_planned_seasons(conn: &Connection) -> AppResult<()> {
             .collect::<Result<Vec<_>, _>>()?;
         for (platform, external_id, notes, status, season, completed_year, at) in rows {
             let pending = status.as_deref() == Some("sin_empezar");
+            let untouched = at.is_none_or(|at| at < NEW_YEAR);
             let mut removed: Vec<i64> = Vec::new();
             for cell in notes.split(" · ").map(crate::seasons::from_notes) {
                 let next = pending && cell.iter().any(|s| Some(s.season) == season);
-                for s in cell.iter().filter(|s| next || s.year >= FIRST_FUTURE) {
+                for s in cell
+                    .iter()
+                    .filter(|s| next || (untouched && s.year >= FIRST_FUTURE))
+                {
                     let n = tx.execute(
                         "DELETE FROM season_years WHERE platform = ?1 AND external_id = ?2 AND season = ?3 AND year = ?4",
                         params![platform, external_id, s.season, s.year],
@@ -3615,9 +3621,9 @@ mod tests {
         );
         // Terminada: la T3 de 2026 sí se vio.
         let done = add("Fallout", "2026: S3", "completado", 3, &[sy(3, 2026)]);
-        let clean = || {
+        let clean = |modified: i64| {
             db.conn()
-                .execute("UPDATE modified SET at = 1000", [])
+                .execute("UPDATE modified SET at = ?1", [modified])
                 .unwrap();
             db.conn()
                 .execute(
@@ -3627,7 +3633,7 @@ mod tests {
                 .unwrap();
             migrate(&db.conn()).unwrap();
         };
-        clean();
+        clean(1000);
         let get = |k: &(String, String)| {
             let g = one(&db, &k.0, &k.1);
             (years(&g), g.completed_year, g.modified_at)
@@ -3638,6 +3644,14 @@ mod tests {
             (vec![(1, 2023), (2, 2023)], Some(2023), Some(1000))
         );
         assert_eq!(get(&done), (vec![(3, 2026)], Some(2026), Some(1000)));
+        // Vista ya en 2027 y apuntada en la app antes de actualizar: no se toca.
+        db.set_season_years(&studio.0, &studio.1, &[sy(1, 2026), sy(2, 2027)])
+            .unwrap();
+        clean(1_800_000_000);
+        assert_eq!(
+            get(&studio),
+            (vec![(1, 2026), (2, 2027)], Some(2027), Some(1_800_000_000))
+        );
         // Solo una vez: lo que se apunte después en 2027 se queda.
         db.set_season_years(&studio.0, &studio.1, &[sy(2, 2027)])
             .unwrap();
