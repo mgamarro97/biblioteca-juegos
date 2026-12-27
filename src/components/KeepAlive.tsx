@@ -19,7 +19,7 @@ export function useViewActiveRef() {
   return ref;
 }
 
-/** Vista que se queda montada aunque no se vea: oculta, conserva su estado, chats y peticiones en curso. */
+/** Vista que se queda montada aunque no se vea: oculta, conserva su estado y sus peticiones en curso. */
 export function Pane({ active, children }: { active: boolean; children: ReactNode }) {
   const parent = useViewActive();
   return (

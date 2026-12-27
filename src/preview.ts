@@ -1,7 +1,7 @@
 // Modo vista previa: cuando la interfaz se abre en un navegador normal (fuera de la app),
 // los comandos se resuelven aquí con datos de ejemplo guardados en localStorage.
 // Sirve para enseñar y revisar la UI sin instalar nada.
-import type { Alert, AlertsConfig, AssistantAction, Game, GameMeta, GeminiUsage, ImportPreview, ImportSummary, Kind, MetaCandidates, OllamaStatus, PriceSync, SeasonEntry, SeasonPreview, SeasonUpdate, SeasonYear, Settings, SyncResult, Tag, UpdateInfo, Wish } from "./api";
+import type { Alert, AlertsConfig, AssistantAction, ChatView, Game, GameMeta, GeminiUsage, ImportPreview, ImportSummary, Kind, MetaCandidates, OllamaStatus, PriceSync, SavedMessage, SeasonEntry, SeasonPreview, SeasonUpdate, SeasonYear, Settings, SyncResult, Tag, UpdateInfo, Wish } from "./api";
 import { airedSeasons, mergeSeasons, withSeasons } from "./api";
 import changelog from "../CHANGELOG.md?raw";
 
@@ -563,18 +563,26 @@ let previewAlerts: Alert[] = [
   { id: 1, kind: "estreno", itemKind: "pelicula", platform: "propio_pelicula", externalId: "dune 3", title: "Dune: Parte tres", text: "Se estrena hoy", createdAt: hoursAgo(3), read: true },
 ];
 
-/** Conversaciones del chat (en la app, en la base local). Trae un par de ejemplo para ver «Anteriores». */
-const CHATS = "biblioteca-preview-chats";
+/** Categoría de un mensaje, sin modelo: el título que nombre, las palabras que use o la pantalla. */
+function previewKind(msg: string, view: ChatView | null, games: Game[]): Kind {
+  if (/\bpel[ií]/.test(msg)) return "pelicula";
+  if (/\bseries?\b|capítulo|temporada/.test(msg)) return "serie";
+  if (/\bjuegos?\b|jugar/.test(msg)) return "juego";
+  const named = games.filter((g) => msg.includes(g.title.toLowerCase())).sort((a, b) => b.title.length - a.title.length)[0];
+  return named?.kind ?? view?.kind ?? "juego";
+}
+
+/** Conversaciones del chat (en la app, en la base local). Trae un par de los chats antiguos para ver «Anteriores». */
+const CHATS = "biblioteca-preview-copilot";
 interface PreviewChat {
   id: number;
-  mode: string;
   title: string;
   updatedAt: number;
-  messages: { role: "user" | "assistant"; content: string }[];
+  messages: SavedMessage[];
 }
 interface PreviewChats {
   chats: PreviewChat[];
-  current: Record<string, number | undefined>;
+  current?: number;
 }
 function loadChats(): PreviewChats {
   try {
@@ -584,11 +592,9 @@ function loadChats(): PreviewChats {
     /* sin almacenamiento */
   }
   return {
-    current: {},
     chats: [
       {
         id: 2,
-        mode: "backlog",
         title: "Algo cortito que pueda terminar esta semana",
         updatedAt: hoursAgo(26),
         messages: [
@@ -598,7 +604,6 @@ function loadChats(): PreviewChats {
       },
       {
         id: 1,
-        mode: "backlog",
         title: "Algo tranquilo para desconectar",
         updatedAt: hoursAgo(24 * 9),
         messages: [
@@ -618,22 +623,6 @@ function saveChats(c: PreviewChats) {
     /* sin almacenamiento */
   }
 }
-function chatThread(c: PreviewChats, mode: string) {
-  const chat = c.chats.find((x) => x.id === c.current[mode] && x.mode === mode);
-  return { id: chat?.id ?? null, messages: chat?.messages ?? [] };
-}
-function chatAppend(c: PreviewChats, mode: string, id: number | null, m: PreviewChat["messages"][number]): PreviewChat {
-  let chat = c.chats.find((x) => x.id === id && x.mode === mode);
-  if (!chat) {
-    chat = { id: Math.max(0, ...c.chats.map((x) => x.id)) + 1, mode, title: m.content.slice(0, 60), updatedAt: 0, messages: [] };
-    c.chats.push(chat);
-    c.current[mode] = chat.id;
-  }
-  chat.messages.push(m);
-  chat.updatedAt = Math.floor(Date.now() / 1000);
-  return chat;
-}
-
 export async function previewInvoke<T>(cmd: string, args: Args = {}): Promise<T> {
   const s = await load();
   const r = (v: unknown) => v as T;
@@ -1119,17 +1108,55 @@ export async function previewInvoke<T>(cmd: string, args: Args = {}): Promise<T>
       // Sin modelo: cada título de la biblioteca que salga en el mensaje se vuelve a buscar.
       await new Promise((ok) => setTimeout(ok, 1200));
       const msg = String(args.message).toLowerCase();
+      const view = args.view as ChatView | null;
+      const kind = previewKind(msg, view, s.games);
       const noFields = { status: null, completedYear: null, hours: null, console: null, season: null, episode: null, tagsAdd: [], tagsRemove: [], notes: null };
+      // Qué comprar: de los deseados, sin nada que apuntar.
+      if (/deseados|me pillo|de precio|oferta|rebaja|€/.test(msg) && !/^(añade|apunta|quita)/.test(msg)) {
+        const picks = s.wishes.filter((w) => w.kind === "juego").slice(0, 3);
+        const lines = picks.map((w, i) => `${i + 1}. ${w.title}: pinta muy de tu estilo.`);
+        return r([
+          {
+            kind: "juego",
+            action: "answer",
+            title: "",
+            fields: noFields,
+            target: null,
+            into: null,
+            summary: "Respuesta",
+            error: null,
+            reply: "(Vista previa: respuesta de ejemplo.)\n\nYo me pillaría:\n" + lines.join("\n"),
+          },
+        ]);
+      }
+      // «Añade X», «apunta la serie X», «añade X a deseados».
+      const add = String(args.message).match(/^(?:añade|apunta|agrega)\s+(?:el juego |la serie |la peli(?:cula)? )?(.+?)(\s+a (?:mis )?deseados)?[.!]*$/i);
+      if (add) {
+        const [title, wish] = [add[1], !!add[2] && kind !== "pelicula"];
+        return r([
+          {
+            kind,
+            action: wish ? "wish" : "add",
+            title,
+            fields: { ...noFields, status: wish ? null : "sin_empezar" },
+            target: null,
+            into: null,
+            summary: wish ? `Añadir «${title}» a deseados` : `Añadir «${title}»: pendiente`,
+            error: null,
+          },
+        ]);
+      }
       // Preguntas («¿a qué juego?», «tengo dos horas»): respuesta charlada con lo pendiente, nunca lo ya empezado.
       if (/\?|tengo .*hora|cortito|qué (juego|veo|empiezo)|a qué/.test(msg) && !/recomi|como |parecid/.test(msg)) {
         const pending = s.games.filter(
-          (g) => g.kind === args.kind && (g.status === "sin_empezar" || (g.status == null && (g.playtimeOverrideMinutes ?? g.playtimeMinutes) === 0)),
+          (g) => g.kind === kind && (g.status === "sin_empezar" || (g.status == null && (g.playtimeOverrideMinutes ?? g.playtimeMinutes) === 0)),
         );
         const picks = [...pending].sort(() => Math.random() - 0.5).slice(0, 2);
         const lines = picks.map((g, i) => `${i + 1}. ${g.title}: lo tienes pendiente y encaja con lo que buscas.`);
         lines.push(`${lines.length + 1}. Tunic: no lo tienes, pero si te gustó lo último que terminaste, te va a encantar.`);
         return r([
           {
+            kind,
             action: "answer",
             title: "",
             fields: noFields,
@@ -1141,6 +1168,7 @@ export async function previewInvoke<T>(cmd: string, args: Args = {}): Promise<T>
             // Lo que nombra la respuesta, para apuntarlo con un clic (como en la app).
             recommendations: [
               ...picks.map((g) => ({
+                kind,
                 title: g.title,
                 year: null,
                 reason: "",
@@ -1149,7 +1177,7 @@ export async function previewInvoke<T>(cmd: string, args: Args = {}): Promise<T>
                 coverUrl: g.coverUrl ?? g.meta?.coverUrl ?? previewPoster(g.title),
                 trailerUrl: g.trailerUrl ?? null,
               })),
-              { title: "Tunic", year: 2022, reason: "", because: null, owned: null, coverUrl: previewPoster("Tunic"), trailerUrl: "https://www.youtube.com/watch?v=GDp8ElSRPFI", ...previewDetails("juego", 3) },
+              { kind: "juego", title: "Tunic", year: 2022, reason: "", because: null, owned: null, coverUrl: previewPoster("Tunic"), trailerUrl: "https://www.youtube.com/watch?v=GDp8ElSRPFI", ...previewDetails("juego", 3) },
             ],
           },
         ]);
@@ -1157,9 +1185,10 @@ export async function previewInvoke<T>(cmd: string, args: Args = {}): Promise<T>
       // «Borra X»: espera a que se confirme, como en la app.
       const del = msg.match(/^(?:borra|elimina|quita)\s+(.+)$/);
       if (del) {
-        const g = s.games.find((x) => x.kind === args.kind && x.title.toLowerCase() === del[1].replace(/[.!]+$/, "").trim());
+        const g = s.games.find((x) => x.kind === kind && x.title.toLowerCase() === del[1].replace(/[.!]+$/, "").trim());
         return r([
           {
+            kind,
             action: "delete",
             title: g?.title ?? del[1],
             fields: noFields,
@@ -1174,7 +1203,7 @@ export async function previewInvoke<T>(cmd: string, args: Args = {}): Promise<T>
       const like = msg.match(/(?:como|parecid[oa]s? a|recomi[ée]ndame(?: algo)?(?: como)?)\s+(.+)$/);
       if (like || msg.includes("recomi")) {
         const ref = like ? like[1].replace(/[?¡!.]+$/, "").trim() : "";
-        const what = args.kind === "juego" ? "Videojuegos parecidos" : args.kind === "serie" ? "Series parecidas" : "Películas parecidas";
+        const what = kind === "juego" ? "Videojuegos parecidos" : kind === "serie" ? "Series parecidas" : "Películas parecidas";
         const samples: Record<string, [string, number, string][]> = {
           pelicula: [
             ["Skinamarink", 2022, "terror liminal y casero, a oscuras"],
@@ -1194,36 +1223,38 @@ export async function previewInvoke<T>(cmd: string, args: Args = {}): Promise<T>
             ["Iron Lung", 2022, "terror corto y claustrofóbico"],
           ],
         };
-        const pending = s.games.find((g) => g.kind === args.kind && g.status === "sin_empezar");
-        const done = s.games.find((g) => g.kind === args.kind && g.status === "completado");
-        const recs = (samples[String(args.kind)] ?? [])
+        const pending = s.games.find((g) => g.kind === kind && g.status === "sin_empezar");
+        const done = s.games.find((g) => g.kind === kind && g.status === "completado");
+        const recs = (samples[kind] ?? [])
           .filter(([t]) => t.toLowerCase() !== ref)
           .map(([title, year, reason], i) => ({
+            kind,
             title,
             year,
             reason,
             because: i === 0 && done ? done.title : null,
             owned: null as unknown,
             // Solo los juegos traen nota (de IGDB), ya ordenada de mayor a menor.
-            score: args.kind === "juego" ? [91, 88, 82][i] : null,
+            score: kind === "juego" ? [91, 88, 82][i] : null,
             lesserKnown: false,
-            ...previewDetails(String(args.kind), i),
+            ...previewDetails(kind, i),
             coverUrl: previewPoster(title) as string | null,
             trailerUrl: i === 0 ? "https://www.youtube.com/watch?v=GDp8ElSRPFI" : null,
           }));
-        if (pending) recs.push({ title: pending.title, year: null as unknown as number, reason: "lo tienes pendiente y encaja", because: null, owned: { platform: pending.platform, externalId: pending.externalId, title: pending.title }, score: null, lesserKnown: false, platforms: "", status: "", language: "", coverUrl: pending.coverUrl ?? previewPoster(pending.title), trailerUrl: pending.trailerUrl ?? null });
+        if (pending) recs.push({ kind, title: pending.title, year: null as unknown as number, reason: "lo tienes pendiente y encaja", because: null, owned: { platform: pending.platform, externalId: pending.externalId, title: pending.title }, score: null, lesserKnown: false, platforms: "", status: "", language: "", coverUrl: pending.coverUrl ?? previewPoster(pending.title), trailerUrl: pending.trailerUrl ?? null });
         // Siempre, al final, una opción menos conocida.
         const gems: Record<string, [string, number, string, number | null]> = {
           pelicula: ["Coherence", 2013, "una cena, un cometa y realidades que se cruzan", null],
           serie: ["Devs", 2020, "misterio tecnológico, pausado e inquietante", null],
           juego: ["Signalis", 2022, "terror retro con una historia que se queda", 84],
         };
-        const gem = gems[String(args.kind)];
-        if (gem) recs.push({ title: gem[0], year: gem[1], reason: gem[2], because: null, owned: null, score: gem[3], lesserKnown: true, coverUrl: previewPoster(gem[0]), trailerUrl: "https://www.youtube.com/watch?v=GDp8ElSRPFI", ...previewDetails(String(args.kind), 3) });
+        const gem = gems[kind];
+        if (gem) recs.push({ kind, title: gem[0], year: gem[1], reason: gem[2], because: null, owned: null, score: gem[3], lesserKnown: true, coverUrl: previewPoster(gem[0]), trailerUrl: "https://www.youtube.com/watch?v=GDp8ElSRPFI", ...previewDetails(kind, 3) });
         // Siempre cinco, con la menos conocida al final.
         while (recs.length > 5) recs.splice(recs.length - 2, 1);
         return r([
           {
+            kind,
             action: "recommend",
             title: ref,
             fields: { status: null, completedYear: null, hours: null, console: null, season: null, episode: null, tagsAdd: [], tagsRemove: [], notes: null },
@@ -1243,6 +1274,7 @@ export async function previewInvoke<T>(cmd: string, args: Args = {}): Promise<T>
         const year = seasonSeen[3] ? Number(seasonSeen[3]) : new Date().getFullYear();
         return r([
           {
+            kind,
             action: "update",
             title: seasonOf.title,
             fields: { ...noFields, seasonsSeen: [n], completedYear: year, yearGuessed: !seasonSeen[3] },
@@ -1256,14 +1288,15 @@ export async function previewInvoke<T>(cmd: string, args: Args = {}): Promise<T>
       // «He visto X (en 2024)»: terminada y con su año, como en la app.
       const seen = String(args.message).match(/(?:he visto|vi|terminé|acabé)\s+(.+?)(?:\s+en\s+(\d{4}))?[.!]*$/i);
       if (seen) {
-        const g = s.games.find((x) => x.kind === args.kind && x.title.toLowerCase() === seen[1].toLowerCase());
+        const g = s.games.find((x) => x.kind === kind && x.title.toLowerCase() === seen[1].toLowerCase());
         const saved = g?.status === "completado" ? (g.completedYear ?? g.excelYear) : g?.completedYear;
         const year = seen[2] ? Number(seen[2]) : saved ? null : new Date().getFullYear();
         const title = g?.title ?? seen[1];
-        const done = args.kind === "juego" ? "completado" : args.kind === "serie" ? "terminada" : "vista";
-        const when = year ? ` · ${args.kind === "juego" ? "terminado en" : "año"} ${year}` : "";
+        const done = kind === "juego" ? "completado" : kind === "serie" ? "terminada" : "vista";
+        const when = year ? ` · ${kind === "juego" ? "terminado en" : "año"} ${year}` : "";
         return r([
           {
+            kind,
             action: g ? "update" : "add",
             title,
             fields: { ...noFields, status: "completado", completedYear: year, yearGuessed: !seen[2] && year != null },
@@ -1274,10 +1307,11 @@ export async function previewInvoke<T>(cmd: string, args: Args = {}): Promise<T>
           },
         ]);
       }
-      const hits = s.games.filter((g) => g.kind === args.kind && msg.includes(g.title.toLowerCase()));
+      const hits = s.games.filter((g) => msg.includes(g.title.toLowerCase()));
       const fields = { status: null, completedYear: null, hours: null, console: null, season: null, episode: null, tagsAdd: [], tagsRemove: [], notes: null, refetch: true };
       return r(
         hits.map((g) => ({
+          kind: g.kind,
           action: "update",
           title: g.title,
           fields,
@@ -1294,6 +1328,14 @@ export async function previewInvoke<T>(cmd: string, args: Args = {}): Promise<T>
       await new Promise((ok) => setTimeout(ok, 4000));
       const actions = args.actions as AssistantAction[];
       for (const a of actions) {
+        const own = { platform: `propio_${a.kind}`, externalId: a.title.toLowerCase() };
+        if (a.action === "add" && !s.games.some((x) => x.kind === a.kind && x.title.toLowerCase() === own.externalId))
+          s.games.push({ ...sample(own.platform, own.externalId, a.title, 0, null, null, []), kind: a.kind, status: a.fields.status, completedYear: a.fields.completedYear });
+        if (a.action === "wish") {
+          await previewInvoke("add_wish", { kind: a.kind, title: a.title, console: a.fields.console, notes: a.fields.notes });
+          continue;
+        }
+        if (a.action === "delete") s.games = s.games.filter((x) => x.platform !== a.target?.platform || x.externalId !== a.target?.externalId);
         const g = a.action === "update" && s.games.find((x) => x.platform === a.target?.platform && x.externalId === a.target?.externalId);
         if (!g) continue;
         if (a.fields.status) g.status = a.fields.status;
@@ -1350,23 +1392,33 @@ export async function previewInvoke<T>(cmd: string, args: Args = {}): Promise<T>
       return onlyInApp("La búsqueda web de Ollama");
     case "chat_load": {
       const c = loadChats();
-      const mode = (args.mode as string) ?? "backlog";
-      if (args.chatId != null) c.current[mode] = args.chatId as number;
+      if (args.chatId != null) c.current = args.chatId as number;
       saveChats(c);
-      return r(chatThread(c, mode));
+      const chat = c.chats.find((x) => x.id === c.current);
+      return r({ id: chat?.id ?? null, messages: chat?.messages ?? [] });
     }
-    case "chat_list": {
-      const mode = (args.mode as string) ?? "backlog";
+    case "chat_save": {
+      const c = loadChats();
+      let chat = c.chats.find((x) => x.id === args.chatId);
+      if (!chat) {
+        chat = { id: Math.max(0, ...c.chats.map((x) => x.id)) + 1, title: String(args.title).slice(0, 60), updatedAt: 0, messages: [] };
+        c.chats.push(chat);
+        c.current = chat.id;
+      }
+      chat.messages = (args.turns as string[]).map((content) => ({ role: "turn", content }));
+      chat.updatedAt = Math.floor(Date.now() / 1000);
+      saveChats(c);
+      return r(chat.id);
+    }
+    case "chat_list":
       return r(
         loadChats()
-          .chats.filter((x) => x.mode === mode)
-          .sort((a, b) => b.updatedAt - a.updatedAt)
-          .map((x) => ({ id: x.id, title: x.title, updatedAt: x.updatedAt, messages: x.messages.length })),
+          .chats.sort((a, b) => b.updatedAt - a.updatedAt)
+          .map((x) => ({ id: x.id, title: x.title, updatedAt: x.updatedAt, messages: x.messages.filter((m) => m.role !== "assistant").length })),
       );
-    }
     case "chat_new": {
       const c = loadChats();
-      delete c.current[(args.mode as string) ?? "backlog"];
+      delete c.current;
       saveChats(c);
       return r(undefined);
     }
@@ -1375,49 +1427,6 @@ export async function previewInvoke<T>(cmd: string, args: Args = {}): Promise<T>
       c.chats = c.chats.filter((x) => x.id !== args.chatId);
       saveChats(c);
       return r(undefined);
-    }
-    case "chat_import": {
-      const c = loadChats();
-      const mode = (args.mode as string) ?? "backlog";
-      if (!chatThread(c, mode).id) {
-        let id: number | null = null;
-        for (const m of args.messages as PreviewChat["messages"]) id = chatAppend(c, mode, id, m).id;
-      }
-      saveChats(c);
-      return r(chatThread(c, mode));
-    }
-    case "backlog_chat": {
-      const c = loadChats();
-      const mode = (args.mode as string) ?? "backlog";
-      const chat = chatAppend(c, mode, (args.chatId as number | null) ?? null, { role: "user", content: args.content as string });
-      saveChats(c);
-      // Sin modelo en el navegador: respuesta de ejemplo, guardada como en la app.
-      await new Promise((ok) => setTimeout(ok, 900));
-      const answer = (reply: string) => {
-        const c2 = loadChats();
-        chatAppend(c2, mode, chat.id, { role: "assistant", content: reply });
-        saveChats(c2);
-        return r({ chatId: chat.id, reply });
-      };
-      const note = "(Vista previa: respuesta de ejemplo. En la app contesta el modelo que elijas en Ajustes.)\n\n";
-      if (args.mode === "deseados") {
-        const wants = s.wishes.filter((w) => w.kind === "juego");
-        const picks = [...wants].sort(() => Math.random() - 0.5).slice(0, 3);
-        if (!picks.length) return answer("Tu lista de deseados está vacía, ¡nada que comprar de momento!");
-        return answer(
-          note + "Yo me pillaría:\n" +
-            picks.map((w, i) => `${i + 1}. ${w.title}: pinta muy de tu estilo.`).join("\n"),
-        );
-      }
-      const pending = s.games.filter(
-        (g) => g.kind === "juego" && (g.status === "sin_empezar" || (g.status == null && (g.playtimeOverrideMinutes ?? g.playtimeMinutes) === 0)),
-      );
-      const picks = [...pending].sort(() => Math.random() - 0.5).slice(0, 3);
-      if (!picks.length) return answer("Tu backlog está vacío, ¡no hay nada que elegir!");
-      return answer(
-        note + "Te propongo:\n" +
-          picks.map((g, i) => `${i + 1}. ${g.title}: encaja con lo que buscas.`).join("\n"),
-      );
     }
     default:
       return Promise.reject(`Comando desconocido: ${cmd}`);

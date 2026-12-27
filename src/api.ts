@@ -624,8 +624,11 @@ export interface GeminiUsage {
   } | null;
 }
 
-/** Para qué es el chat: elegir qué jugar del backlog o qué comprar de los deseados. */
-export type ChatMode = "backlog" | "deseados";
+/** Lo que hay en pantalla al hablar con el Copilot: una pista por si el mensaje no aclara la categoría. */
+export interface ChatView {
+  kind: Kind;
+  tab: "biblioteca" | "pendientes" | "deseados" | "watchlist";
+}
 
 export interface OllamaStatus {
   url: string;
@@ -640,10 +643,16 @@ export interface ChatMessage {
   content: string;
 }
 
+/** Mensaje guardado: un turno del Copilot en JSON («turn») o, en los chats antiguos, una pregunta o respuesta. */
+export interface SavedMessage {
+  role: "turn" | "user" | "assistant";
+  content: string;
+}
+
 /** Conversación guardada en la base; `id` vacío si todavía no hay ninguna. */
 export interface ChatThread {
   id: number | null;
-  messages: ChatMessage[];
+  messages: SavedMessage[];
 }
 
 export interface ChatSummary {
@@ -651,11 +660,6 @@ export interface ChatSummary {
   title: string;
   updatedAt: number;
   messages: number;
-}
-
-export interface ChatReply {
-  chatId: number;
-  reply: string;
 }
 
 export interface MatchRef {
@@ -744,6 +748,7 @@ export interface AssistantFields {
 
 /** Título que recomienda el asistente; `owned` si ya está pendiente en la biblioteca. */
 export interface AssistantRecommendation {
+  kind: Kind;
   title: string;
   year: number | null;
   reason: string;
@@ -765,7 +770,10 @@ export interface AssistantRecommendation {
 }
 
 export interface AssistantAction {
-  action: "add" | "update" | "delete" | "merge" | "recommend" | "answer";
+  /** Categoría a la que afecta, estés en la pantalla que estés. */
+  kind: Kind;
+  /** wish y unwish: apuntar en los deseados o quitar de ellos. */
+  action: "add" | "update" | "delete" | "merge" | "wish" | "unwish" | "recommend" | "answer";
   title: string;
   fields: AssistantFields;
   target: { platform: string; externalId: string; title: string } | null;
@@ -780,6 +788,8 @@ export interface AssistantAction {
   reply?: string | null;
   /** En update que vuelve a buscar la ficha: fichas de IGDB o TMDB parecidas para elegir. */
   metaChoices?: GameMeta[];
+  /** Si hay que preguntar antes de aplicarlo, qué decirle (por ejemplo, que la IA no contesta). */
+  confirm?: string | null;
   /** Solo en la app: ya resuelto aparte (al elegir ficha), no se vuelve a aplicar. */
   handled?: boolean;
 }
@@ -1028,10 +1038,9 @@ export const api = {
   setManualDate: (k: Key, season: number, date: string | null) => invoke<void>("set_manual_date", { ...k, season, date }),
   fetchMissingTrailers: (kind: Kind) =>
     invoke<{ found: number; notFound: number }>("fetch_missing_trailers", { kind }),
-  assistantPlan: (kind: Kind, message: string, history: ChatMessage[] = []) =>
-    invoke<AssistantAction[]>("assistant_plan", { kind, message, history }),
-  assistantApply: (kind: Kind, actions: AssistantAction[]) =>
-    invoke<AssistantResult[]>("assistant_apply", { kind, actions }),
+  assistantPlan: (view: ChatView | null, message: string, history: ChatMessage[] = []) =>
+    invoke<AssistantAction[]>("assistant_plan", { view, message, history }),
+  assistantApply: (actions: AssistantAction[]) => invoke<AssistantResult[]>("assistant_apply", { actions }),
   listAlerts: () => invoke<Alert[]>("list_alerts"),
   checkAlerts: () => invoke<number>("check_alerts"),
   markAlertsRead: () => invoke<void>("mark_alerts_read"),
@@ -1044,13 +1053,11 @@ export const api = {
   installedGames: () => invoke<Key[]>("installed_games"),
   launchGame: (k: Key) => invoke<void>("launch_game", { ...k }),
   installGame: (k: Key) => invoke<void>("install_game", { ...k }),
-  backlogChat: (mode: ChatMode, chatId: number | null, content: string) =>
-    invoke<ChatReply>("backlog_chat", { mode, chatId, content }),
-  chatLoad: (mode: ChatMode, chatId: number | null = null) => invoke<ChatThread>("chat_load", { mode, chatId }),
-  chatList: (mode: ChatMode) => invoke<ChatSummary[]>("chat_list", { mode }),
-  chatNew: (mode: ChatMode) => invoke<void>("chat_new", { mode }),
-  chatDelete: (mode: ChatMode, chatId: number) => invoke<void>("chat_delete", { mode, chatId }),
-  chatImport: (mode: ChatMode, messages: ChatMessage[]) => invoke<ChatThread>("chat_import", { mode, messages }),
+  chatLoad: (chatId: number | null = null) => invoke<ChatThread>("chat_load", { chatId }),
+  chatSave: (chatId: number | null, title: string, turns: string[]) => invoke<number>("chat_save", { chatId, title, turns }),
+  chatList: () => invoke<ChatSummary[]>("chat_list"),
+  chatNew: () => invoke<void>("chat_new"),
+  chatDelete: (chatId: number) => invoke<void>("chat_delete", { chatId }),
 };
 
 export function importText(r: ImportSummary): string {

@@ -5,11 +5,13 @@
 //! tocar la biblioteca, devuelve títulos parecidos que se pueden apuntar como pendientes.
 //! Y las preguntas sueltas («tengo dos horas, ¿a qué juego?») se contestan charlando, con lo
 //! pendiente y sus gustos como contexto: así una sola ventana, el Copilot, lo hace todo.
+//! Es el mismo para toda la app: cada acción lleva su categoría (juego, serie o película), que
+//! sale del mensaje y no de la pestaña abierta, y también apunta, quita y aconseja deseados.
 
 use serde::{Deserialize, Serialize};
 use serde_json::json;
 
-use crate::db::GameView;
+use crate::db::{GameView, WishView};
 use crate::error::AppResult;
 use crate::import_excel::normalize_title;
 use crate::kinds;
@@ -72,7 +74,10 @@ pub struct ItemRef {
 #[derive(Debug, Clone, Serialize, Deserialize, PartialEq)]
 #[serde(rename_all = "camelCase")]
 pub struct Action {
-    /// add, update, delete, merge, recommend o answer.
+    /// Categoría a la que afecta: juego, serie o pelicula.
+    #[serde(default = "default_kind")]
+    pub kind: String,
+    /// add, update, delete, merge, wish (a deseados), unwish (fuera de deseados), recommend o answer.
     pub action: String,
     pub title: String,
     pub fields: Fields,
@@ -97,12 +102,58 @@ pub struct Action {
     /// usuario elija la buena antes de cambiar nada.
     #[serde(default)]
     pub meta_choices: Vec<crate::db::GameMeta>,
+    /// Si no conviene aplicarlo sin preguntar, qué decirle antes de que lo confirme.
+    #[serde(default)]
+    pub confirm: Option<String>,
+}
+
+impl Action {
+    fn new(kind: &str, action: &str, title: &str, fields: Fields) -> Self {
+        Action {
+            kind: kind.to_owned(),
+            action: action.to_owned(),
+            title: title.to_owned(),
+            fields,
+            target: None,
+            into: None,
+            summary: String::new(),
+            error: None,
+            candidates: Vec::new(),
+            recommendations: Vec::new(),
+            reply: None,
+            meta_choices: Vec::new(),
+            confirm: None,
+        }
+    }
+}
+
+fn default_kind() -> String {
+    kinds::GAME.into()
+}
+
+/// Lo que el usuario tiene delante al escribir. Solo sirve de pista cuando el mensaje no deja claro
+/// si habla de un juego, una serie o una película; en el inicio y en Ajustes va vacío.
+#[derive(Debug, Clone, Default, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct View {
+    pub kind: Option<String>,
+    /// biblioteca, pendientes, watchlist o deseados.
+    pub tab: Option<String>,
+}
+
+impl View {
+    fn kind(&self) -> Option<&'static str> {
+        self.kind.as_deref().and_then(|k| kinds::validate(k).ok())
+    }
 }
 
 /// Un título recomendado. Si ya está en la biblioteca (pendiente), `owned` dice cuál.
 #[derive(Debug, Clone, Serialize, Deserialize, PartialEq)]
 #[serde(rename_all = "camelCase")]
 pub struct Recommendation {
+    /// Una misma respuesta puede traer juegos, series y películas.
+    #[serde(default = "default_kind")]
+    pub kind: String,
     pub title: String,
     pub year: Option<i64>,
     pub reason: String,
@@ -224,6 +275,9 @@ struct RawPlan {
 
 #[derive(Debug, Deserialize)]
 struct RawAction {
+    /// juego, serie, pelicula o, en las preguntas que abarcan varias, todo.
+    #[serde(default)]
+    kind: String,
     #[serde(default)]
     action: String,
     #[serde(default)]
@@ -319,26 +373,78 @@ pub fn status_label(kind: &str, status: &str) -> String {
 /// Mensajes anteriores que se pasan al modelo: los últimos bastan para entender «apúntalo» o «el segundo».
 const HISTORY: usize = 8;
 
+/// Nombre de cada categoría en la app.
+fn section(kind: &str) -> &'static str {
+    match kind {
+        k if k == kinds::SERIES => "Series",
+        k if k == kinds::MOVIE => "Pelis",
+        _ => "Juegos",
+    }
+}
+
+/// Títulos de cada categoría que caben en las instrucciones sin pasarse del contexto de un modelo
+/// local: más de la que está mirando.
+const TITLES_IN_VIEW: usize = 600;
+const TITLES_ELSEWHERE: usize = 300;
+const TITLES_WISHED: usize = 200;
+
+/// Hasta `max` títulos, uno por línea. Si no caben todos, primero los que comparten alguna palabra
+/// con lo que se está hablando, que son los que importan.
+fn title_lines<'a>(titles: impl Iterator<Item = &'a str>, about: &str, max: usize) -> String {
+    let mut list: Vec<&str> = titles.collect();
+    if list.len() > max {
+        let said = normalize_title(about);
+        let said: std::collections::HashSet<&str> =
+            said.split(' ').filter(|w| w.chars().count() >= 3).collect();
+        list.sort_by_key(|t| !normalize_title(t).split(' ').any(|w| said.contains(w)));
+        list.truncate(max);
+    }
+    list.iter().map(|t| format!("{t}\n")).collect()
+}
+
 fn prompt(
-    kind: &str,
+    view: &View,
     message: &str,
-    titles: &[&str],
+    library: &[GameView],
+    wishes: &[WishView],
     history: &[ChatMessage],
     today: &str,
 ) -> String {
-    let what = match kind {
-        k if k == kinds::SERIES => "series",
-        k if k == kinds::MOVIE => "películas",
-        _ => "videojuegos",
-    };
+    let recent = &history[history.len().saturating_sub(HISTORY)..];
     let mut p = format!(
-        "Gestionas la biblioteca de {what} de Mario. Convierte su mensaje en acciones. Hoy es {today} (AAAA-MM-DD).\n\
-         Tipos de acción:\n\
+        "Gestionas la biblioteca de videojuegos, series y películas de Mario. Convierte su mensaje en acciones. \
+         Hoy es {today} (AAAA-MM-DD).\n\
+         Cada acción lleva «kind», la categoría de ese título: juego, serie o pelicula. Decídela por el mensaje \
+         (el título, «jugar» o «pasarse» son de juegos, «capítulo» o «temporada» de series, «peli» de películas), \
+         por la lista en la que ya está y por la conversación. Un mismo mensaje puede mezclar categorías: una \
+         acción por título, cada una con la suya.\n"
+    );
+    if let Some(k) = view.kind() {
+        p.push_str(&format!(
+            "Ahora está mirando {}{}. Es solo una pista para cuando no quede claro la categoría (por ejemplo, un \
+             título que existe como juego y como serie): si el mensaje habla de otra, manda el mensaje.\n",
+            section(k),
+            match view.tab.as_deref() {
+                Some("deseados") => ", en sus deseados",
+                Some("pendientes") => ", en sus pendientes",
+                Some("watchlist") => ", en su Watchlist",
+                _ => "",
+            }
+        ));
+    }
+    p.push_str(
+        "Tipos de acción:\n\
          - add: añadir un título nuevo.\n\
          - update: cambiar datos de un título que ya está.\n\
          - delete: borrar un título, SOLO si lo pide claramente (borra, elimina, quita).\n\
          - merge: fusionar dos títulos que son el mismo, SOLO si lo pide claramente; «title» es el que desaparece \
          e «into_title» el que se queda.\n\
+         - wish: apuntar un juego o una serie en la lista de DESEADOS (lo que quiere comprar o conseguir), SOLO si \
+         habla de deseados o de comprarlo («añade X a deseados», «quiero comprarme X»). Si solo quiere jugarlo o \
+         verlo, es add. Las películas no tienen deseados: usa add.\n\
+         - unwish: quitar un título de sus DESEADOS, SOLO si lo pide claramente.\n\
+         - buy: pregunta qué comprarse, o por precios, rebajas u ofertas de sus deseados («¿cuál me pillo?», \
+         «tengo 20 €», «¿qué está de oferta?»). «title» \"\" y «request» la pregunta. Úsala sola, sin otras acciones.\n\
          - recommend: pide que le recomiendes algo, sin decir que lo haya visto o jugado («quiero ver algo como X», \
          «recomiéndame algo parecido a X», «¿qué juego después de X?», «algo de miedo para esta noche»). \
          «title» es el título de referencia (\"\" si no da ninguno) y «request» lo que pide además, o \"\". \
@@ -347,15 +453,19 @@ fn prompt(
          Nunca uses update ni add para esto.\n\
          - answer: una pregunta o charla que no cambia nada ni pide títulos parecidos a otro («tengo dos horas, \
          ¿a qué juego?», «algo cortito para esta semana», «¿cuántas horas llevo en Hades?», «¿qué tengo en pausa?»). \
-         «title» \"\" y «request» la pregunta. Úsala sola, sin otras acciones.\n\
+         «title» \"\" y «request» la pregunta. Úsala sola, sin otras acciones. Si la pregunta abarca más de una \
+         categoría o no dice cuál («¿qué hago esta tarde?», «¿qué tengo a medias?»), «kind» es todo.\n\
          Campos (deja 0, -1 o \"\" en lo que no diga):\n\
          - title: el título tal cual está en la lista si ya existe; si es nuevo, su nombre oficial completo.\n\
          - status: uno de estos valores, o \"\". Dedúcelo también de cómo lo cuenta aunque no diga el estado \
          («me lo pasé», «lo terminé», «lo vi» = completado; «voy por», «estoy con» = jugando; «lo dejé» = abandonado; \
-         «quiero jugar», «quiero ver», «apunta» = sin_empezar):\n"
+         «quiero jugar», «quiero ver», «apunta» = sin_empezar):\n",
     );
-    for (s, meaning) in statuses(kind) {
-        p.push_str(&format!("    {s} = {meaning}\n"));
+    for k in kinds::ALL {
+        p.push_str(&format!("    En {}:\n", section(k)));
+        for (s, meaning) in statuses(k) {
+            p.push_str(&format!("      {s} = {meaning}\n"));
+        }
     }
     p.push_str(
         "- Si cuenta que ha visto o terminado algo («he visto X», «anoche vi X», «acabé X»), pon siempre status \
@@ -387,14 +497,41 @@ fn prompt(
          - Si pide buscar el nombre correcto, pon además ese nombre en new_title.\n\
          No inventes datos que el mensaje no diga.\n\n",
     );
-    if !titles.is_empty() {
-        p.push_str("TÍTULOS QUE YA ESTÁN EN LA BIBLIOTECA:\n");
-        for t in titles.iter().take(600) {
-            p.push_str(t);
-            p.push('\n');
+    // Para elegir qué títulos caben cuenta también lo hablado: «ponlo en pausa» no nombra ninguno.
+    let about = recent
+        .iter()
+        .map(|m| m.content.as_str())
+        .chain([message])
+        .collect::<Vec<_>>()
+        .join(" ");
+    for k in kinds::ALL {
+        let max = if view.kind() == Some(*k) {
+            TITLES_IN_VIEW
+        } else {
+            TITLES_ELSEWHERE
+        };
+        let mine = library
+            .iter()
+            .filter(|g| g.kind == *k)
+            .map(|g| g.title.as_str());
+        let lines = title_lines(mine, &about, max);
+        if !lines.is_empty() {
+            p.push_str(&format!(
+                "TÍTULOS QUE YA ESTÁN EN SU BIBLIOTECA DE {} (kind = {k}):\n{lines}\n",
+                section(k).to_uppercase()
+            ));
         }
     }
-    let recent = &history[history.len().saturating_sub(HISTORY)..];
+    let lines = title_lines(
+        wishes.iter().map(|w| w.title.as_str()),
+        &about,
+        TITLES_WISHED,
+    );
+    if !lines.is_empty() {
+        p.push_str(&format!(
+            "DESEADOS (aún no los tiene; no son de la biblioteca):\n{lines}\n"
+        ));
+    }
     if !recent.is_empty() {
         p.push_str(
             "\nCONVERSACIÓN ANTERIOR (solo para entender a qué se refiere: «apúntalo», «el segundo», «ese»):\n",
@@ -414,21 +551,23 @@ fn prompt(
 pub async fn interpret(
     http: &reqwest::Client,
     engine: &crate::ai::Engine,
-    kind: &str,
+    view: &View,
     message: &str,
     history: &[ChatMessage],
     library: &[GameView],
+    wishes: &[WishView],
     today: &str,
     sources: &Sources<'_>,
     prefs: &RecommendPrefs,
 ) -> AppResult<Vec<Action>> {
     let this_year = year_of(today);
-    let titles: Vec<&str> = library
-        .iter()
-        .filter(|g| g.kind == kind)
-        .map(|g| g.title.as_str())
-        .collect();
-    let status_values: Vec<&str> = statuses(kind).iter().map(|(s, _)| *s).chain([""]).collect();
+    // Los de todas las categorías: `fields_of` descarta el que no valga para la de cada acción.
+    let mut status_values: Vec<&str> = vec![""];
+    for (s, _) in kinds::ALL.iter().flat_map(|k| statuses(k)) {
+        if !status_values.contains(s) {
+            status_values.push(s);
+        }
+    }
     let text_list = json!({ "type": "array", "items": { "type": "string" } });
     let schema = json!({
         "type": "object",
@@ -438,7 +577,8 @@ pub async fn interpret(
                 "items": {
                     "type": "object",
                     "properties": {
-                        "action": { "type": "string", "enum": ["add", "update", "delete", "merge", "recommend", "answer"] },
+                        "kind": { "type": "string", "enum": ["juego", "serie", "pelicula", "todo"] },
+                        "action": { "type": "string", "enum": ["add", "update", "delete", "merge", "wish", "unwish", "buy", "recommend", "answer"] },
                         "title": { "type": "string" },
                         "into_title": { "type": "string" },
                         "status": { "type": "string", "enum": status_values },
@@ -459,7 +599,7 @@ pub async fn interpret(
                         "search_title": { "type": "string" },
                         "request": { "type": "string" },
                     },
-                    "required": ["action", "title"],
+                    "required": ["kind", "action", "title"],
                 }
             }
         },
@@ -468,7 +608,7 @@ pub async fn interpret(
     let text = engine
         .complete_json(
             http,
-            &prompt(kind, message, &titles, history, today),
+            &prompt(view, message, library, wishes, history, today),
             schema,
         )
         .await?;
@@ -478,37 +618,30 @@ pub async fn interpret(
     let mut out = Vec::new();
     for a in raw.actions {
         let request = a.request.trim().to_owned();
-        let mut action = resolve(kind, a, library, this_year);
+        let asked = Question::of(&a);
+        let mut action = resolve_any(a, view, library, wishes, this_year);
+        let kind = kinds::validate(&action.kind)?;
         if action.action == "answer" {
+            let system = match asked {
+                Question::Buy => crate::ollama::wishlist_prompt(library, wishes, today),
+                Question::Everything => crate::ollama::copilot_prompt_all(library, prefs),
+                Question::OneKind => crate::ollama::copilot_prompt(kind, library, prefs),
+            };
             // Se contesta con la pregunta tal cual y la conversación: el modelo de chat la entiende mejor.
             let mut chat = history[history.len().saturating_sub(HISTORY)..].to_vec();
             chat.push(ChatMessage {
                 role: "user".into(),
                 content: message.to_owned(),
             });
-            match engine
-                .chat(
-                    http,
-                    &crate::ollama::copilot_prompt(kind, library, prefs),
-                    &chat,
-                )
-                .await
-            {
+            match engine.chat(http, &system, &chat).await {
                 Ok(text) => {
-                    let (reply, titles) = split_titles(&text);
+                    let (reply, titles) = split_titles(&text, kind);
                     action.reply = Some(reply);
-                    // Lo que recomienda el chat se puede apuntar igual que una tarjeta, con su portada.
-                    let mut list = answer_recommendations(kind, &titles, library);
-                    // Juegos solo en IGDB; series y películas solo en TMDB (si no, un juego podría
-                    // llevarse la portada de una película del mismo nombre).
-                    if kind == kinds::GAME {
-                        if let Some(a) = &sources.igdb {
-                            igdb_media(http, a, &mut list).await;
-                        }
-                    } else if let Some(t) = &sources.tmdb {
-                        tmdb_media_all(http, t, kind, &mut list).await;
+                    // Los deseados ya están apuntados: no hay nada que ofrecer con «＋ Apuntar».
+                    if asked != Question::Buy {
+                        action.recommendations =
+                            answer_media(http, &titles, library, sources).await;
                     }
-                    action.recommendations = list;
                 }
                 Err(e) => action.error = Some(format!("no he podido contestar: {e}")),
             }
@@ -536,6 +669,230 @@ pub async fn interpret(
         out.push(action);
     }
     Ok(out)
+}
+
+/// Sobre qué hay que saber para contestar una pregunta.
+#[derive(Debug, Clone, Copy, PartialEq)]
+enum Question {
+    /// Una categoría de la biblioteca.
+    OneKind,
+    /// Juegos, series y películas a la vez.
+    Everything,
+    /// Qué comprar: los deseados y sus precios.
+    Buy,
+}
+
+impl Question {
+    fn of(a: &RawAction) -> Self {
+        match (a.action.as_str(), a.kind.as_str()) {
+            ("buy", _) => Question::Buy,
+            (_, "todo") => Question::Everything,
+            _ => Question::OneKind,
+        }
+    }
+}
+
+/// Lo que recomienda el chat se puede apuntar igual que una tarjeta, con su portada.
+async fn answer_media(
+    http: &reqwest::Client,
+    titles: &[(&'static str, String)],
+    library: &[GameView],
+    sources: &Sources<'_>,
+) -> Vec<Recommendation> {
+    let mut out = Vec::new();
+    for kind in kinds::ALL {
+        let own: Vec<String> = titles
+            .iter()
+            .filter(|(k, _)| k == kind)
+            .map(|(_, t)| t.clone())
+            .collect();
+        let mut list = answer_recommendations(kind, &own, library);
+        // Juegos solo en IGDB; series y películas solo en TMDB (si no, un juego podría
+        // llevarse la portada de una película del mismo nombre).
+        if *kind == kinds::GAME {
+            if let Some(a) = &sources.igdb {
+                igdb_media(http, a, &mut list).await;
+            }
+        } else if let Some(t) = &sources.tmdb {
+            tmdb_media_all(http, t, kind, &mut list).await;
+        }
+        out.append(&mut list);
+    }
+    out
+}
+
+/// Pone cada acción en su categoría y la localiza en la biblioteca o en los deseados.
+fn resolve_any(
+    mut a: RawAction,
+    view: &View,
+    library: &[GameView],
+    wishes: &[WishView],
+    this_year: i64,
+) -> Action {
+    let kind = kinds::validate(&a.kind)
+        .ok()
+        .or(view.kind())
+        .unwrap_or(kinds::GAME);
+    // «Algo para esta noche», sin decir qué: las tarjetas son de una sola categoría, así que se contesta charlando.
+    if a.action == "buy" || (a.action == "recommend" && a.kind == "todo") {
+        a.action = "answer".into();
+    }
+    // Las películas no tienen deseados: lo que quiere ver está en su Watchlist.
+    if a.action == "wish" && kind == kinds::MOVIE {
+        a.action = "add".into();
+    }
+    if matches!(a.action.as_str(), "wish" | "unwish") {
+        return resolve_wish(kind, &a, wishes);
+    }
+    let title = a.title.trim().to_owned();
+    let mut out = resolve(kind, a, library, this_year);
+    // Cambiar algo de otra categoría por parecerse el nombre sería peor que no hacerlo: solo se dice dónde está.
+    if out.target.is_none()
+        && matches!(out.action.as_str(), "update" | "delete" | "merge")
+        && let Some(e) = &mut out.error
+        && let Some(k) = kinds::ALL.iter().find(|k| {
+            **k != kind
+                && library
+                    .iter()
+                    .any(|g| g.kind == **k && normalize_title(&g.title) == normalize_title(&title))
+        })
+    {
+        e.push_str(&format!(" de {}, pero sí en {}", section(kind), section(k)));
+    }
+    out
+}
+
+/// Apuntar o quitar un deseado.
+fn resolve_wish(kind: &str, a: &RawAction, wishes: &[WishView]) -> Action {
+    let title = a.title.trim().to_owned();
+    let key = normalize_title(&title);
+    let list: Vec<&WishView> = wishes.iter().filter(|w| w.kind == kind).collect();
+    let found = list.iter().find(|w| normalize_title(&w.title) == key);
+    let all = fields_of(a, kind);
+    // De un deseado solo se guardan la consola y la nota.
+    let fields = Fields {
+        console: all.console.filter(|_| kind == kinds::GAME),
+        notes: text(&a.notes),
+        ..Default::default()
+    };
+    let mut out = Action::new(kind, &a.action, &title, fields);
+    if a.action == "wish" {
+        let extra: Vec<&str> = [&out.fields.console, &out.fields.notes]
+            .into_iter()
+            .flatten()
+            .map(String::as_str)
+            .collect();
+        out.summary = format!("Añadir «{title}» a deseados");
+        if !extra.is_empty() {
+            out.summary.push_str(&format!(": {}", extra.join(" · ")));
+        }
+        out.error = if key.is_empty() {
+            Some("falta el título".into())
+        } else {
+            found.map(|w| format!("«{}» ya está en tus deseados", w.title))
+        };
+        return out;
+    }
+    // Para quitar vale un trozo del nombre, si solo encaja con uno.
+    let partial: Vec<&&WishView> = list
+        .iter()
+        .filter(|w| !key.is_empty() && normalize_title(&w.title).contains(&key))
+        .collect();
+    let pick = found.or(match partial.as_slice() {
+        [one] => Some(*one),
+        _ => None,
+    });
+    out.summary = format!(
+        "Quitar «{}» de deseados",
+        pick.map(|w| w.title.as_str()).unwrap_or(&title)
+    );
+    match pick {
+        Some(w) => {
+            out.target = Some(ItemRef {
+                platform: w.platform.clone(),
+                external_id: w.external_id.clone(),
+                title: w.title.clone(),
+                completed_year: None,
+            })
+        }
+        None if partial.len() > 1 => {
+            out.error = Some(format!("«{title}» puede ser varios de tus deseados"))
+        }
+        None => out.error = Some(format!("no encuentro «{title}» en tus deseados")),
+    }
+    out
+}
+
+/// Añadir sin IA: si el modelo no contesta, «añade Celeste» (o «apunta la serie Dark») se entiende
+/// igual, para no quedarse sin poder apuntar nada. Como no entiende detalles («terminado en
+/// 2024»), siempre se confirma antes. `None` si el mensaje no es eso.
+pub fn plain_add(
+    message: &str,
+    view: &View,
+    library: &[GameView],
+    wishes: &[WishView],
+    why: &str,
+) -> Option<Action> {
+    let msg = message.trim().trim_end_matches(['.', '!']);
+    let (verb, rest) = msg.split_once(char::is_whitespace)?;
+    if !matches!(
+        normalize_title(verb).as_str(),
+        "anade" | "anadir" | "anademe" | "apunta" | "apuntame" | "agrega"
+    ) {
+        return None;
+    }
+    let mut rest = rest.trim();
+    // Compara sin mayúsculas pero corta el texto original: el título se guarda como lo ha escrito.
+    let starts = |t: &str, p: &str| t.get(..p.len()).is_some_and(|h| h.to_lowercase() == p);
+    let ends = |t: &str, p: &str| {
+        t.len() > p.len()
+            && t.get(t.len() - p.len()..)
+                .is_some_and(|h| h.to_lowercase() == p)
+    };
+    let mut action = "add";
+    for (end, does) in [
+        (" a mis deseados", "wish"),
+        (" a deseados", "wish"),
+        (" a mi biblioteca", "add"),
+        (" a la biblioteca", "add"),
+        (" a pendientes", "add"),
+    ] {
+        if ends(rest, end) {
+            rest = rest[..rest.len() - end.len()].trim();
+            action = does;
+            break;
+        }
+    }
+    let mut kind = view.kind();
+    for (start, k) in [
+        ("el juego ", kinds::GAME),
+        ("la serie ", kinds::SERIES),
+        ("la película ", kinds::MOVIE),
+        ("la pelicula ", kinds::MOVIE),
+        ("la peli ", kinds::MOVIE),
+    ] {
+        if starts(rest, start) {
+            rest = rest[start.len()..].trim();
+            kind = Some(k);
+            break;
+        }
+    }
+    let title = rest.trim_matches(['«', '»', '"', '“', '”', '\'']).trim();
+    // Con comas suelen venir más datos, que aquí se perderían.
+    if title.is_empty() || title.contains(',') {
+        return None;
+    }
+    let raw = serde_json::from_value(json!({
+        "kind": kind.unwrap_or(kinds::GAME), "action": action, "title": title
+    }))
+    .ok()?;
+    let mut out = resolve_any(raw, view, library, wishes, 0);
+    out.confirm = Some(format!(
+        "La IA no me ha contestado ({}), así que solo puedo apuntarlo tal cual, en {}.",
+        why.trim_end_matches('.'),
+        section(&out.kind)
+    ));
+    Some(out)
 }
 
 fn kind_words(kind: &str) -> (&'static str, &'static str) {
@@ -800,24 +1157,36 @@ async fn tmdb_media_all(
 }
 
 /// Los títulos que recomienda una respuesta del chat: el modelo los apunta al final en una línea
-/// «TÍTULOS: A | B». Devuelve la respuesta sin esa línea y los títulos, listos para «＋ Apuntar».
-fn split_titles(reply: &str) -> (String, Vec<String>) {
+/// «TÍTULOS: A | B» (o una por categoría: «TÍTULOS SERIES: A | B»). Devuelve la respuesta sin esas
+/// líneas y los títulos con su categoría, listos para «＋ Apuntar».
+fn split_titles(reply: &str, kind: &'static str) -> (String, Vec<(&'static str, String)>) {
     let mut text = Vec::new();
-    let mut titles: Vec<String> = Vec::new();
+    let mut titles: Vec<(&'static str, String)> = Vec::new();
     for line in reply.lines() {
         let t = line.trim().trim_matches(['*', '_']).trim();
         // Sin pasar el texto a mayúsculas: cambiaría su longitud («ß» → «SS») y los cortes.
-        match t.split_once(':') {
-            Some((head, rest)) if normalize_title(head) == "titulos" => {
+        let list = t.split_once(':').and_then(|(head, rest)| {
+            let of = match normalize_title(head).as_str() {
+                "titulos" => kind,
+                "titulos juegos" => kinds::GAME,
+                "titulos series" => kinds::SERIES,
+                "titulos peliculas" | "titulos pelis" => kinds::MOVIE,
+                _ => return None,
+            };
+            Some((of, rest))
+        });
+        match list {
+            Some((of, rest)) => {
                 for x in rest.trim_matches(['*', '_', ' ']).split('|') {
                     let x = x.trim().trim_matches(['«', '»', '"', '*']).trim();
                     let key = normalize_title(x);
-                    if !key.is_empty() && !titles.iter().any(|y| normalize_title(y) == key) {
-                        titles.push(x.to_owned());
+                    let repeated = |(k, y): &(&str, String)| *k == of && normalize_title(y) == key;
+                    if !key.is_empty() && !titles.iter().any(repeated) {
+                        titles.push((of, x.to_owned()));
                     }
                 }
             }
-            _ => text.push(line),
+            None => text.push(line),
         }
     }
     (text.join("\n").trim().to_owned(), titles)
@@ -1032,6 +1401,7 @@ fn parse_recommendations(
             .find(|g| !because_key.is_empty() && normalize_title(&g.title) == because_key)
             .map(|g| g.title.clone());
         out.push(Recommendation {
+            kind: kind.to_owned(),
             title,
             year: (r.year > 1800).then_some(r.year),
             reason: r.reason.trim().to_owned(),
@@ -1245,8 +1615,11 @@ fn item_ref(g: &GameView) -> ItemRef {
     }
 }
 
+fn text(s: &str) -> Option<String> {
+    Some(s.trim().to_owned()).filter(|s| !s.is_empty())
+}
+
 fn fields_of(a: &RawAction, kind: &str) -> Fields {
-    let text = |s: &str| Some(s.trim().to_owned()).filter(|s| !s.is_empty());
     let valid_status = statuses(kind).iter().any(|(s, _)| *s == a.status);
     Fields {
         status: valid_status.then(|| a.status.clone()),
@@ -1483,19 +1856,7 @@ fn resolve(kind: &str, mut a: RawAction, library: &[GameView], this_year: i64) -
             seasons_watched(&mut fields, a.completed_year, current, this_year);
         }
     }
-    let mut out = Action {
-        action: a.action.clone(),
-        title: title.clone(),
-        fields,
-        target: None,
-        into: None,
-        summary: String::new(),
-        error: None,
-        candidates: Vec::new(),
-        recommendations: Vec::new(),
-        reply: None,
-        meta_choices: Vec::new(),
-    };
+    let mut out = Action::new(kind, &a.action, &title, fields);
     let changes = describe(kind, &out.fields);
     let with_changes = |s: String| {
         if changes.is_empty() {
@@ -2016,7 +2377,9 @@ mod tests {
     #[test]
     fn chat_answers_bring_titles_to_note() {
         let reply = "Yo empezaría por:\n1. Dark: misterio.\n2. Alien: clásico.\n\n**TÍTULOS: Dark | «Alien» | Nope**";
-        let (text, titles) = split_titles(reply);
+        let (text, titles) = split_titles(reply, kinds::MOVIE);
+        assert!(titles.iter().all(|(k, _)| *k == kinds::MOVIE));
+        let titles: Vec<String> = titles.into_iter().map(|(_, t)| t).collect();
         assert_eq!(
             text,
             "Yo empezaría por:\n1. Dark: misterio.\n2. Alien: clásico."
@@ -2036,13 +2399,17 @@ mod tests {
         assert!(r[1].trailer_url.is_some());
         // Repetidos (aunque no vayan seguidos) fuera, y textos que cambian de longitud en mayúsculas
         // («ß» → «SS») sin romper nada.
-        let (_, t) = split_titles("Títulos: Straße der Ödnis | Dark | Ödland | dark");
+        let (_, t) = split_titles(
+            "Títulos: Straße der Ödnis | Dark | Ödland | dark",
+            kinds::SERIES,
+        );
+        let t: Vec<&str> = t.iter().map(|(_, t)| t.as_str()).collect();
         assert_eq!(t, ["Straße der Ödnis", "Dark", "Ödland"]);
-        let (text, t) = split_titles("Weißt du: ja\nTITULOS: Ä | B");
+        let (text, t) = split_titles("Weißt du: ja\nTITULOS: Ä | B", kinds::SERIES);
         assert_eq!((text.as_str(), t.len()), ("Weißt du: ja", 2));
         // Sin línea de títulos, la respuesta queda igual y no hay nada que apuntar.
         assert_eq!(
-            split_titles("Prueba con Hades."),
+            split_titles("Prueba con Hades.", kinds::GAME),
             ("Prueba con Hades.".into(), vec![])
         );
     }
@@ -2138,7 +2505,7 @@ mod tests {
 
     #[test]
     fn each_kind_only_sees_its_own_library() {
-        // El Copilot de cada categoría no mezcla temas: ni el prompt ni las recomendaciones ven las otras.
+        // Al hablar de una categoría no se mezclan temas: ni el prompt ni las recomendaciones ven las otras.
         let mut alien = g("propio_pelicula", "Alien");
         alien.status = Some("completado".into());
         let mut hades = g("steam", "Hades");
@@ -2167,6 +2534,191 @@ mod tests {
         assert!(r.iter().all(|x| x.because.is_none()));
     }
 
+    fn wish(platform: &str, title: &str) -> WishView {
+        WishView {
+            kind: kinds::kind_of(platform).into(),
+            platform: platform.into(),
+            external_id: title.into(),
+            title: title.into(),
+            added_at: None,
+            priority: None,
+            price: None,
+            original_price: None,
+            discount_pct: None,
+            cover_url: None,
+            store_url: None,
+            store_label: None,
+            console: None,
+            notes: None,
+            watch: None,
+            trailer_url: None,
+            release_date: None,
+            auto_release_date: None,
+            release_manual: false,
+            trailer_checked_at: None,
+            early_access: None,
+            deal: None,
+            on_steam: None,
+            modified_at: None,
+            meta: None,
+            hltb: None,
+        }
+    }
+
+    fn view(kind: &str) -> View {
+        View {
+            kind: Some(kind.into()),
+            tab: None,
+        }
+    }
+
+    fn raw_of(kind: &str, action: &str, title: &str) -> RawAction {
+        serde_json::from_value(json!({ "kind": kind, "action": action, "title": title })).unwrap()
+    }
+
+    #[test]
+    fn the_message_decides_the_category_not_the_view() {
+        // Mirando Juegos se puede cambiar una serie.
+        let mut a = raw_of("serie", "update", "Andor");
+        a.season = 2;
+        let r = resolve_any(a, &view(kinds::GAME), &lib(), &[], 2026);
+        assert_eq!((r.kind.as_str(), r.error), (kinds::SERIES, None));
+        assert_eq!(r.target.unwrap().platform, "manual_serie");
+        // Sin categoría, la de la pantalla; en el inicio, juegos.
+        let r = resolve_any(raw("add", "Dark"), &view(kinds::MOVIE), &lib(), &[], 2026);
+        assert_eq!(r.kind, kinds::MOVIE);
+        let r = resolve_any(raw("add", "Celeste"), &View::default(), &lib(), &[], 2026);
+        assert_eq!(r.kind, kinds::GAME);
+        // Con la categoría equivocada no toca el título de la otra, solo dice dónde está.
+        let r = resolve_any(
+            raw_of("juego", "delete", "Andor"),
+            &view(kinds::GAME),
+            &lib(),
+            &[],
+            2026,
+        );
+        assert!(r.target.is_none());
+        assert!(r.error.unwrap().ends_with("de Juegos, pero sí en Series"));
+        // «Todo» solo vale para preguntar: recomendar sin categoría se contesta charlando.
+        let a = raw_of("todo", "recommend", "");
+        assert_eq!(Question::of(&a), Question::Everything);
+        let r = resolve_any(a, &View::default(), &lib(), &[], 2026);
+        assert_eq!(r.action, "answer");
+    }
+
+    #[test]
+    fn one_prompt_for_the_whole_app() {
+        let wishes = [wish("steam", "Silent Hill f")];
+        let p = prompt(
+            &View {
+                kind: Some("serie".into()),
+                tab: Some("watchlist".into()),
+            },
+            "hola",
+            &lib(),
+            &wishes,
+            &[],
+            "2026-12-27",
+        );
+        assert!(p.contains("Ahora está mirando Series, en su Watchlist"));
+        assert!(p.contains("DE JUEGOS (kind = juego):\nHollow Knight: Silksong\n"));
+        assert!(p.contains("DE SERIES (kind = serie):\nAndor\n"));
+        assert!(
+            p.contains("DESEADOS (aún no los tiene; no son de la biblioteca):\nSilent Hill f\n")
+        );
+        let home = prompt(&View::default(), "hola", &lib(), &[], &[], "2026-12-27");
+        assert!(!home.contains("Ahora está mirando") && !home.contains("DESEADOS (aún"));
+    }
+
+    #[test]
+    fn mentioned_titles_always_fit_in_the_prompt() {
+        let many: Vec<String> = (0..50).map(|i| format!("Juego número {i}")).collect();
+        let titles = || many.iter().map(String::as_str).chain(["Hades"]);
+        let l = title_lines(titles(), "pon hades en pausa", 10);
+        assert!(l.starts_with("Hades\n"));
+        assert_eq!(l.lines().count(), 10);
+        // Si caben todos, en su orden.
+        assert!(title_lines(titles(), "hades", 100).ends_with("Hades\n"));
+    }
+
+    #[test]
+    fn wishes_are_added_and_removed() {
+        let wishes = [
+            wish("steam", "Silent Hill f"),
+            wish("propio_juego", "Metroid Prime 4"),
+            wish("propio_serie", "Silent Witness"),
+        ];
+        let run = |a: RawAction| resolve_any(a, &View::default(), &lib(), &wishes, 2026);
+        let mut a = raw_of("juego", "wish", "Celeste");
+        a.console = "Switch".into();
+        a.status = "completado".into();
+        let r = run(a);
+        assert_eq!(r.error, None);
+        assert_eq!(r.summary, "Añadir «Celeste» a deseados: Switch");
+        assert_eq!(r.fields.status, None);
+        assert!(
+            run(raw_of("juego", "wish", "silent hill F"))
+                .error
+                .is_some()
+        );
+        // Las películas no tienen deseados: van a su lista como pendientes.
+        let r = run(raw_of("pelicula", "wish", "Akira"));
+        assert_eq!(r.action, "add");
+        assert_eq!(r.fields.status.as_deref(), Some("sin_empezar"));
+
+        let r = run(raw_of("juego", "unwish", "Metroid"));
+        assert_eq!(r.target.unwrap().title, "Metroid Prime 4");
+        assert_eq!(r.summary, "Quitar «Metroid Prime 4» de deseados");
+        // Ni lo de otra categoría ni lo de la biblioteca.
+        assert!(
+            run(raw_of("juego", "unwish", "Silent Witness"))
+                .target
+                .is_none()
+        );
+        assert!(run(raw_of("juego", "unwish", "Tetris")).error.is_some());
+    }
+
+    #[test]
+    fn titles_of_each_category_in_one_answer() {
+        let reply = "Prueba esto.\nTÍTULOS JUEGOS: Celeste\nTÍTULOS SERIES: Dark | Andor\nTÍTULOS PELÍCULAS: Dark";
+        let (text, titles) = split_titles(reply, kinds::GAME);
+        assert_eq!(text, "Prueba esto.");
+        let t: Vec<(&str, &str)> = titles.iter().map(|(k, t)| (*k, t.as_str())).collect();
+        assert_eq!(
+            t,
+            [
+                ("juego", "Celeste"),
+                ("serie", "Dark"),
+                ("serie", "Andor"),
+                ("pelicula", "Dark")
+            ]
+        );
+    }
+
+    #[test]
+    fn adds_without_the_model() {
+        let add = |m: &str, v: &View| plain_add(m, v, &lib(), &[], "sin conexión.");
+        let r = add("Añade Celeste", &view(kinds::GAME)).unwrap();
+        assert_eq!((r.action.as_str(), r.title.as_str()), ("add", "Celeste"));
+        assert_eq!(r.fields.status.as_deref(), Some("sin_empezar"));
+        assert!(r.confirm.unwrap().contains("(sin conexión)"));
+        let r = add(
+            "apunta la serie «Dark» a mi biblioteca.",
+            &view(kinds::GAME),
+        )
+        .unwrap();
+        assert_eq!((r.kind.as_str(), r.title.as_str()), ("serie", "Dark"));
+        let r = add("añade Hollow Knight a deseados", &View::default()).unwrap();
+        assert_eq!(
+            (r.action.as_str(), r.title.as_str()),
+            ("wish", "Hollow Knight")
+        );
+        // Con más datos, o si no es añadir, no se inventa nada.
+        assert!(add("añade Celeste, terminado en 2024", &View::default()).is_none());
+        assert!(add("borra Tetris", &View::default()).is_none());
+        assert!(add("añade", &View::default()).is_none());
+    }
+
     #[test]
     fn answer_does_not_touch_the_library() {
         let r = resolve(kinds::GAME, raw("answer", "Tetris"), &lib(), 2026);
@@ -2182,13 +2734,22 @@ mod tests {
                 content: format!("mensaje {i}"),
             })
             .collect();
-        let p = prompt(kinds::GAME, "apúntalo", &["Tetris"], &history, "2026-12-27");
+        let p = prompt(
+            &View::default(),
+            "apúntalo",
+            &lib(),
+            &[],
+            &history,
+            "2026-12-27",
+        );
         assert!(p.contains("CONVERSACIÓN ANTERIOR"));
         assert!(!p.contains("mensaje 3\n"));
         assert!(p.contains("Mario: mensaje 4\n"));
         assert!(p.contains("Copilot: mensaje 11\n"));
         assert!(p.ends_with("MENSAJE DE MARIO:\napúntalo\n"));
-        assert!(!prompt(kinds::GAME, "hola", &[], &[], "2026-12-27").contains("CONVERSACIÓN"));
+        assert!(
+            !prompt(&View::default(), "hola", &[], &[], &[], "2026-12-27").contains("CONVERSACIÓN")
+        );
     }
 
     #[test]
@@ -2460,10 +3021,11 @@ mod tests {
         let actions = interpret(
             &reqwest::Client::new(),
             &engine,
-            kinds::GAME,
+            &View::default(),
             "añade Celeste al 100% en Switch y borra Tetris",
             &[],
             &lib(),
+            &[],
             "2026-12-27",
             &Sources::default(),
             &RecommendPrefs::default(),

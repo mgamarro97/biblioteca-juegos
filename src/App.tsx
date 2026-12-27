@@ -16,7 +16,6 @@ import {
   inWatchlist,
 } from "./api";
 import Library from "./components/Library";
-import BacklogChat, { CHAT_TEXT } from "./components/BacklogChat";
 import Copilot from "./components/Copilot";
 import { TopbarSlot } from "./components/Topbar";
 import Wishlist from "./components/Wishlist";
@@ -37,7 +36,6 @@ type Tab = "biblioteca" | "pendientes" | "deseados" | "watchlist";
 type Screen = "inicio" | "overview" | "categoria" | "ajustes";
 
 const KIND_KEY = "biblioteca.kind";
-const CHAT_KEY = "biblioteca.chatOpen";
 
 function savedKind(): Kind {
   try {
@@ -76,7 +74,7 @@ export default function App() {
   // Clave «categoría:pestaña» («juego:pendientes», «serie:watchlist»): solo la pestaña a la que se salta abre la ficha.
   const [openReq, setOpenReq] = useState<Record<string, { id: string }>>({});
   // Vistas ya abiertas: se quedan montadas (ocultas) para no perder lo que tenías abierto en cada
-  // categoría, la conversación de su Copilot ni una respuesta que esté llegando.
+  // categoría. El Copilot no va aquí: es uno solo, fuera de las vistas.
   const [opened, setOpened] = useState<Set<string>>(() => new Set());
   const setTab = (t: Tab) => {
     setHome(false);
@@ -86,22 +84,6 @@ export default function App() {
   const [wishes, setWishes] = useState<Wish[]>([]);
   const setError = useCallback((e: string) => notify("error", e), []);
   const [slot, setSlot] = useState<HTMLDivElement | null>(null);
-  const [chatOpen, setChatOpenState] = useState(() => {
-    try {
-      return localStorage.getItem(CHAT_KEY) !== "0";
-    } catch {
-      return true;
-    }
-  });
-
-  const setChatOpen = (open: boolean) => {
-    setChatOpenState(open);
-    try {
-      localStorage.setItem(CHAT_KEY, open ? "1" : "0");
-    } catch {
-      /* sin almacenamiento */
-    }
-  };
 
   const setKind = (k: Kind) => {
     setHome(false);
@@ -354,6 +336,7 @@ export default function App() {
         </div>
       )}
       <Toasts />
+      <div className="workspace">
       <main>
         {home && <Dashboard games={games} wishes={wishes} onOpen={openFromHome} onItemChanged={reloadOne} onError={setError} />}
         {overview && <Overview games={games} onOpen={openFromHome} onChanged={reload} onError={setError} />}
@@ -365,17 +348,14 @@ export default function App() {
             <Pane key={k} active={here}>
               {isOpened(k, "biblioteca") && (
                 <Pane active={tabOf(k) === "biblioteca"}>
-                  <div className="copilot-view">
-                    <Library
-                      kind={k}
-                      games={own}
-                      onChanged={reload}
-                      onItemChanged={reloadOne}
-                      onError={setError}
-                      openRequest={openReq[`${k}:biblioteca`] ?? null}
-                    />
-                    <Copilot kind={k} onChanged={reload} />
-                  </div>
+                  <Library
+                    kind={k}
+                    games={own}
+                    onChanged={reload}
+                    onItemChanged={reloadOne}
+                    onError={setError}
+                    openRequest={openReq[`${k}:biblioteca`] ?? null}
+                  />
                 </Pane>
               )}
               {hasPending(k) && isOpened(k, "pendientes") && (
@@ -406,20 +386,7 @@ export default function App() {
               )}
               {hasWish(k) && isOpened(k, "deseados") && (
                 <Pane active={tabOf(k) === "deseados"}>
-                  {k === "juego" ? (
-                    <div className={`backlog-view ${chatOpen ? "with-chat" : ""}`}>
-                      <Wishlist kind={k} wishes={ownWishes} games={own} onChanged={reload} onError={setError} />
-                      {chatOpen ? (
-                        <BacklogChat mode="deseados" onClose={() => setChatOpen(false)} />
-                      ) : (
-                        <button className="chat-open" onClick={() => setChatOpen(true)}>
-                          {CHAT_TEXT.deseados.open}
-                        </button>
-                      )}
-                    </div>
-                  ) : (
-                    <Wishlist kind={k} wishes={ownWishes} games={own} onChanged={reload} onError={setError} />
-                  )}
+                  <Wishlist kind={k} wishes={ownWishes} games={own} onChanged={reload} onError={setError} />
                 </Pane>
               )}
             </Pane>
@@ -434,6 +401,8 @@ export default function App() {
           />
         )}
       </main>
+      <Copilot view={inKind ? { kind, tab: activeTab } : null} inSettings={settings} onChanged={reload} />
+      </div>
     </div>
     </TopbarSlot.Provider>
   );

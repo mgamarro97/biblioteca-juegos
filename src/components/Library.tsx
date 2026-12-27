@@ -180,7 +180,8 @@ export default function Library({
     }
   };
 
-  const addForm = watchlist ? null : (
+  // Los juegos se añaden desde el Copilot.
+  const addForm = watchlist || isGame ? null : (
     <InTopbar>
       <PlusButton label={`Añadir ${one}`} active={adding != null} onClick={() => setAdding((a) => (a == null ? "" : null))} />
       {adding != null && (
@@ -639,7 +640,9 @@ export default function Library({
         <p>
           Importa tu Excel desde <strong>Ajustes</strong> (⚙ arriba a la
           derecha)
-          {isGame ? ", conecta Steam" : ""} o añade uno a mano con el + de arriba.
+          {isGame
+            ? ", conecta Steam o díselo al Copilot (Ctrl+K): «añade Celeste»."
+            : " o añade uno a mano con el + de arriba."}
         </p>
         {addForm}
       </div>

@@ -1161,8 +1161,7 @@ export default function SettingsView({ onChanged, onError, knownUpdate = null, f
 
       <Section id="ia" title="Inteligencia artificial" ok={aiOk} okText="Lista" badText={aiBad} open={openSet.has("ia")} onToggle={toggle}>
         <p className="hint">
-          Lo usan el chat del backlog, el asistente de la biblioteca, dónde ver
-          y los tráileres.
+          Lo usan el Copilot, dónde ver y los tráileres.
         </p>
         <div
           className="segmented"
@@ -1203,8 +1202,9 @@ export default function SettingsView({ onChanged, onError, knownUpdate = null, f
             </a>
             . Busca en Google por su cuenta, así que dónde ver y los tráileres
             no necesitan nada más. Se envían a Google tus mensajes y, para el
-            asistente y el chat, la lista de títulos de esa categoría; tu base
-            de datos sigue solo en este ordenador. En la UE, Google no usa estos
+            Copilot, la lista de títulos de tu biblioteca y de tus deseados (al
+            preguntarle, también estados, horas, etiquetas y notas); tu base de
+            datos sigue solo en este ordenador. En la UE, Google no usa estos
             datos para entrenar.
           </p>
           <label>
@@ -1372,7 +1372,7 @@ export default function SettingsView({ onChanged, onError, knownUpdate = null, f
 
       <Section id="recomendaciones" title="Recomendaciones" open={openSet.has("recomendaciones")} onToggle={toggle}>
         <p className="hint">
-          Para el Copilot de Juegos, Series y Pelis. De lo que aún no tienes te dice siempre dónde verlo o jugarlo, si
+          Para lo que te recomienda el Copilot. De lo que aún no tienes te dice siempre dónde verlo o jugarlo, si
           está en curso o terminado y si está en tu idioma o con subtítulos.
         </p>
         {settings && (
