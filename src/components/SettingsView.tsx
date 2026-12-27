@@ -26,6 +26,7 @@ import {
 import GeminiQuota from "./GeminiQuota";
 import { ChangeGroups, pendingChanges } from "./Changelog";
 import GitHubQuota from "./GitHubQuota";
+import SeasonImport from "./SeasonImport";
 import { PendingMetaList } from "./MetaCandidates";
 import { isPreview } from "../preview";
 import { notify } from "./Notice";
@@ -1147,6 +1148,15 @@ export default function SettingsView({ onChanged, onError, knownUpdate = null, f
             </table>
           </div>
         )}
+        <SeasonImport
+          disabled={!!busy}
+          onError={onError}
+          onDone={async (msg) => {
+            notify("ok", msg);
+            await onChanged();
+            await load();
+          }}
+        />
       </Section>
 
       <Section id="ia" title="Inteligencia artificial" ok={aiOk} okText="Lista" badText={aiBad} open={openSet.has("ia")} onToggle={toggle}>

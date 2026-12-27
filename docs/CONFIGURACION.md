@@ -246,6 +246,22 @@ Da igual el orden: si importas el Excel antes de conectar Steam, al sincronizar 
 de Steam mandan sobre las del Excel cuando la tienda tiene horas. Volver a importar sobrescribe estado, año y notas
 con lo que diga el Excel; las etiquetas no se tocan, y los años por temporada se suman a los que ya tuvieras.
 
+### Actualizar solo las temporadas vistas
+
+En la misma sección, **Actualizar las temporadas vistas → Elegir Excel y revisar** pone de golpe el año en que viste
+cada temporada. No cambia estados ni notas y no añade series; si ibas por detrás de una temporada ya vista, adelanta
+por dónde vas.
+
+- Solo cuentan las series y animes con color de fondo. Las casillas sin color (o en blanco) se ignoran.
+- En amarillo o naranja, la última temporada de la casilla no cuenta porque no la terminaste: «House S4-S5» en amarillo
+  apunta solo la S4.
+- Si la casilla no dice la temporada, se deduce cuando no hay duda: «Lupin» en 2022 y «Lupin S3» en 2023 son la T1 y la
+  T2 en 2022; si la serie tiene una sola temporada, es la T1. Si no, sale en **por revisar** para que la elijas.
+- Si el nombre no coincide con ninguna serie tuya, eliges a cuál corresponde o la dejas sin actualizar.
+- En las temporadas que dice el Excel mandan sus años. Para sumarlos a los que ya tuvieras, marca **Conservar también
+  los años que ya tuvieran esas temporadas**.
+- Antes de guardar, la app hace una copia de seguridad.
+
 ## 5. Buscar fichas y portadas
 
 Arriba a la izquierda eliges la categoría: **Juegos**, **Series** o **Películas**. Cada una tiene su biblioteca y sus

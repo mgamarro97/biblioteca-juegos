@@ -1,8 +1,8 @@
 // Modo vista previa: cuando la interfaz se abre en un navegador normal (fuera de la app),
 // los comandos se resuelven aquí con datos de ejemplo guardados en localStorage.
 // Sirve para enseñar y revisar la UI sin instalar nada.
-import type { Alert, AlertsConfig, AssistantAction, Game, GameMeta, GeminiUsage, ImportPreview, ImportSummary, Kind, MetaCandidates, OllamaStatus, PriceSync, SeasonYear, Settings, SyncResult, Tag, UpdateInfo, Wish } from "./api";
-import { airedSeasons, withSeasons } from "./api";
+import type { Alert, AlertsConfig, AssistantAction, Game, GameMeta, GeminiUsage, ImportPreview, ImportSummary, Kind, MetaCandidates, OllamaStatus, PriceSync, SeasonEntry, SeasonPreview, SeasonUpdate, SeasonYear, Settings, SyncResult, Tag, UpdateInfo, Wish } from "./api";
+import { airedSeasons, mergeSeasons, withSeasons } from "./api";
 import changelog from "../CHANGELOG.md?raw";
 
 const kindOf = (platform: string): Kind =>
@@ -853,6 +853,51 @@ export async function previewInvoke<T>(cmd: string, args: Args = {}): Promise<T>
       return onlyInApp("Importar el Excel") as Promise<T & ImportPreview>;
     case "apply_excel_import":
       return onlyInApp("Importar el Excel") as Promise<T & ImportSummary>;
+    case "preview_season_import": {
+      // Un Excel de ejemplo con cada caso: con cambios, deducida, sin temporada, sin encontrar y ya al día.
+      const series = s.games
+        .filter((g) => g.kind === "serie")
+        .sort((a, b) => a.title.localeCompare(b.title))
+        .map((g) => ({
+          platform: g.platform,
+          externalId: g.externalId,
+          title: g.title,
+          seasonYears: g.seasonYears ?? [],
+          aired: (g.episodes?.seasons ?? []).filter((x) => x.aired > 0).map((x) => x.number),
+        }));
+      const long = series.findIndex((x) => x.aired.length > 3);
+      const others = series.map((_, i) => i).filter((i) => i !== long);
+      const entry = (i: number, e: Partial<SeasonEntry>): SeasonEntry => ({
+        title: series[i].title,
+        seen: [],
+        guessed: [],
+        unclear: [],
+        target: i,
+        suggestions: [],
+        ...e,
+      });
+      const [a, b, c] = others;
+      return r({
+        series,
+        uncolored: 97,
+        entries: [
+          entry(long, { seen: seasonYears({ 2022: [1, 2], 2024: [3] }), guessed: seasonYears({ 2022: [1, 2] }) }),
+          entry(a, { unclear: [2023] }),
+          entry(b, { title: `${series[b].title.split(" ")[0]} (otro nombre)`, target: null, suggestions: [b], seen: seasonYears({ 2021: [1] }) }),
+          entry(c, { seen: series[c].seasonYears }),
+        ],
+      } satisfies SeasonPreview);
+    }
+    case "apply_season_import": {
+      const items = args.items as SeasonUpdate[];
+      for (const it of items)
+        await update({ platform: it.platform, externalId: it.externalId }, (g) => {
+          const years = mergeSeasons(g.seasonYears ?? [], it.seen, !!args.keep);
+          g.seasonYears = years;
+          g.completedYear = Math.max(...years.map((x) => x.year));
+        });
+      return r(items.length);
+    }
     case "sync_wishlists": {
       // Fechas inventadas a partir del título: en la app salen de la tienda de Steam o de la búsqueda web.
       await new Promise((ok) => setTimeout(ok, 400));

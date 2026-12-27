@@ -184,6 +184,14 @@ ol.hint.steps { margin: 4px 0 8px; padding-left: 20px; display: grid; gap: 4px; 
 .preview th { color: var(--muted); font-weight: normal; position: sticky; top: 0; background: var(--panel); }
 .preview details { margin: 8px 0; }
 .preview ul { max-height: 200px; overflow-y: auto; color: var(--muted); }
+.preview .si-table td { vertical-align: top; }
+.si-table select { max-width: 220px; }
+.preview .si-table { table-layout: fixed; }
+.si-table th:first-child { width: 32px; }
+.si-table select { width: 100%; }
+.section-body .si-year, .section-body .si-keep { display: flex; flex-direction: row; align-items: center; gap: 6px; margin-top: 4px; }
+.section-body .si-keep input { width: auto; }
+.si-off td:not(:first-child) { opacity: 0.45; }
 select {
   padding-right: 26px;
   background-image: linear-gradient(45deg, transparent 50%, var(--muted) 50%), linear-gradient(135deg, var(--muted) 50%, transparent 50%);
