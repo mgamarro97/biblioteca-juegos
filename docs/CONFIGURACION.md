@@ -281,7 +281,7 @@ Excel ni en ninguna tienda; lo añadido a mano se puede quitar desde su ficha.
 
 ## 6. Chat del backlog con Ollama
 
-El **✨ Copilot** de la Biblioteca te ayuda a elegir a qué jugar (o qué ver). Lo responde un modelo abierto (Qwen) que corre
+El **✨ Copilot**, el chat de la app, te ayuda a elegir a qué jugar (o qué ver). Lo responde un modelo abierto (Qwen) que corre
 en tu PC con [Ollama](https://ollama.com): es gratis y no envía nada a internet. El modelo recibe tus pendientes, los 40
 juegos a los que más has jugado, con sus géneros, etiquetas y notas, para conocer tus gustos, y la lista de lo que ya
 tienes en curso, en pausa, completado o abandonado, que nunca te recomienda. También puede proponerte juegos que aún no tienes.
@@ -290,12 +290,12 @@ tienes en curso, en pausa, completado o abandonado, que nunca te recomienda. Tam
    sistema y escucha en `http://localhost:11434`.
 2. En la app, ve a **Ajustes (⚙) → Inteligencia artificial** y pulsa **Descargar modelo**. Son varios GB, así que
    tarda unos minutos. También puedes hacerlo desde una terminal con `ollama pull qwen3.5:9b`.
-3. Abre el **Copilot** en la Biblioteca (Ctrl+K) y pregunta, por ejemplo, "Tengo un par de horas esta tarde, ¿a qué juego?".
+3. Abre el **Copilot** (Ctrl+K) y pregunta, por ejemplo, "Tengo un par de horas esta tarde, ¿a qué juego?".
 
 Las conversaciones se guardan en la base de datos de la app, en tu PC: siguen ahí al cerrar y volver a abrir, y la
-respuesta no se pierde aunque cambies de pestaña mientras piensa. **Empezar de cero** abre una conversación nueva y
-deja la anterior en **Anteriores**, desde donde puedes volver a ella o borrarla (🗑). Al modelo solo se le mandan los
-últimos 20 mensajes, para no gastar de más; en pantalla ves la conversación entera.
+respuesta no se pierde aunque cambies de pestaña mientras piensa. Hay una sola conversación para toda la app. **Empezar de cero** abre una conversación nueva y
+deja la anterior en **Anteriores**, desde donde puedes volver a ella o borrarla (🗑); ahí están también las de los chats
+de versiones anteriores. Al modelo solo se le mandan los últimos 8 mensajes, para no gastar de más; en pantalla ves la conversación entera.
 
 El modelo por defecto es `qwen3.5:9b`, que va bien con una gráfica de 8 GB o con 16 GB de RAM. Si tu PC va justo,
 escribe `qwen3.5:4b` en **Modelo**, guarda y descárgalo. Puedes usar cualquier otro modelo que tengas en Ollama.
@@ -349,16 +349,23 @@ de juegos, series y películas. El tráiler se elige en este orden:
   usa sola.
 - Las fechas futuras se resaltan ("Sale en marzo de 2027", "Se estrena el …").
 
-### Copilot de la biblioteca
+### Qué puede hacer el Copilot
 
-En **Biblioteca** (Juegos, Series y Películas) hay un panel **✨ Copilot** a la derecha; **Ctrl+K** lo abre y lo cierra
-y **Esc** lo oculta. Guarda la conversación mientras la app está abierta (**Empezar de cero** la borra), así que puedes
-seguir el hilo: «recomiéndame algo como Hades» y luego «apunta el segundo». Escribe lo que quieras y él lo convierte en
+A la derecha de cualquier pantalla está el panel **✨ Copilot**; **Ctrl+K** lo abre y lo cierra y **Esc** lo oculta. Es el
+mismo en toda la app: puedes hablarle de una serie mientras miras juegos, o de varias cosas a la vez («he visto Dune y me
+he pasado Celeste»). La categoría la saca de lo que escribes; si no queda claro (un título que es juego y serie), se fija
+en la pantalla en la que estás. Un icono (🎮 📺 🎬) te dice dónde ha hecho cada cambio. Guarda la conversación, así que
+puedes seguir el hilo: «recomiéndame algo como Hades» y luego «apunta el segundo». Escribe lo que quieras y él lo convierte en
 acciones o te contesta:
 
 - **Añadir:** "añade Celeste, terminado en 2024 al 100% en Switch, 30 h". Crea el título con esos datos y busca
   solo la ficha, la portada, dónde verlo, el tráiler y la fecha de salida. Si no dices el estado, lo saca de lo que
   cuentas: con año de terminado o «me lo pasé», completado; con capítulo u horas, en curso; sin nada, pendiente.
+  En Juegos es la forma de añadir a mano. Si la IA no contesta, "añade Celeste" o "apunta la serie Dark" funcionan
+  igual, sin más detalles, y te lo confirma antes.
+- **Deseados:** "añade Metroid Prime 4 a deseados en Switch" o "quita Elden Ring de deseados" (te lo confirma antes).
+  Para guardar también la tienda o el enlace, usa **Añadir a deseados**. Pregúntale "¿cuál me pillo?" o "tengo 20 €" y
+  mira precios, rebajas y si ya ha salido.
 - **Lo que has visto:** "he visto Dune", "anoche vi Akira", "terminé Andor el año pasado". La marca como vista o
   terminada y pone el año en que la viste, estuviera pendiente, en curso o sin apuntar. Si no dices cuándo, pone el año
   actual, salvo que ya tuviera uno guardado; si dices que fue hace mucho, deja el año vacío. Con los juegos, igual.
@@ -393,7 +400,8 @@ Si no quieres instalar Ollama, la app puede usar Gemini, el modelo de Google en 
 4. En **Versión del modelo** elige cuál usar. Los **Flash-Lite** son los recomendados: tienen más peticiones gratis al día.
 
 - Gemini busca en Google por su cuenta: dónde ver, tráileres y early access funcionan sin la clave de búsqueda de Ollama.
-- Se envían a Google tus mensajes y, para el asistente y el chat, la lista de títulos de esa categoría. La base de datos
+- Se envían a Google tus mensajes y, para el Copilot, la lista de títulos de tu biblioteca y tus deseados
+  (al preguntarle, también estados, horas, etiquetas y notas). La base de datos
   sigue solo en tu PC. En la UE, Google no usa estos datos para entrenar.
 - Si un día se agota el cupo gratuito, la app lo dice: prueba otro modelo o vuelve a Ollama con el mismo selector.
 

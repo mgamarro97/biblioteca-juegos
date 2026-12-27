@@ -24,6 +24,11 @@ Lo que ha ido cambiando en Media Tracker, de lo más nuevo a lo más antiguo.
 - Cada recomendación trae su **portada** y, si lo tiene, **▶ Ver tráiler** (de IGDB en juegos y de TMDB en series y pelis).
 - Lo que te recomienda el chat al preguntarle («¿a qué juego esta tarde?») también se puede **apuntar con un clic**. Lo apuntado es tuyo: sincronizar las tiendas no lo borra.
 - **Un Copilot para cada categoría**, con su propia conversación y abierto o cerrado por separado. Si le preguntas algo y te vas a otra, la respuesta te espera al volver.
+- **Un solo Copilot en toda la app**: el mismo chat te acompaña en Inicio, Juegos, Series, Pelis y Ajustes, con una única conversación que no se corta al cambiar de pantalla. Háblale de una serie aunque estés mirando juegos, o de varias cosas en el mismo mensaje.
+- El chat de Deseados se une al Copilot: pregúntale **cuál te pillas** desde cualquier pantalla, o pídele que apunte algo **en tus deseados** o lo quite.
+- La conversación con el Copilot **se guarda** al cerrar la app, y en **Anteriores** tienes todas, también las de los chats de antes.
+- Para **añadir un juego**, díselo al Copilot («añade Celeste»): sustituye al botón «Añadir juego». Si la IA no contesta, también puede añadirlo por su nombre.
+- El chat ya no enseña el nombre del modelo de IA.
 
 ### Panel de inicio
 - **Nueva pantalla de inicio** con lo que tienes entre manos: juegos en curso, capítulos por ver, series «Al día» y deseados en su precio más bajo.

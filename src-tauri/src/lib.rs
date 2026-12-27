@@ -1385,26 +1385,39 @@ async fn add_wish(
     url: Option<String>,
     notes: Option<String>,
 ) -> AppResult<()> {
-    let kind = kinds::validate(&kind)?;
-    let id = state.db.add_manual_wish(
-        kind,
+    create_wish(
+        &state,
+        kinds::validate(&kind)?,
         &title,
         console.as_deref(),
         store_label.as_deref(),
         url.as_deref(),
         notes.as_deref(),
-    )?;
+    )
+    .await
+}
+
+/// Guarda un deseado propio y le busca ficha y portada. Lo usan el formulario y el Copilot.
+async fn create_wish(
+    state: &AppState,
+    kind: &str,
+    title: &str,
+    console: Option<&str>,
+    store_label: Option<&str>,
+    url: Option<&str>,
+    notes: Option<&str>,
+) -> AppResult<()> {
+    let id = state
+        .db
+        .add_manual_wish(kind, title, console, store_label, url, notes)?;
     // Portada: IGDB o TMDB según el tipo; para juegos, si no, la tienda de Steam. Si falla no pasa nada.
     let title = title.trim();
-    let meta = find_meta(&state, kind, title, console.as_deref())
-        .await
-        .ok()
-        .flatten();
+    let meta = find_meta(state, kind, title, console).await.ok().flatten();
     if kind != kinds::GAME {
         let tmdb_id = meta.as_ref().map(|m| m.igdb_id);
         let year = meta.as_ref().and_then(|m| m.release_year);
         let _ = update_watch(
-            &state,
+            state,
             kind,
             kinds::own_platform(kind),
             &id,
@@ -2157,17 +2170,20 @@ async fn fill_missing_ratings(state: &AppState, kind: &str) -> AppResult<usize> 
 /// no vuelvan al sincronizar.
 #[tauri::command(async)]
 fn remove_wish(state: State<'_, AppState>, platform: String, external_id: String) -> AppResult<()> {
-    if kinds::is_local_platform(&platform) {
-        return state.db.remove_manual_wish(&platform, &external_id);
+    drop_wish(&state.db, &platform, &external_id)
+}
+
+fn drop_wish(db: &Db, platform: &str, external_id: &str) -> AppResult<()> {
+    if kinds::is_local_platform(platform) {
+        return db.remove_manual_wish(platform, external_id);
     }
-    let title = state
-        .db
+    let title = db
         .list_wishlist()?
         .into_iter()
         .find(|w| w.platform == platform && w.external_id == external_id)
         .map(|w| w.title)
-        .unwrap_or_else(|| external_id.clone());
-    state.db.hide(&platform, &external_id, &title, true)
+        .unwrap_or_else(|| external_id.to_owned());
+    db.hide(platform, external_id, &title, true)
 }
 
 /// Cambia el nombre de un título de la biblioteca (por ejemplo, al nombre oficial de su ficha).
@@ -3674,14 +3690,42 @@ async fn fetch_missing_trailers(
 #[tauri::command]
 async fn assistant_plan(
     state: State<'_, AppState>,
-    kind: String,
+    view: Option<assistant::View>,
     message: String,
     history: Option<Vec<ollama::ChatMessage>>,
 ) -> AppResult<Vec<assistant::Action>> {
-    let kind = kinds::validate(&kind)?;
     if message.trim().is_empty() {
         return Err(AppError::Invalid("Escribe qué quieres hacer".into()));
     }
+    let view = view.unwrap_or_default();
+    let library = state.db.list_games()?;
+    let wishes = state.db.list_wishlist()?;
+    match interpret_message(
+        &state,
+        &view,
+        &message,
+        &history.unwrap_or_default(),
+        &library,
+        &wishes,
+    )
+    .await
+    {
+        // Añadir algo por su nombre no puede depender de que haya IA: es la única forma de hacerlo en Juegos.
+        Err(e) => assistant::plain_add(&message, &view, &library, &wishes, &e.to_string())
+            .map(|a| vec![a])
+            .ok_or(e),
+        ok => ok,
+    }
+}
+
+async fn interpret_message(
+    state: &AppState,
+    view: &assistant::View,
+    message: &str,
+    history: &[ollama::ChatMessage],
+    library: &[GameView],
+    wishes: &[WishView],
+) -> AppResult<Vec<assistant::Action>> {
     let engine = engine(&state.db)?;
     let today = state.db.local_today()?;
     // Con IGDB configurado, las recomendaciones de juegos se ordenan por su nota de verdad.
@@ -3703,10 +3747,11 @@ async fn assistant_plan(
     let mut actions = assistant::interpret(
         &state.http,
         &engine,
-        kind,
+        view,
         message.trim(),
-        &history.unwrap_or_default(),
-        &state.db.list_games()?,
+        history,
+        library,
+        wishes,
         &today,
         &sources,
         &recommend_prefs(&state.db)?,
@@ -3720,8 +3765,13 @@ async fn assistant_plan(
             && a.error.is_none()
             && let Some(t) = &a.target
         {
-            a.meta_choices =
-                meta_choices(&state, kind, &t.title, a.fields.search_title.as_deref()).await;
+            a.meta_choices = meta_choices(
+                state,
+                kinds::validate(&a.kind)?,
+                &t.title,
+                a.fields.search_title.as_deref(),
+            )
+            .await;
         }
     }
     Ok(actions)
@@ -3864,11 +3914,8 @@ fn apply_fields(
     Ok(())
 }
 
-async fn apply_action(
-    state: &AppState,
-    kind: &str,
-    a: &assistant::Action,
-) -> AppResult<Option<String>> {
+async fn apply_action(state: &AppState, a: &assistant::Action) -> AppResult<Option<String>> {
+    let kind = kinds::validate(&a.kind)?;
     if let Some(e) = &a.error {
         return Err(AppError::Invalid(e.clone()));
     }
@@ -3931,6 +3978,24 @@ async fn apply_action(
                     .db
                     .hide(&t.platform, &t.external_id, &t.title, false)?;
             }
+            Ok(None)
+        }
+        "wish" => {
+            create_wish(
+                state,
+                kind,
+                &a.title,
+                a.fields.console.as_deref(),
+                None,
+                None,
+                a.fields.notes.as_deref(),
+            )
+            .await?;
+            Ok(None)
+        }
+        "unwish" => {
+            let t = target()?;
+            drop_wish(&state.db, &t.platform, &t.external_id)?;
             Ok(None)
         }
         "merge" => {
@@ -4013,13 +4078,11 @@ fn refresh_text(r: &RefreshReport) -> String {
 #[tauri::command]
 async fn assistant_apply(
     state: State<'_, AppState>,
-    kind: String,
     actions: Vec<assistant::Action>,
 ) -> AppResult<Vec<ActionResult>> {
-    let kind = kinds::validate(&kind)?;
     let mut out = Vec::new();
     for a in &actions {
-        let r = apply_action(&state, kind, a).await;
+        let r = apply_action(&state, a).await;
         out.push(match r {
             Ok(detail) => ActionResult {
                 summary: a.summary.clone(),
@@ -4097,85 +4160,13 @@ async fn install_update(app: tauri::AppHandle, state: State<'_, AppState>) -> Ap
     quit_now(&app)
 }
 
-/// Mensajes que se mandan al modelo: los últimos, para no gastar de más (el cupo de Gemini
-/// cuenta tokens) ni pasarse del contexto de un modelo local. En pantalla se ve todo.
-const CHAT_CONTEXT_MESSAGES: usize = 20;
-
-fn chat_context(history: &[ollama::ChatMessage]) -> &[ollama::ChatMessage] {
-    let mut from = history.len().saturating_sub(CHAT_CONTEXT_MESSAGES);
-    // Gemini quiere que la conversación empiece por el usuario.
-    while from < history.len() && history[from].role != "user" {
-        from += 1;
-    }
-    &history[from..]
-}
-
-fn chat_mode(mode: Option<String>) -> String {
-    match mode.as_deref() {
-        Some("deseados") => "deseados".into(),
-        _ => "backlog".into(),
-    }
-}
-
-#[derive(Serialize)]
-#[serde(rename_all = "camelCase")]
-struct ChatReply {
-    chat_id: i64,
-    reply: String,
-}
-
-/// Una vuelta del chat: guarda la pregunta, pide la respuesta y la guarda también. Se guarda aquí y
-/// no en la ventana para que la respuesta no se pierda si se cambia de pestaña mientras piensa.
-#[tauri::command]
-async fn backlog_chat(
-    state: State<'_, AppState>,
-    mode: Option<String>,
-    chat_id: Option<i64>,
-    content: String,
-) -> AppResult<ChatReply> {
-    let mode = chat_mode(mode);
-    let question = ollama::ChatMessage {
-        role: "user".into(),
-        content: content.trim().to_owned(),
-    };
-    let chat_id = state
-        .db
-        .append_chat_message(&mode, chat_id, &question, db::now())?;
-    let history = state.db.chat_messages(chat_id)?;
-    let engine = engine(&state.db)?;
-    let games = state.db.list_games()?;
-    // "deseados": ayuda a elegir qué comprar; si no, qué jugar del backlog.
-    let system = if mode == "deseados" {
-        let today = igdb::date_from_unix(db::now());
-        ollama::wishlist_prompt(&games, &state.db.list_wishlist()?, &today)
-    } else {
-        ollama::system_prompt(&games, &recommend_prefs(&state.db)?)
-    };
-    let reply = engine
-        .chat(&state.http, &system, chat_context(&history))
-        .await?;
-    let answer = ollama::ChatMessage {
-        role: "assistant".into(),
-        content: reply.clone(),
-    };
-    state
-        .db
-        .append_chat_message(&mode, Some(chat_id), &answer, db::now())?;
-    Ok(ChatReply { chat_id, reply })
-}
-
-/// Conversación de un chat: la indicada (y pasa a ser la de en curso) o, sin indicar, la de en curso.
+/// Conversación del Copilot: la indicada (y pasa a ser la de en curso) o, sin indicar, la de en curso.
 #[tauri::command(async)]
-fn chat_load(
-    state: State<'_, AppState>,
-    mode: Option<String>,
-    chat_id: Option<i64>,
-) -> AppResult<db::ChatThread> {
-    let mode = chat_mode(mode);
+fn chat_load(state: State<'_, AppState>, chat_id: Option<i64>) -> AppResult<db::ChatThread> {
     if let Some(id) = chat_id {
-        state.db.set_current_chat(&mode, Some(id))?;
+        state.db.set_current_chat(Some(id))?;
     }
-    let id = state.db.current_chat(&mode)?;
+    let id = state.db.current_chat()?;
     let messages = match id {
         Some(id) => state.db.chat_messages(id)?,
         None => Vec::new(),
@@ -4183,42 +4174,32 @@ fn chat_load(
     Ok(db::ChatThread { id, messages })
 }
 
+/// Guarda la conversación entera: cada turno es el JSON que pinta la ventana (con sus tarjetas y
+/// resultados), que cambia al confirmar o apuntar algo. Devuelve su id, nuevo si no tenía.
 #[tauri::command(async)]
-fn chat_list(state: State<'_, AppState>, mode: Option<String>) -> AppResult<Vec<db::ChatSummary>> {
-    state.db.list_chats(&chat_mode(mode))
+fn chat_save(
+    state: State<'_, AppState>,
+    chat_id: Option<i64>,
+    title: String,
+    turns: Vec<String>,
+) -> AppResult<i64> {
+    state.db.save_chat(chat_id, &title, &turns, db::now())
+}
+
+#[tauri::command(async)]
+fn chat_list(state: State<'_, AppState>) -> AppResult<Vec<db::ChatSummary>> {
+    state.db.list_chats()
 }
 
 /// «Empezar de cero»: la conversación actual se queda entre las anteriores.
 #[tauri::command(async)]
-fn chat_new(state: State<'_, AppState>, mode: Option<String>) -> AppResult<()> {
-    state.db.set_current_chat(&chat_mode(mode), None)
+fn chat_new(state: State<'_, AppState>) -> AppResult<()> {
+    state.db.set_current_chat(None)
 }
 
 #[tauri::command(async)]
-fn chat_delete(state: State<'_, AppState>, mode: Option<String>, chat_id: i64) -> AppResult<()> {
-    let mode = chat_mode(mode);
-    if state.db.current_chat(&mode)? == Some(chat_id) {
-        state.db.set_current_chat(&mode, None)?;
-    }
+fn chat_delete(state: State<'_, AppState>, chat_id: i64) -> AppResult<()> {
     state.db.delete_chat(chat_id)
-}
-
-/// Pasa a la base la conversación que guardaban versiones anteriores solo en la ventana.
-#[tauri::command(async)]
-fn chat_import(
-    state: State<'_, AppState>,
-    mode: Option<String>,
-    messages: Vec<ollama::ChatMessage>,
-) -> AppResult<db::ChatThread> {
-    let mode = chat_mode(mode);
-    if state.db.current_chat(&mode)?.is_none() {
-        let now = db::now();
-        let mut id = None;
-        for m in messages.iter().filter(|m| !m.content.trim().is_empty()) {
-            id = Some(state.db.append_chat_message(&mode, id, m, now)?);
-        }
-    }
-    chat_load(state, Some(mode), None)
 }
 
 #[tauri::command(async)]
@@ -4339,7 +4320,7 @@ pub fn run() {
             chat_list,
             chat_new,
             chat_delete,
-            chat_import,
+            chat_save,
             get_settings,
             get_home_hidden,
             set_home_hidden,
@@ -4424,7 +4405,6 @@ pub fn run() {
             ollama_status,
             save_ollama_settings,
             pull_ollama_model,
-            backlog_chat,
             save_ollama_search_key,
             find_trailer,
             set_trailer,
@@ -4528,21 +4508,6 @@ mod tests {
         // Nunca mirado primero; luego el que hace más tiempo. Ni el completo, ni lo mirado hace poco, ni otras tiendas.
         assert_eq!(early_access_due(&games, &checked, now, 10), ["6", "4", "2"]);
         assert_eq!(early_access_due(&games, &checked, now, 1), ["6"]);
-    }
-
-    #[test]
-    fn chat_context_keeps_last_messages_starting_with_user() {
-        let msgs: Vec<ollama::ChatMessage> = (0..25)
-            .map(|i| ollama::ChatMessage {
-                role: if i % 2 == 0 { "user" } else { "assistant" }.into(),
-                content: i.to_string(),
-            })
-            .collect();
-        let ctx = chat_context(&msgs);
-        // 25 - 20 = 5, que es del modelo: empieza en el 6, del usuario.
-        assert_eq!(ctx.len(), 19);
-        assert_eq!(ctx[0].content, "6");
-        assert_eq!(chat_context(&msgs[..3]).len(), 3);
     }
 
     #[test]
