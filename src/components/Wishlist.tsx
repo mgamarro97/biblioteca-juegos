@@ -171,7 +171,7 @@ export default function Wishlist({ kind, wishes, games, onChanged, onError }: Pr
     // Para ordenar por nota hace falta la ficha: se buscan las que faltan, una vez por sesión.
     if (s === "nota" && !metaFetched.has(kind) && wishes.some((w) => w.kind === kind && !w.meta)) loadMeta();
   };
-  const { visible, sentinel } = useIncremental(sorted);
+  const { visible, sentinel } = useIncremental(sorted, JSON.stringify([q, platform, extra, sort, reversed]));
 
   const run = async (f: () => Promise<string | void>) => {
     setBusy(true);

@@ -2,11 +2,14 @@ import { RefObject, useEffect, useRef, useState } from "react";
 
 /**
  * Pinta una lista larga por tandas: primero `step` elementos y otra tanda cada
- * vez que el final de la lista se acerca a la vista. Al cambiar la lista
- * (filtros, orden…) se vuelve a la primera tanda.
+ * vez que el final de la lista se acerca a la vista. Al cambiar `resetKey`
+ * (filtros, orden…) se vuelve a la primera tanda. No basta con que cambie la
+ * lista: editar un elemento también la cambia, y volver a la primera tanda
+ * acorta la página y hace perder el scroll.
  */
 export function useIncremental<T>(
   items: T[],
+  resetKey: string,
   step = 60,
   initial = step,
 ): { visible: T[]; count: number; sentinel: RefObject<HTMLDivElement | null> } {
@@ -21,7 +24,7 @@ export function useIncremental<T>(
       return;
     }
     setCount(step);
-  }, [items, step]);
+  }, [resetKey, step]);
 
   const more = count < items.length;
   useEffect(() => {
