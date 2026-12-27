@@ -2190,6 +2190,17 @@ fn delete_items(state: State<'_, AppState>, items: Vec<ItemKey>) -> AppResult<us
     remove_items(&state.db, &items)
 }
 
+/// Mete en la sublista de pendientes los juegos indicados, o los saca. Llegan todas las copias de cada
+/// juego (una por tienda), para que quitar la marca funcione esté en la que esté.
+#[tauri::command(async)]
+fn set_shortlisted(state: State<'_, AppState>, items: Vec<ItemKey>, on: bool) -> AppResult<()> {
+    let keys: Vec<(String, String)> = items
+        .into_iter()
+        .map(|k| (k.platform, k.external_id))
+        .collect();
+    state.db.set_shortlisted(&keys, on)
+}
+
 /// Lee la biblioteca una sola vez (no una por elemento) para sacar los títulos de los que se ocultan.
 fn remove_items(db: &Db, items: &[ItemKey]) -> AppResult<usize> {
     let titles: std::collections::HashMap<(String, String), String> = db
@@ -4296,6 +4307,7 @@ pub fn run() {
             add_item,
             delete_item,
             delete_items,
+            set_shortlisted,
             search_metadata,
             list_meta_candidates,
             dismiss_meta_candidates,

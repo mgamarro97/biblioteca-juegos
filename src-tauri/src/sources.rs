@@ -2,7 +2,7 @@
 //! sale una sola vez, con la suma de horas, y la ficha muestra el desglose por tienda.
 //! Los del Excel y los añadidos a mano no cuentan: sus datos ya se copian a la tienda al enlazar.
 
-use std::collections::HashMap;
+use std::collections::{HashMap, HashSet};
 
 use serde::{Deserialize, Serialize};
 
@@ -39,6 +39,8 @@ pub fn group(games: Vec<GameView>) -> Vec<GameView> {
     }
     let mut drop = vec![false; games.len()];
     let mut merged: HashMap<usize, Vec<Source>> = HashMap::new();
+    // Marcado en una tienda, marcado el juego: la que manda puede cambiar (al ponerle estado, por ejemplo).
+    let mut shortlisted: HashSet<usize> = HashSet::new();
     for idx in groups.into_values().filter(|v| v.len() > 1) {
         // Manda la que ya tiene estado; si no, la tienda con más prioridad.
         let primary = *idx
@@ -69,6 +71,9 @@ pub fn group(games: Vec<GameView>) -> Vec<GameView> {
             if *i != primary {
                 drop[*i] = true;
             }
+        }
+        if idx.iter().any(|i| games[*i].shortlisted) {
+            shortlisted.insert(primary);
         }
         merged.insert(primary, sources);
     }
@@ -116,6 +121,7 @@ pub fn group(games: Vec<GameView>) -> Vec<GameView> {
                 if let Some(ea) = early.remove(&i) {
                     g.early_access = ea;
                 }
+                g.shortlisted = shortlisted.contains(&i);
                 g.sources = sources;
             }
             g
@@ -151,6 +157,7 @@ pub(crate) mod tests {
             trailer_checked_at: None,
             early_access: None,
             excel_year: None,
+            shortlisted: false,
             modified_at: None,
             episodes: None,
             season_years: vec![],
@@ -185,6 +192,16 @@ pub(crate) mod tests {
             out.iter()
                 .any(|g| crate::kinds::is_excel_platform(&g.platform) && g.sources.is_empty())
         );
+    }
+
+    #[test]
+    fn la_sublista_vale_aunque_mande_otra_tienda() {
+        let mut epic = game("epic", "e1", "Hades", 0);
+        epic.shortlisted = true;
+        let out = group(vec![game("steam", "1", "Hades", 0), epic]);
+        assert_eq!(out.len(), 1);
+        assert_eq!(out[0].platform, "steam");
+        assert!(out[0].shortlisted);
     }
 
     #[test]

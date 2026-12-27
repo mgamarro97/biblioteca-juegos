@@ -19,9 +19,11 @@ import {
   statusesFor,
   statusLabel,
   openExternal,
+  inBacklog,
   installTarget,
   launchTarget,
   refreshText,
+  storeKeys,
   formatRating,
   Key,
   noteFinishedYear,
@@ -34,6 +36,7 @@ import { notify } from "./Notice";
 import RefreshButton, { RefreshIcon } from "./RefreshButton";
 import SeasonYears from "./SeasonYears";
 import WatchLine from "./WatchLine";
+import { BookmarkIcon } from "./Bookmark";
 
 interface Props {
   kind: Kind;
@@ -274,6 +277,16 @@ export default function GameDetail({ kind, game, onClose, onChanged, onItemChang
           onChanged={() => onItemChanged(k)}
           onError={onError}
         />
+        {inBacklog(game) && isGame && (
+          <button
+            className={`shortlist-btn ${game.shortlisted ? "on" : ""}`}
+            aria-pressed={!!game.shortlisted}
+            onClick={() => run(() => api.setShortlisted(storeKeys(game), !game.shortlisted))}
+            title={game.shortlisted ? "Quitar de Favoritos" : "Añadir a Favoritos, para verlo aparte en Pendientes"}
+          >
+            <BookmarkIcon on={!!game.shortlisted} /> {game.shortlisted ? "En Favoritos" : "Añadir a Favoritos"}
+          </button>
+        )}
       </div>
       {refreshing && <p className="hint">Buscando ficha, nota, portada, dónde verlo y tráiler. Puede tardar un poco.</p>}
       {refreshMsg && (

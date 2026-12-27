@@ -421,6 +421,13 @@ botón muestra cuántas siguen marcadas («3/7») cuando falta alguna.
 El desplegable **Más filtros** de juegos y deseados tiene **Ya a la venta**, **Early access** y **Aún no disponible**.
 En juegos tiene además **Instalados**.
 
+### Favoritos de Pendientes
+
+En **Juegos → Pendientes**, pasa el ratón por una tarjeta y pulsa el **marcador** de la esquina de la portada para
+añadirla a Favoritos (otra vez para quitarla). El botón **Favoritos**, junto a la búsqueda, enseña solo los marcados
+y se combina con el resto de filtros. También se añaden desde la ficha, o varios a la vez con **Seleccionar**. Un juego
+que deja de estar pendiente sale de esa lista; si vuelve a Pendientes, sigue marcado.
+
 ### Jugar a los juegos instalados
 
 La app mira qué juegos de **Steam** y **Epic** tienen instalados sus launchers en este equipo, sin conexión a internet:
