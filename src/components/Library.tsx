@@ -240,7 +240,7 @@ export default function Library({
   const [reversed, setReversed] = useRemembered<boolean>(mem("sortReversed"), false);
   // Nota mínima sobre 10 (0 = sin filtro). Lo que no tiene nota no pasa el filtro.
   const [minRating, setMinRating] = useRemembered<number>(mem("minRating"), 0);
-  // «Mi sublista»: solo los pendientes que has marcado.
+  // «A continuación»: solo los pendientes que has marcado.
   const [onlyShortlist, setOnlyShortlist] = useRemembered<boolean>(mem("shortlist"), false);
   const shortlistCount = useMemo(() => (pending ? games.filter((g) => g.shortlisted).length : 0), [games, pending]);
   // Mientras se filtra u ordena por nota, cada tarjeta la enseña.
@@ -544,7 +544,7 @@ export default function Library({
       await api.setShortlisted(pickedShown.flatMap(storeKeys), on);
       await onChanged();
       const what = n === 1 ? "1 juego" : `${n} juegos`;
-      notify("ok", on ? `${what} en Mi sublista.` : `${what} fuera de Mi sublista.`);
+      notify("ok", on ? `${what} en «A continuación».` : `${what} fuera de «A continuación».`);
     } catch (e) {
       onError(errorText(e));
     } finally {
@@ -658,7 +658,7 @@ export default function Library({
                 onClick={() => setOnlyShortlist(!onlyShortlist)}
                 title={onlyShortlist ? "Volver a ver todos los pendientes" : "Ver solo los juegos que has marcado"}
               >
-                <BookmarkIcon on={onlyShortlist} /> Mi sublista <span className="count">{shortlistCount}</span>
+                <BookmarkIcon on={onlyShortlist} /> A continuación <span className="count">{shortlistCount}</span>
               </button>
             )}
             {platforms.length > 1 && (
@@ -732,14 +732,14 @@ export default function Library({
         {pending && (
           <p className="hint">
             Juegos pendientes o en pausa, y los de tus tiendas sin estado ni horas. Al cambiarles el estado o
-            jugarlos, pasan a la Biblioteca. Con el marcador de cada portada los añades a <strong>Mi sublista</strong>.
+            jugarlos, pasan a la Biblioteca. Con el marcador de cada portada los añades a <strong>A continuación</strong>.
           </p>
         )}
         {pending && onlyShortlist && shown.length === 0 && (
           <p className="hint">
             {shortlistCount === 0
-              ? "Tu sublista está vacía. Vuelve a pulsar «Mi sublista» para ver todos los pendientes y marca los que quieras."
-              : "Ningún juego de tu sublista pasa los demás filtros."}
+              ? "No has marcado ningún juego todavía. Vuelve a pulsar «A continuación» para ver todos los pendientes y marca los que quieras."
+              : "Ninguno de los juegos que has marcado pasa los demás filtros."}
           </p>
         )}
         <p className="summary">
@@ -834,7 +834,7 @@ export default function Library({
             )}
             {pending && !confirmBulk && (
               <button onClick={shortlistPicked} disabled={pickedShown.length === 0 || removing || updating != null}>
-                {allShortlisted ? "Quitar de Mi sublista" : "Añadir a Mi sublista"}
+                {allShortlisted ? "Quitar de «A continuación»" : "Añadir a «A continuación»"}
               </button>
             )}
             {confirmBulk ? (
@@ -888,7 +888,7 @@ interface CardProps {
   /** Marcada en el modo de selección múltiple (undefined = no se está seleccionando). */
   picked?: boolean;
   onSelect: (id: string, e: React.MouseEvent) => void;
-  /** Solo en Pendientes: mete o saca el juego de «Mi sublista». */
+  /** Solo en Pendientes: mete o saca el juego de «A continuación». */
   onShortlist?: (g: Game) => Promise<void>;
   /** Juego instalado: botón ▶ Jugar al pasar el ratón. */
   onPlay?: (g: Game) => void;
@@ -926,8 +926,8 @@ const GameCard = memo(function GameCard({
       {onShortlist && (picked == null || g.shortlisted) && (
         <button
           className={`shortlist-mark ${g.shortlisted ? "on" : ""}`}
-          title={g.shortlisted ? "Quitar de Mi sublista" : "Añadir a Mi sublista"}
-          aria-label={`${g.shortlisted ? "Quitar de" : "Añadir a"} Mi sublista: ${g.title}`}
+          title={g.shortlisted ? "Quitar de «A continuación»" : "Añadir a «A continuación»"}
+          aria-label={`${g.shortlisted ? "Quitar de" : "Añadir a"} «A continuación»: ${g.title}`}
           aria-pressed={!!g.shortlisted}
           disabled={picked != null}
           onClick={() => onShortlist(g)}

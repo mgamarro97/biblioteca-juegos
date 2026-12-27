@@ -1,4 +1,4 @@
-/** Marcador de «Mi sublista»: relleno si el juego está en ella. */
+/** Marcador de «A continuación»: relleno si el juego está en ella. */
 export function BookmarkIcon({ on }: { on: boolean }) {
   return (
     <svg className="bookmark" viewBox="0 0 24 24" width="16" height="16" aria-hidden="true">

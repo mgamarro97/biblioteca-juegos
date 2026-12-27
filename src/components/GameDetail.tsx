@@ -277,9 +277,9 @@ export default function GameDetail({ kind, game, onClose, onChanged, onItemChang
             className={`shortlist-btn ${game.shortlisted ? "on" : ""}`}
             aria-pressed={!!game.shortlisted}
             onClick={() => run(() => api.setShortlisted(storeKeys(game), !game.shortlisted))}
-            title={game.shortlisted ? "Quitar de Mi sublista" : "Añadir a Mi sublista, para verlo aparte en Pendientes"}
+            title={game.shortlisted ? "Quitar de «A continuación»" : "Añadir a «A continuación», para verlo aparte en Pendientes"}
           >
-            <BookmarkIcon on={!!game.shortlisted} /> {game.shortlisted ? "En Mi sublista" : "Añadir a Mi sublista"}
+            <BookmarkIcon on={!!game.shortlisted} /> {game.shortlisted ? "En «A continuación»" : "Añadir a «A continuación»"}
           </button>
         )}
         <button
