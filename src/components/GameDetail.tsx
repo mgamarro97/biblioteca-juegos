@@ -312,32 +312,34 @@ export default function GameDetail({ kind, game, onClose, onChanged, onItemChang
       )}
 
       <DetailSection title="Tu progreso">
-      <label>
-        Estado
-        <select value={game.status ?? ""} onChange={(e) => changeStatus(e.target.value)}>
-          <option value="">Sin estado</option>
-          {statusesFor(kind).map((s) => (
-            <option key={s} value={s}>
-              {statusLabel(kind, s)}
-            </option>
-          ))}
-        </select>
-      </label>
-      {kind !== "serie" && (
-      <label>
-        {isGame ? "Año de completado" : "Vista en"}
-        <input
-          type="number"
-          min={1970}
-          max={2100}
-          placeholder="Ej. 2024"
-          value={year}
-          onChange={(e) => setYear(e.target.value)}
-          onBlur={saveYear}
-          onKeyDown={(e) => e.key === "Enter" && saveYear()}
-        />
-      </label>
-      )}
+      <div className="status-row">
+        <label>
+          Estado
+          <select value={game.status ?? ""} onChange={(e) => changeStatus(e.target.value)}>
+            <option value="">Sin estado</option>
+            {statusesFor(kind).map((s) => (
+              <option key={s} value={s}>
+                {statusLabel(kind, s)}
+              </option>
+            ))}
+          </select>
+        </label>
+        {kind !== "serie" && (
+        <label>
+          {isGame ? "Año de completado" : "Vista en"}
+          <input
+            type="number"
+            min={1970}
+            max={2100}
+            placeholder="Ej. 2024"
+            value={year}
+            onChange={(e) => setYear(e.target.value)}
+            onBlur={saveYear}
+            onKeyDown={(e) => e.key === "Enter" && saveYear()}
+          />
+        </label>
+        )}
+      </div>
       {isGame && (
       <label>
         Horas manuales
