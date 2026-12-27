@@ -21,6 +21,7 @@ use crate::error::AppResult;
 use crate::kinds;
 use crate::seasons::SeasonYear;
 use crate::xlsx::{Sheet, Value};
+use crate::year_log::YearLog;
 
 #[cfg(test)]
 pub const MANUAL_PLATFORM: &str = "manual";
@@ -147,6 +148,8 @@ pub fn parse_hours(v: Option<&Value>) -> Hours {
 #[derive(Debug, Clone)]
 struct ExcelRow {
     year: i32,
+    /// Fila de la hoja.
+    pos: i64,
     kind: &'static str,
     tag: Option<&'static str>,
     title: String,
@@ -156,6 +159,8 @@ struct ExcelRow {
     season: Option<i64>,
     /// Temporadas vistas ese año ("S2-S4" → 2, 3 y 4).
     seen: Vec<i64>,
+    /// Todas las que nombra la casilla, también la que se quedó a medias.
+    listed: Vec<i64>,
     episode: Option<i64>,
     warnings: Vec<String>,
 }
@@ -256,6 +261,7 @@ fn rows_from_sheet(sheet: &Sheet, current_year: i32) -> Vec<ExcelRow> {
             let mut warnings = Vec::new();
             let (mut season, mut episode) = (None, None);
             let mut seen: Vec<i64> = Vec::new();
+            let mut listed: Vec<i64> = Vec::new();
             let next = row.cell(col + 1).map(|c| &c.value);
             let (title, mut note, status, hours) = if kind == kinds::GAME {
                 let status = status_from_fill(a.fill);
@@ -318,6 +324,7 @@ fn rows_from_sheet(sheet: &Sheet, current_year: i32) -> Vec<ExcelRow> {
                     .as_deref()
                     .map(crate::seasons::parse_list)
                     .unwrap_or_default();
+                listed = seen.clone();
                 // Si no la terminó, la última de la fila no cuenta como vista.
                 match status {
                     Some("sin_empezar") => seen.clear(),
@@ -339,6 +346,7 @@ fn rows_from_sheet(sheet: &Sheet, current_year: i32) -> Vec<ExcelRow> {
             note = note.filter(|n| !n.is_empty());
             out.push(ExcelRow {
                 year,
+                pos: row.index as i64,
                 kind,
                 tag,
                 title,
@@ -347,6 +355,7 @@ fn rows_from_sheet(sheet: &Sheet, current_year: i32) -> Vec<ExcelRow> {
                 note,
                 season,
                 seen,
+                listed,
                 episode,
                 warnings,
             });
@@ -379,6 +388,9 @@ pub struct ImportEntry {
     pub season: Option<i64>,
     /// En qué año (hoja) se vio cada temporada.
     pub season_years: Vec<SeasonYear>,
+    /// Casillas con color, por años, para la pestaña «Por años».
+    #[serde(skip)]
+    pub year_log: Vec<YearLog>,
     pub episode: Option<i64>,
     pub matches: Vec<MatchRef>,
     pub warnings: Vec<String>,
@@ -394,6 +406,21 @@ pub struct ImportPreview {
 fn upgrade_to_100(note: &str) -> bool {
     let n = note.to_uppercase();
     n.contains("PLATINO") || n.contains("AL 100%") || n.contains("AL 120%") || n.contains("106%")
+}
+
+/// Lo sin color (o de un color que no se conoce) no cuenta como jugado o visto ese año.
+fn year_log_of(r: &ExcelRow) -> Option<YearLog> {
+    let status = r.status.filter(|s| *s != "sin_empezar")?;
+    let full = r.kind == kinds::GAME
+        && status == "completado"
+        && r.note.as_deref().is_some_and(upgrade_to_100);
+    Some(YearLog {
+        year: r.year as i64,
+        pos: r.pos,
+        status: if full { "completado_100" } else { status }.to_owned(),
+        minutes: r.hours.map(hours_to_minutes),
+        seasons: r.listed.clone(),
+    })
 }
 
 pub fn build_preview(sheets: &[Sheet], library: &[GameView]) -> ImportPreview {
@@ -494,6 +521,7 @@ pub fn build_preview_at(
                         })
                     })
                     .collect(),
+                year_log: rows.iter().filter_map(year_log_of).collect(),
                 episode,
                 matches,
                 warnings: rows.iter().flat_map(|r| r.warnings.clone()).collect(),
@@ -590,6 +618,9 @@ pub fn apply(db: &Db, preview: &ImportPreview) -> AppResult<ImportSummary> {
             if !e.season_years.is_empty() {
                 // Se suman a las que ya tuviera apuntadas a mano, sin quitar ninguna.
                 db.add_season_years(&platform, &id, &e.season_years)?;
+            }
+            if !e.year_log.is_empty() {
+                db.set_year_log(&platform, &id, &e.year_log)?;
             }
             if let Some(y) = e.years.iter().max() {
                 db.set_excel_year(&platform, &id, *y as i64)?;
@@ -804,6 +835,7 @@ mod tests {
             modified_at: None,
             episodes: None,
             season_years: vec![],
+            year_log: vec![],
             achievements: None,
             hltb: None,
             sources: Vec::new(),
