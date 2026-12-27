@@ -358,7 +358,8 @@ de juegos, series y películas. El tráiler se elige en este orden:
 
 ### Qué puede hacer el Copilot
 
-A la derecha de cualquier pantalla está el panel **✨ Copilot**; **Ctrl+K** lo abre y lo cierra y **Esc** lo oculta. Es el
+A la derecha de cualquier pantalla está el panel **✨ Copilot**; **Ctrl+K** lo abre y lo cierra y **Esc** lo oculta.
+Minimizado es un botón redondo abajo a la derecha: su aro gira mientras piensa y al lado sale la respuesta. Es el
 mismo en toda la app: puedes hablarle de una serie mientras miras juegos, o de varias cosas a la vez («he visto Dune y me
 he pasado Celeste»). La categoría la saca de lo que escribes; si no queda claro (un título que es juego y serie), se fija
 en la pantalla en la que estás. Un icono (🎮 📺 🎬) te dice dónde ha hecho cada cambio. Guarda la conversación, así que

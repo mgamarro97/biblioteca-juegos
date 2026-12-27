@@ -306,7 +306,7 @@ button.danger { border-color: #7a3a3a; color: #f0a0a0; align-self: flex-start; }
 .watch-line .sy-link::before { content: "· "; color: var(--muted); }
 .hint.small { font-size: 11px; }
 
-/* Copilot: un panel para toda la app, con su conversación. Cerrado, un botón en la esquina. */
+/* Copilot: un panel para toda la app, con su conversación. */
 .chat { width: 380px; flex-shrink: 0; display: flex; flex-direction: column; border-left: 1px solid var(--line); background: var(--panel); height: 100%; }
 .chat-head { display: flex; justify-content: space-between; align-items: center; padding: 12px 14px; border-bottom: 1px solid var(--line); }
 .chat-head > div:first-child { display: flex; flex-direction: column; gap: 2px; }
@@ -334,7 +334,6 @@ button.danger { border-color: #7a3a3a; color: #f0a0a0; align-self: flex-start; }
 .bubble.error { background: #4a2222; }
 .chat-input { display: flex; gap: 8px; padding: 10px 14px; border-top: 1px solid var(--line); align-items: flex-end; }
 .chat-input textarea { flex: 1; resize: none; }
-.chat-open { position: fixed; z-index: 40; left: 20px; bottom: 20px; border-radius: 20px; padding: 8px 16px; background: var(--accent); color: #0b1220; border-color: var(--accent); font-weight: 600; box-shadow: 0 4px 14px rgba(0,0,0,.4); }
 .ok-text { color: var(--ok); margin: 0; font-size: 13px; }
 
 /* Tráileres */
@@ -351,8 +350,27 @@ button.danger { border-color: #7a3a3a; color: #f0a0a0; align-self: flex-start; }
 
 /* Los avisos, a la izquierda del chat: encima tapaban «Enviar». */
 .app:has(.chat) .toasts { right: 400px; }
-/* En Ajustes la esquina izquierda es del índice. */
-.at-settings .chat-open { left: auto; right: 20px; }
+/* Copilot minimizado: aro con los colores de las tres categorías, fundidos (el violeta evita el gris entre rosa y turquesa). */
+.copilot-fab { position: fixed; right: 24px; bottom: 24px; z-index: 40; display: flex; align-items: center; gap: 12px; pointer-events: none; }
+.copilot-fab button { pointer-events: auto; }
+.fab { position: relative; width: 56px; height: 56px; padding: 0; border: none; border-radius: 50%; display: grid; place-items: center; background: var(--panel); box-shadow: 0 6px 20px rgba(0, 0, 0, .55); }
+.fab::before, .fab::after { content: ""; position: absolute; border-radius: 50%; }
+.fab::before { inset: 0; background: conic-gradient(from -60deg in oklab, #2dd4bf, #facc15, #f472b6, #a78bfa, #2dd4bf); animation: fab-spin 6s linear infinite paused; }
+.fab::after { inset: 3px; background: var(--panel); transition: background .15s; }
+.fab:hover::before { animation-play-state: running; }
+.fab:hover::after { background: var(--panel-2); }
+.fab.working::before { animation-duration: 1.4s; animation-play-state: running; }
+.fab svg { position: relative; z-index: 1; width: 26px; fill: #fff; }
+.fab-dot { position: absolute; z-index: 1; top: -3px; right: -3px; width: 16px; height: 16px; border-radius: 50%; background: #fff; border: 3px solid var(--bg); }
+.fab-peek { max-width: 320px; padding: 10px 14px; border-radius: 14px 14px 4px 14px; background: var(--panel-2); border: 1px solid var(--line); box-shadow: 0 6px 20px rgba(0, 0, 0, .45); text-align: left; line-height: 1.4; display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 3; overflow: hidden; }
+.fab-peek.thinking { color: var(--muted); font-style: italic; }
+@keyframes fab-spin { to { transform: rotate(1turn); } }
+@media (prefers-reduced-motion: reduce) { .fab::before, .fab.working::before { animation: none; } }
+/* No tapa la barra de «Seleccionar» ni los avisos, que salen en la misma esquina. */
+.app:has(.copilot-fab) .bulk-bar { padding-right: 96px; }
+.app:has(.bulk-bar) .copilot-fab { flex-direction: column; align-items: flex-end; }
+.app:has(.copilot-fab) .toasts { bottom: 96px; }
+.app:has(.bulk-bar):has(.copilot-fab) .toasts { bottom: 156px; }
 .copilot-turn { display: flex; flex-direction: column; gap: 6px; }
 .copilot .bubble.assistant { max-width: 100%; }
 .assistant-actions { margin: 0; padding: 0; list-style: none; display: flex; flex-direction: column; gap: 4px; }

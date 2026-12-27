@@ -29,6 +29,7 @@ import {
 } from "../copilot";
 import { useConversation } from "../hooks/useConversation";
 import ChatPast from "./ChatPast";
+import CopilotButton from "./CopilotButton";
 import CopilotRecs from "./CopilotRecs";
 import { notify } from "./Notice";
 
@@ -72,6 +73,15 @@ export default function Copilot({ view, inSettings, onChanged }: Props) {
   const wantsFocus = useRef(false);
   // Con algo en marcha no se cambia de conversación: el resultado acabaría en la que no es.
   const working = busy || turns.some((t) => Object.values(t.noted ?? {}).includes("busy"));
+
+  // Lo que termina con el chat minimizado queda sin leer hasta que lo abres.
+  const [unread, setUnread] = useState(false);
+  const wasWorking = useRef(false);
+  useEffect(() => {
+    if (open || working) setUnread(false);
+    else if (wasWorking.current) setUnread(true);
+    wasWorking.current = working;
+  }, [open, working]);
 
   const setOpen = (v: boolean | ((o: boolean) => boolean)) =>
     setOpenState((o) => {
@@ -270,13 +280,8 @@ export default function Copilot({ view, inSettings, onChanged }: Props) {
     }
   };
 
-  if (!open) {
-    return (
-      <button className="chat-open" onClick={() => setOpen(true)} title="Abrir el Copilot (Ctrl+K)">
-        ✨ Copilot
-      </button>
-    );
-  }
+  if (!open)
+    return <CopilotButton working={working} unread={unread} last={turns[turns.length - 1]} onOpen={() => setOpen(true)} />;
 
   const notReady = !google && status && (!status.reachable || !status.modelInstalled);
 

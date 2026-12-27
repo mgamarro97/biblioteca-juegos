@@ -140,6 +140,18 @@ function replyText(t: Turn): string {
   return parts.join("\n") || "No he entendido ninguna acción.";
 }
 
+/** Resumen de un turno para enseñarlo junto al chat minimizado; `waiting` si espera una respuesta del usuario. */
+export function peek(t: Turn): { text: string; waiting: boolean } {
+  if (t.pending || t.actions?.some(asking)) return { text: "❗ Necesito que me confirmes algo", waiting: true };
+  if (t.error) return { text: `⚠️ ${t.error}`, waiting: false };
+  const done = [...(t.results ?? []), ...Object.values(t.metaNote ?? {})];
+  if (done.length > 0) {
+    const more = done.length > 1 ? ` y ${done.length - 1} más` : "";
+    return { text: `${done.every((r) => r.ok) ? "✅" : "❌"} ${done[0].summary}${more}`, waiting: false };
+  }
+  return { text: replyText(t), waiting: false };
+}
+
 export function history(turns: Turn[]): ChatMessage[] {
   return turns.flatMap((t): ChatMessage[] =>
     t.actions || t.error
