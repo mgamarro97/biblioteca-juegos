@@ -10,6 +10,10 @@ No lanza ni instala juegos. Todo se guarda en local, en una base SQLite dentro d
 **Inicio**
 - Panel que se abre al arrancar (🏠 Inicio o **Ctrl+0**) con lo que tienes a medias: juegos **en curso** (horas y última partida), series con **capítulos ya emitidos por ver** (con su **+1**) y, con el mismo aspecto y la etiqueta «Al día», las que llevas al día con su próximo capítulo; y deseados en **mínimo histórico** o cerca según gg.deals. Al pulsar uno se abre su ficha; las ofertas abren su página de gg.deals. Al pasar el ratón por una fila puedes **sumar horas** de juego (escribes las horas, por ejemplo «1,5»; solo en juegos cuyas horas no vienen de una tienda) y **quitarla del panel**: ponerla en pausa, darla por abandonada o terminada, o solo ocultarla ahí («Volver a mostrar» la recupera). Las bajadas de precio de la campana 🔔 también abren gg.deals. Las cajas van en una cuadrícula de 2×2 (cada una ocupa un cuarto de la ventana, con sus filas en dos columnas y su propio desplazamiento); la cuarta es, **Próximos lanzamientos**: deseados, títulos de tu biblioteca y temporadas nuevas anunciadas de tus series que salen en los próximos 7, 14, 30, 60, 90 o 180 días (lo eliges en la propia caja), ordenados por fecha; los que solo tienen mes o año cuentan como el último día de ese mes o año (marzo de 2027 va detrás del 15 de marzo, y «2027» detrás de todo 2027), y solo salen si ese día cae dentro del rango elegido («2027» no aparece en los próximos 30 días aunque enero esté dentro). Se pueden **filtrar por tipo** (todo, juegos, series o películas, con cuántos hay de cada uno) y cada tarjeta lleva su tipo en una etiqueta y una franja del color de su categoría. En las ofertas de juegos, aquí y en Deseados, sale tachado el precio normal de Steam para compararlo.
 
+**Overview**
+- Todos los años en una pantalla (📊 Overview), con la misma idea que las hojas del Excel. A la izquierda, cada año con sus horas jugadas, cuántos juegos, pelis, series y animes tiene y un cuadrito de color por título; a la derecha, los títulos del año elegido en cuatro columnas, con el color de su estado, sus horas de ese año y sus temporadas. Al pulsar un título se abre su ficha.
+- **Leer años del Excel** guarda el estado y las horas de cada año sin tocar nada más. Lo posterior sale de la app: el año de completado, las temporadas vistas y, en lo que está en curso, la última partida. Las series con la etiqueta «anime» o de animación van en «Anime y dibujos». Lo pendiente y lo que está en pausa no sale, salvo en los años en que el Excel dice que lo jugaste.
+
 **Biblioteca**
 - Juegos, series y películas en una sola app, con un selector para cambiar de categoría.
 - Juegos de **Steam**, **Epic Games**, **PlayStation**, **Xbox**, **Nintendo Switch**, **EA App** y **Ubisoft Connect** con sus horas (un decimal). Si un juego está en varias tiendas sale una vez, con las horas sumadas y el desglose en la ficha, más los de tu **Excel** de seguimiento y los que añadas a mano con el botón **+**.
@@ -209,6 +213,10 @@ desaparece.
 Volver a importar sobrescribe estado, año y notas con lo que diga el Excel; las etiquetas no se tocan, y los años de
 cada temporada se suman a los que ya tuvieras.
 
+**Actualizar las temporadas vistas** (en la misma sección de Ajustes) pone de golpe el año en que viste cada temporada
+sin tocar estados ni notas, y sin añadir series. Solo cuentan las series y animes con color de fondo, y se revisa todo
+antes de guardar.
+
 ## Estructura
 
 ```
@@ -231,6 +239,7 @@ src-tauri/src/
   update.rs          actualizaciones desde GitHub Releases
   xlsx.rs            lector de .xlsx que también lee el color de las celdas
   import_excel.rs    traducción del Excel a estados, años y horas
+  season_import.rs   temporadas vistas de golpe desde el Excel
   covers.rs          búsqueda de portadas para juegos del Excel
   lib.rs             comandos que usa la interfaz
 ```

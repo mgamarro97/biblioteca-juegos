@@ -1,5 +1,5 @@
 //! Lo que dice el Excel de cada título en la hoja de cada año (color, horas y temporadas), para la
-//! pestaña «Por años». Va aparte de `user_data`, que solo guarda el total y el último estado.
+//! pestaña «Overview». Va aparte de `user_data`, que solo guarda el total y el último estado.
 
 use std::collections::{HashMap, HashSet};
 

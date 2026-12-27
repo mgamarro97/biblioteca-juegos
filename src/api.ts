@@ -144,12 +144,31 @@ export interface Game {
   episodes?: EpisodeGuide | null;
   /** En qué año se vio cada temporada (series). */
   seasonYears?: SeasonYear[];
+  /** Lo que dice el Excel de cada año (casillas con color). */
+  yearLog?: YearLog[];
   /** Logros conseguidos y totales (Steam). */
   achievements?: { unlocked: number; total: number } | null;
   /** Duración según HowLongToBeat (minutos). */
   hltb?: Hltb | null;
   /** Tiendas de las que viene este juego cuando está en varias (horas sumadas). */
   sources?: GameSource[];
+}
+
+/** Una casilla con color del Excel, en la hoja de un año. */
+export interface YearLog {
+  year: number;
+  /** Fila de la hoja. */
+  pos: number;
+  status: Status;
+  minutes: number | null;
+  /** Temporadas que nombra, también la que se dejó a medias. */
+  seasons: number[];
+}
+
+export interface YearLogSummary {
+  found: number;
+  /** Títulos del Excel que no están en la biblioteca. */
+  missing: string[];
 }
 
 /** Una temporada vista en un año. Si se ha vuelto a ver, está una vez por año. */
@@ -260,6 +279,20 @@ export function withSeasons(list: SeasonYear[], seasons: number[], year: number)
   const added = seasons.filter((n) => !list.some((s) => s.season === n && s.year === year));
   return sortSeasonYears([...list, ...added.map((season) => ({ season, year }))]);
 }
+
+/** Lo que queda al actualizar con el Excel: en las temporadas que nombra mandan sus años (o se suman, con `keep`). */
+export function mergeSeasons(current: SeasonYear[], seen: SeasonYear[], keep: boolean): SeasonYear[] {
+  const kept = current.filter((c) => keep || !seen.some((s) => s.season === c.season));
+  const added = seen.filter((s) => !kept.some((c) => c.season === s.season && c.year === s.year));
+  return sortSeasonYears([...kept, ...added]);
+}
+
+/** "T1 y T2 en 2023 · T3 en 2025". */
+export const seasonYearsText = (list: SeasonYear[]): string =>
+  [...new Set(list.map((s) => s.year))]
+    .sort((a, b) => a - b)
+    .map((y) => `${seasonNames(list.filter((s) => s.year === y).map((s) => s.season))} en ${y}`)
+    .join(" · ");
 
 /** Temporadas vistas enteras que aún no tienen año. */
 export function seasonsWithoutYear(g: Pick<Game, "status" | "season" | "episode" | "episodes">, list: SeasonYear[]): number[] {
@@ -651,6 +684,34 @@ export interface ImportPreview {
   entries: ImportEntry[];
 }
 
+/** Serie de la biblioteca a la que se le pueden apuntar temporadas desde el Excel. */
+export interface SeriesRef extends Key {
+  title: string;
+  seasonYears: SeasonYear[];
+  aired: number[];
+}
+
+export interface SeasonEntry {
+  title: string;
+  seen: SeasonYear[];
+  /** Las de `seen` que el Excel no dice y se han deducido. */
+  guessed: SeasonYear[];
+  /** Años en los que la vio sin que se sepa qué temporadas. */
+  unclear: number[];
+  /** Posición en `series`; null si no se ha encontrado. */
+  target: number | null;
+  suggestions: number[];
+}
+
+export interface SeasonPreview {
+  series: SeriesRef[];
+  entries: SeasonEntry[];
+  /** Filas sin color de fondo, que no se tienen en cuenta. */
+  uncolored: number;
+}
+
+export type SeasonUpdate = Key & { seen: SeasonYear[] };
+
 export interface ImportSummary {
   matched: number;
   manual: number;
@@ -908,6 +969,9 @@ export const api = {
   addTag: (k: Key, tag: string) => invoke<void>("add_tag", { ...k, tag }),
   removeTag: (k: Key, tag: string) => invoke<void>("remove_tag", { ...k, tag }),
   previewExcelImport: (path: string) => invoke<ImportPreview>("preview_excel_import", { path }),
+  previewSeasonImport: (path: string) => invoke<SeasonPreview>("preview_season_import", { path }),
+  applySeasonImport: (items: SeasonUpdate[], keep: boolean) => invoke<number>("apply_season_import", { items, keep }),
+  importYearLog: (path: string) => invoke<YearLogSummary>("import_year_log", { path }),
   applyExcelImport: (path: string) => invoke<ImportSummary>("apply_excel_import", { path }),
   syncWishlists: () => invoke<number>("sync_wishlists"),
   syncPrices: () => invoke<PriceSync>("sync_prices"),
@@ -1090,7 +1154,7 @@ export const INSTALLED_FILTER = "instalados";
 /** Copia de seguridad de la base (carpeta «copias» junto a los datos de la app). */
 export interface BackupInfo {
   file: string;
-  /** semanal, manual, antes-de-restaurar o version. */
+  /** semanal, manual, antes-de-restaurar, antes-del-excel o version. */
   kind: string;
   /** Versión que se iba a instalar, en las copias de tipo «version». */
   version: string | null;
@@ -1107,6 +1171,8 @@ export function backupReason(b: BackupInfo): string {
       return "Hecha a mano";
     case "antes-de-restaurar":
       return "Antes de restaurar otra";
+    case "antes-del-excel":
+      return "Antes de actualizar temporadas desde el Excel";
     case "version":
       return b.version ? `Antes de instalar la ${b.version}` : "Antes de una actualización";
     default:

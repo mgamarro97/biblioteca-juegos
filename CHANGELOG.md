@@ -36,6 +36,10 @@ Lo que ha ido cambiando en Media Tracker, de lo más nuevo a lo más antiguo.
 - En **Próximos lanzamientos**, lo que solo tiene mes o año ya no aparece si el final de ese mes o año queda fuera del rango elegido: «2027» no sale en los próximos 30 días.
 - En **Jugando ahora**, los juegos instalados de Steam y Epic tienen su botón **▶ Jugar** al pasar el ratón.
 
+### Overview
+- Nueva pestaña **Overview** con **todos tus años de un vistazo**, como en tu Excel: a la izquierda, las horas y lo que jugaste y viste cada año; a la derecha, los títulos del año que elijas, con el color de su estado.
+- Con **Leer años del Excel** recupera el estado y las **horas de cada año** de tus juegos, sin cambiar nada más de tu biblioteca.
+
 ### Avisos
 - **Campana de avisos** 🔔 junto a Ajustes: estrenos de tus deseados, capítulos nuevos y bajadas de precio.
 - Los avisos llegan también como **notificación de Windows**, aunque la app esté minimizada junto al reloj.
@@ -90,6 +94,7 @@ Lo que ha ido cambiando en Media Tracker, de lo más nuevo a lo más antiguo.
 - En las series, la ficha tiene una **línea de tiempo** con el **año en que viste cada temporada**: toca un año para marcar las suyas, añade o quita años y, si la has vuelto a ver, también queda apuntado. Sustituye a «Vista en».
 - Al terminar una temporada con el **+1**, se apunta sola en el año actual. Si a alguna le falta el año, la ficha te lo dice y se lo pones de un toque.
 - Los años por temporada que tenías en el Excel («Community S2-S4» en la hoja de 2024) ya salen en la línea de tiempo.
+- **Actualiza de golpe las temporadas vistas** desde tu Excel, en Ajustes → Importar desde Excel: solo cuentan las series con color de fondo, y ves cómo quedará cada una antes de guardar.
 - **Dónde verla** es ahora una sola línea bajo la descripción; al pasar el ratón ves el alquiler, la compra y de cuándo son los datos.
 - **Actualizar todo** pasa a ser un icono en la esquina de la ficha, junto a la X.
 - Las series ya no tienen la sección **Notas**. Lo que tuvieras escrito sigue guardado.

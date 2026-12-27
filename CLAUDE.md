@@ -36,6 +36,7 @@ src/                       React 19 + TypeScript + Vite
   App.tsx                  pestañas de categoría (Ctrl+1/2/3), pestañas de vista, ajustes
   components/
     Library.tsx            biblioteca, filtro «Pendientes» (antes Backlog), filtros, orden, secciones por año
+    Overview.tsx           pestaña Overview: todos los años y los títulos del elegido (reparto por años en src/years.ts)
     SeasonYears.tsx        línea de tiempo de la ficha: temporadas vistas cada año
     GameDetail.tsx         ficha por secciones (progreso, duración, dónde ver, tráiler, sobre, notas)
     Wishlist.tsx           deseados con precios de gg.deals
@@ -51,12 +52,14 @@ src-tauri/src/             Rust (Tauri 2, rusqlite, reqwest + rustls, tokio)
   kinds.rs                 tipos (juego/serie/pelicula) y plataformas locales (manual*, propio_*)
   sources.rs               junta un juego presente en varias tiendas (horas sumadas) al listar
   import_excel.rs, xlsx.rs importación del Excel por años y reconcile() (enlaza locales con tiendas)
+  season_import.rs         temporadas vistas de golpe desde el Excel (solo filas con color)
   steam.rs epic.rs psn.rs xbox.rs nintendo.rs   conectores de tiendas
   igdb.rs tmdb.rs          fichas y portadas
   ggdeals.rs               precios de deseados
   hltb.rs                  duración de HowLongToBeat (API no oficial)
   episodes.rs              guía de temporadas y capítulos
   seasons.rs               año en que se vio cada temporada (tabla season_years; completed_year = el más reciente)
+  year_log.rs              lo que dice el Excel de cada título en cada año (tabla year_log), para Overview
   ai.rs ollama.rs gemini.rs  modelo de IA (Ollama local o Gemini) y prompts del chat
   gemini_quota.rs          uso del plan gratuito de Gemini (contador local y límites de los 429)
   assistant.rs             Copilot: interpreta el mensaje (con historial), localiza títulos (find, similar, similarity)

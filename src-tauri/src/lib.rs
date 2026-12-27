@@ -22,6 +22,7 @@ mod nintendo;
 mod ollama;
 mod playing;
 mod psn;
+mod season_import;
 mod seasons;
 mod sources;
 mod steam;
@@ -1155,7 +1156,7 @@ fn apply_excel_import(
     Ok(summary)
 }
 
-/// Lee del Excel solo lo de cada año (color, horas y temporadas) para «Por años»; no cambia nada más.
+/// Lee del Excel solo lo de cada año (color, horas y temporadas) para «Overview»; no cambia nada más.
 #[tauri::command(async)]
 fn import_year_log(
     state: State<'_, AppState>,
@@ -1165,6 +1166,53 @@ fn import_year_log(
     let library = state.db.list_games()?;
     let preview = import_excel::build_preview(&sheets, &library);
     year_log::apply(&state.db, &preview, &library)
+}
+
+/// Qué temporadas vistas dice el Excel y a qué series de la biblioteca corresponden. No guarda nada.
+#[tauri::command(async)]
+fn preview_season_import(
+    state: State<'_, AppState>,
+    path: String,
+) -> AppResult<season_import::SeasonPreview> {
+    Ok(season_import::build_preview(
+        &read_excel(&path)?,
+        &state.db.list_games()?,
+        import_excel::current_year(),
+    ))
+}
+
+/// Apunta de golpe las temporadas vistas ya revisadas. Antes guarda una copia de la biblioteca.
+#[tauri::command]
+async fn apply_season_import(
+    app: tauri::AppHandle,
+    state: State<'_, AppState>,
+    items: Vec<season_import::SeasonUpdate>,
+    keep: bool,
+) -> AppResult<usize> {
+    let _sync = state.sync_lock.lock().await;
+    backup::create(&state.db, &backup::dir_of(&app)?, "antes-del-excel")?;
+    // Como al importar, el Excel no cuenta como modificación.
+    let before = state.db.modified_snapshot()?;
+    let done = apply_seasons(&state.db, &items, keep);
+    state.db.restore_modified(&before)?;
+    done
+}
+
+fn apply_seasons(db: &Db, items: &[season_import::SeasonUpdate], keep: bool) -> AppResult<usize> {
+    let mut done = 0;
+    for i in items {
+        // Puede haberse quitado de la biblioteca con la vista previa abierta.
+        let Some(g) = find_game(db, &i.platform, &i.external_id)? else {
+            continue;
+        };
+        let years = season_import::merge(&g.season_years, &i.seen, keep);
+        db.set_season_years(&i.platform, &i.external_id, &years)?;
+        let mut seasons: Vec<i64> = i.seen.iter().map(|s| s.season).collect();
+        seasons.sort_unstable();
+        reach_season(db, &i.platform, &i.external_id, &seasons)?;
+        done += 1;
+    }
+    Ok(done)
 }
 
 /// Sincroniza solo las listas de deseados de las tiendas conectadas.
@@ -4360,6 +4408,8 @@ pub fn run() {
             preview_excel_import,
             apply_excel_import,
             import_year_log,
+            preview_season_import,
+            apply_season_import,
             link_excel_games,
             sync_wishlists,
             add_wish,
@@ -4638,6 +4688,40 @@ mod tests {
         assert!(wants_watch(kinds::SERIES, Some("live_service")));
         assert!(wants_watch(kinds::SERIES, Some("al_dia")));
         assert!(!wants_watch(kinds::SERIES, Some("abandonado")));
+    }
+
+    #[test]
+    fn temporadas_vistas_desde_el_excel() {
+        let db = Db::open_in_memory().unwrap();
+        let (p, id) = db.add_own_item(kinds::SERIES, "The Bear").unwrap();
+        let guide = episodes::EpisodeGuide {
+            seasons: [(1, 8), (2, 10), (3, 10)]
+                .map(|(number, n)| episodes::SeasonInfo {
+                    number,
+                    episodes: n,
+                    aired: n,
+                })
+                .to_vec(),
+            ..Default::default()
+        };
+        db.set_episodes(&p, &id, &guide).unwrap();
+        db.set_status(&p, &id, Some("sin_empezar")).unwrap();
+        let sy = |season, year| seasons::SeasonYear { season, year };
+        db.set_season_years(&p, &id, &[sy(1, 2020), sy(3, 2025)])
+            .unwrap();
+        let update = |external_id: &str| season_import::SeasonUpdate {
+            platform: p.clone(),
+            external_id: external_id.into(),
+            seen: vec![sy(1, 2023), sy(2, 2023)],
+        };
+        // La que ya no está en la biblioteca se salta sin fallar.
+        let items = [update(&id), update("no-existe")];
+        assert_eq!(apply_seasons(&db, &items, false).unwrap(), 1);
+        let g = find_game(&db, &p, &id).unwrap().unwrap();
+        assert_eq!(g.season_years, vec![sy(1, 2023), sy(2, 2023), sy(3, 2025)]);
+        assert_eq!((g.season, g.episode), (Some(2), Some(10)));
+        // Solo toca las temporadas: el estado sigue igual.
+        assert_eq!(g.status.as_deref(), Some("sin_empezar"));
     }
 
     #[test]

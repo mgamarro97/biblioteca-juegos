@@ -146,19 +146,19 @@ pub fn parse_hours(v: Option<&Value>) -> Hours {
 }
 
 #[derive(Debug, Clone)]
-struct ExcelRow {
-    year: i32,
+pub struct ExcelRow {
+    pub year: i32,
     /// Fila de la hoja.
     pos: i64,
-    kind: &'static str,
+    pub kind: &'static str,
     tag: Option<&'static str>,
-    title: String,
+    pub title: String,
     hours: Option<f64>,
-    status: Option<&'static str>,
+    pub status: Option<&'static str>,
     note: Option<String>,
-    season: Option<i64>,
+    pub season: Option<i64>,
     /// Temporadas vistas ese año ("S2-S4" → 2, 3 y 4).
-    seen: Vec<i64>,
+    pub seen: Vec<i64>,
     /// Todas las que nombra la casilla, también la que se quedó a medias.
     listed: Vec<i64>,
     episode: Option<i64>,
@@ -241,7 +241,7 @@ pub fn episode_from_text(text: &str) -> Option<i64> {
     digits.parse().ok()
 }
 
-fn rows_from_sheet(sheet: &Sheet, current_year: i32) -> Vec<ExcelRow> {
+pub fn rows_from_sheet(sheet: &Sheet, current_year: i32) -> Vec<ExcelRow> {
     let Some(year) = is_year_sheet(&sheet.name) else {
         return Vec::new();
     };
@@ -388,7 +388,7 @@ pub struct ImportEntry {
     pub season: Option<i64>,
     /// En qué año (hoja) se vio cada temporada.
     pub season_years: Vec<SeasonYear>,
-    /// Casillas con color, por años, para la pestaña «Por años».
+    /// Casillas con color, por años, para la pestaña «Overview».
     #[serde(skip)]
     pub year_log: Vec<YearLog>,
     pub episode: Option<i64>,
