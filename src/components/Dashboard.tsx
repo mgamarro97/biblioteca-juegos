@@ -1,4 +1,5 @@
 import { useCallback, useEffect, useLayoutEffect, useRef, useState } from "react";
+import { EndlessMark } from "./Endless";
 import {
   announcedLabel,
   announcedSeason,
@@ -232,12 +233,14 @@ export default function Dashboard({ games, wishes, onOpen, onItemChanged, onErro
     }
   };
 
-  // Los pozos de horas no se terminan nunca: tenerlos instalados es la señal de que se siguen jugando.
+  // Los juegos sin final no se terminan nunca: tenerlos instalados es la señal de que se siguen jugando,
+  // aunque estén completados. Aparcarlos o dejarlos los saca igual que a los demás.
+  const parked: (Status | null)[] = ["sin_empezar", "en_pausa", "abandonado"];
   const playingAll = games
     .filter(
       (g) =>
         g.kind === "juego" &&
-        (g.status === "jugando" || (g.status === "live_service" && launchTarget(g, installed) != null)),
+        (g.endless ? !parked.includes(g.status) && launchTarget(g, installed) != null : g.status === "jugando"),
     )
     .sort((a, b) => lastPlayedKey(b) - lastPlayedKey(a));
   const playing = playingAll.filter((g) => !hidden.has(keyOf(g)));
@@ -705,7 +708,10 @@ function PlayingCard({
           <CoverRating {...ratingOf(g)} />
         </span>
         <div className="dash-body">
-          <span className="title" title={g.title}>{g.title}</span>
+          <span className="title" title={g.title}>
+            {g.endless && <EndlessMark />}
+            {g.title}
+          </span>
           <span className="meta">
             {sourceLabel(g)} · {formatHours(minutes)}
             {last ? ` · ${last}` : ""}

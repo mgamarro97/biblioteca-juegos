@@ -25,23 +25,24 @@ pub const STATUSES: &[&str] = &[
     "completado",
     "completado_100",
     "abandonado",
-    "live_service",
+    LIVE_SERVICE,
     // Solo series: al día con lo emitido, a la espera de capítulos nuevos.
     "al_dia",
 ];
 
-/// Las series ya no tienen «En emisión»: lo que estaba así (o llega así del Excel) cuenta como
-/// «Viendo». Se corrige al leer y al guardar, sin tocar lo ya guardado.
-fn status_for(platform: &str, status: Option<String>) -> Option<String> {
-    match status {
-        Some(s)
-            if s == "live_service" && crate::kinds::kind_of(platform) == crate::kinds::SERIES =>
-        {
-            Some("jugando".to_owned())
+/// `live_service` ya no es un estado: en juegos era «Pozo de horas» (ahora la marca «Sin final», en la
+/// tabla `endless`) y en series «En emisión», que cuenta como «Viendo». Solo lo usa el azul claro del Excel.
+fn status_for(status: Option<String>) -> Option<String> {
+    status.map(|s| {
+        if s == LIVE_SERVICE {
+            "jugando".to_owned()
+        } else {
+            s
         }
-        other => other,
-    }
+    })
 }
+
+pub const LIVE_SERVICE: &str = "live_service";
 
 const SCHEMA: &str = r#"
 CREATE TABLE IF NOT EXISTS games (
@@ -302,6 +303,20 @@ CREATE TABLE IF NOT EXISTS shortlist (
     external_id TEXT NOT NULL,
     PRIMARY KEY (platform, external_id)
 );
+-- Juegos «Sin final» (estar en la tabla = marcado): no se acaban nunca, tengan el estado que tengan.
+CREATE TABLE IF NOT EXISTS endless (
+    platform    TEXT NOT NULL,
+    external_id TEXT NOT NULL,
+    PRIMARY KEY (platform, external_id)
+);
+CREATE TRIGGER IF NOT EXISTS modified_endless_ins AFTER INSERT ON endless BEGIN
+    INSERT INTO modified VALUES (new.platform, new.external_id, CAST(strftime('%s','now') AS INTEGER))
+        ON CONFLICT(platform, external_id) DO UPDATE SET at = excluded.at;
+END;
+CREATE TRIGGER IF NOT EXISTS modified_endless_del AFTER DELETE ON endless BEGIN
+    INSERT INTO modified VALUES (old.platform, old.external_id, CAST(strftime('%s','now') AS INTEGER))
+        ON CONFLICT(platform, external_id) DO UPDATE SET at = excluded.at;
+END;
 -- Fechas de estreno puestas por el usuario. Van aparte de `trailer`, `game_meta` y `episodes`, que se
 -- reescriben al actualizar. season = 0: estreno del título; si no, el de esa temporada de la serie.
 CREATE TABLE IF NOT EXISTS manual_dates (
@@ -416,6 +431,9 @@ pub struct GameView {
     /// En la sublista de pendientes del usuario.
     #[serde(default)]
     pub shortlisted: bool,
+    /// «Sin final»: no se acaba nunca, esté en el estado que esté. Solo juegos.
+    #[serde(default)]
+    pub endless: bool,
     pub meta: Option<GameMeta>,
     pub watch: Option<WatchInfo>,
     /// Tráiler de YouTube (https://www.youtube.com/watch?v=…).
@@ -664,7 +682,63 @@ fn migrate(conn: &Connection) -> AppResult<()> {
     season_years_from_notes(conn)?;
     drop_planned_seasons(conn)?;
     title_years_from_log(conn)?;
-    series_wishes_to_library(conn)
+    series_wishes_to_library(conn)?;
+    endless_from_status(conn)
+}
+
+/// Una sola vez: «Pozo de horas» era un estado y ahora es la marca «Sin final». Los juegos que estaban así
+/// quedan marcados y sin estado: no se guarda cuál tenían antes, y no se inventa. No cuenta como modificación.
+fn endless_from_status(conn: &Connection) -> AppResult<()> {
+    const DONE: &str = "endless_from_status";
+    let done: bool = conn.query_row(
+        "SELECT EXISTS (SELECT 1 FROM settings WHERE key = ?1)",
+        params![DONE],
+        |r| r.get(0),
+    )?;
+    if done {
+        return Ok(());
+    }
+    let tx = conn.unchecked_transaction()?;
+    let games = tx
+        .prepare(
+            "SELECT u.platform, u.external_id, m.at FROM user_data u
+             LEFT JOIN modified m ON m.platform = u.platform AND m.external_id = u.external_id
+             WHERE u.status = ?1",
+        )?
+        .query_map(params![LIVE_SERVICE], |r| {
+            Ok((r.get(0)?, r.get(1)?, r.get(2)?))
+        })?
+        .collect::<Result<Vec<(String, String, Option<i64>)>, _>>()?;
+    for (platform, id, at) in games {
+        if crate::kinds::kind_of(&platform) != crate::kinds::GAME {
+            continue;
+        }
+        tx.execute(
+            "INSERT OR IGNORE INTO endless (platform, external_id) VALUES (?1, ?2)",
+            params![platform, id],
+        )?;
+        tx.execute(
+            "UPDATE user_data SET status = NULL WHERE platform = ?1 AND external_id = ?2",
+            params![platform, id],
+        )?;
+        // Los triggers acaban de poner la fecha de hoy: vuelve la que tenía.
+        match at {
+            Some(at) => tx.execute(
+                "UPDATE modified SET at = ?3 WHERE platform = ?1 AND external_id = ?2",
+                params![platform, id, at],
+            )?,
+            None => tx.execute(
+                "DELETE FROM modified WHERE platform = ?1 AND external_id = ?2",
+                params![platform, id],
+            )?,
+        };
+    }
+    tx.execute(
+        "INSERT INTO settings (key, value) VALUES (?1, '1')",
+        params![DONE],
+    )?;
+    tx.commit()?;
+    Ok(())
 }
 
 /// Una sola vez: los años terminados que ya se habían leído del Excel pasan a la ficha.
@@ -1230,7 +1304,8 @@ impl Db {
                     (SELECT group_concat(ty.year) FROM title_years ty
                       WHERE ty.platform = g.platform AND ty.external_id = g.external_id),
                     (SELECT data FROM scores sc WHERE sc.platform = g.platform AND sc.external_id = g.external_id),
-                    (SELECT data FROM premiere pr WHERE pr.platform = g.platform AND pr.external_id = g.external_id)
+                    (SELECT data FROM premiere pr WHERE pr.platform = g.platform AND pr.external_id = g.external_id),
+                    EXISTS (SELECT 1 FROM endless en WHERE en.platform = g.platform AND en.external_id = g.external_id)
              FROM games g
              LEFT JOIN modified md ON md.platform = g.platform AND md.external_id = g.external_id
              LEFT JOIN achievements ach ON ach.platform = g.platform AND ach.external_id = g.external_id
@@ -1250,7 +1325,7 @@ impl Db {
                 .unwrap_or_default();
             tags.sort_by_key(|t| t.to_lowercase());
             let platform: String = r.get(0)?;
-            let status = status_for(&platform, r.get(6)?);
+            let status = status_for(r.get(6)?);
             let episodes: Option<crate::episodes::EpisodeGuide> = r
                 .get::<_, Option<String>>(29)?
                 .and_then(|j| serde_json::from_str(&j).ok());
@@ -1292,6 +1367,7 @@ impl Db {
                 notes: r.get(9)?,
                 tags,
                 shortlisted: r.get(36)?,
+                endless: r.get(43)?,
                 console: r.get(11)?,
                 season: r.get(19)?,
                 episode: r.get(20)?,
@@ -1993,6 +2069,11 @@ impl Db {
              SELECT ?3, ?4 FROM shortlist WHERE platform = ?1 AND external_id = ?2",
             params![from.0, from.1, to.0, to.1],
         )?;
+        tx.execute(
+            "INSERT OR IGNORE INTO endless (platform, external_id)
+             SELECT ?3, ?4 FROM endless WHERE platform = ?1 AND external_id = ?2",
+            params![from.0, from.1, to.0, to.1],
+        )?;
         tx.commit()?;
         Ok(())
     }
@@ -2097,6 +2178,8 @@ impl Db {
             "games",
             "user_data",
             "game_tags",
+            // Antes que `modified`: borrar la marca apunta una modificación.
+            "endless",
             "game_meta",
             "watch",
             "trailer",
@@ -2463,7 +2546,11 @@ impl Db {
         {
             return Err(AppError::Invalid(format!("Estado desconocido: {s}")));
         }
-        let status = status_for(platform, status.map(str::to_owned));
+        // El azul claro del Excel solo marca el juego como «Sin final»: su estado se queda como estaba.
+        if status == Some(LIVE_SERVICE) && crate::kinds::kind_of(platform) == crate::kinds::GAME {
+            return self.set_endless(&[(platform.to_owned(), external_id.to_owned())], true);
+        }
+        let status = status_for(status.map(str::to_owned));
         self.fix_season_years(platform, external_id)?;
         self.conn().execute(
             "INSERT INTO user_data (platform, external_id, status) VALUES (?1, ?2, ?3)
@@ -2479,6 +2566,22 @@ impl Db {
             "INSERT OR IGNORE INTO shortlist (platform, external_id) VALUES (?1, ?2)"
         } else {
             "DELETE FROM shortlist WHERE platform = ?1 AND external_id = ?2"
+        };
+        let mut conn = self.conn();
+        let tx = conn.transaction()?;
+        for (platform, external_id) in keys {
+            tx.execute(sql, params![platform, external_id])?;
+        }
+        tx.commit()?;
+        Ok(())
+    }
+
+    /// Marca juegos como «Sin final», o les quita la marca. No cambia su estado.
+    pub fn set_endless(&self, keys: &[(String, String)], on: bool) -> AppResult<()> {
+        let sql = if on {
+            "INSERT OR IGNORE INTO endless (platform, external_id) VALUES (?1, ?2)"
+        } else {
+            "DELETE FROM endless WHERE platform = ?1 AND external_id = ?2"
         };
         let mut conn = self.conn();
         let tx = conn.transaction()?;
@@ -3455,6 +3558,71 @@ mod tests {
     }
 
     #[test]
+    fn el_pozo_de_horas_pasa_a_ser_sin_final() {
+        let db = Db::open_in_memory().unwrap();
+        db.replace_games("steam", &[game("1", "Balatro", 60), game("2", "Hades", 60)])
+            .unwrap();
+        let (serie, sid) = db.add_own_item(crate::kinds::SERIES, "The Bear").unwrap();
+        // Como lo dejaba una versión anterior.
+        db.conn()
+            .execute_batch(&format!(
+                "INSERT INTO user_data (platform, external_id, status) VALUES ('steam', '1', 'live_service');
+                 UPDATE user_data SET status = 'live_service' WHERE platform = '{serie}';
+                 INSERT OR IGNORE INTO user_data (platform, external_id, status) VALUES ('{serie}', '{sid}', 'live_service');
+                 UPDATE modified SET at = 5;
+                 DELETE FROM settings WHERE key = 'endless_from_status';"
+            ))
+            .unwrap();
+        migrate(&db.conn()).unwrap();
+        let balatro = one(&db, "steam", "1");
+        assert_eq!(
+            (
+                balatro.status.as_deref(),
+                balatro.endless,
+                balatro.modified_at
+            ),
+            (None, true, Some(5))
+        );
+        assert!(!one(&db, "steam", "2").endless);
+        let bear = one(&db, &serie, &sid);
+        assert_eq!(
+            (bear.status.as_deref(), bear.endless),
+            (Some("jugando"), false)
+        );
+
+        // La marca y el estado van cada uno por su lado, también al sincronizar y al volver a abrir.
+        let key = [("steam".to_owned(), "1".to_owned())];
+        db.set_status("steam", "1", Some("completado")).unwrap();
+        db.replace_games("steam", &[game("1", "Balatro", 90)])
+            .unwrap();
+        let g = one(&db, "steam", "1");
+        assert_eq!((g.status.as_deref(), g.endless), (Some("completado"), true));
+        db.set_endless(&key, false).unwrap();
+        migrate(&db.conn()).unwrap();
+        let g = one(&db, "steam", "1");
+        assert_eq!(
+            (g.status.as_deref(), g.endless),
+            (Some("completado"), false)
+        );
+
+        // Al enlazar se copia; al borrar no queda rastro.
+        db.set_endless(&key, true).unwrap();
+        let (p, id) = db.add_own_item(crate::kinds::GAME, "Otro").unwrap();
+        db.copy_user_data(("steam", "1"), (&p, &id)).unwrap();
+        assert!(one(&db, &p, &id).endless);
+        db.delete_game(&p, &id).unwrap();
+        let left: i64 = db
+            .conn()
+            .query_row(
+                "SELECT (SELECT COUNT(*) FROM endless WHERE platform = ?1) + (SELECT COUNT(*) FROM modified WHERE platform = ?1)",
+                [&p],
+                |r| r.get(0),
+            )
+            .unwrap();
+        assert_eq!(left, 0);
+    }
+
+    #[test]
     fn other_platforms_are_untouched() {
         let db = Db::open_in_memory().unwrap();
         db.replace_games("gog", &[game("a", "GOG game", 5)])
@@ -3616,15 +3784,19 @@ mod tests {
     fn status_is_validated() {
         let db = Db::open_in_memory().unwrap();
         assert!(db.set_status("steam", "1", Some("inventado")).is_err());
-        // En emisión ya no existe para series: pasa a «Viendo». En juegos sigue siendo «pozo de horas».
-        assert_eq!(
-            status_for("manual_serie", Some("live_service".into())).as_deref(),
-            Some("jugando")
-        );
-        assert_eq!(
-            status_for("steam", Some("live_service".into())).as_deref(),
-            Some("live_service")
-        );
+        // El azul claro del Excel: en juegos, solo la marca «Sin final»; en series, «Viendo».
+        db.replace_games("steam", &[game("1", "Balatro", 60)])
+            .unwrap();
+        db.set_status("steam", "1", Some(LIVE_SERVICE)).unwrap();
+        let g = one(&db, "steam", "1");
+        assert_eq!((g.status.as_deref(), g.endless), (None, true));
+        db.set_status("steam", "1", Some("completado")).unwrap();
+        db.set_status("steam", "1", Some(LIVE_SERVICE)).unwrap();
+        assert_eq!(one(&db, "steam", "1").status.as_deref(), Some("completado"));
+        let (p, id) = db.add_own_item(crate::kinds::SERIES, "Lost").unwrap();
+        db.set_status(&p, &id, Some(LIVE_SERVICE)).unwrap();
+        let g = one(&db, &p, &id);
+        assert_eq!((g.status.as_deref(), g.endless), (Some("jugando"), false));
         db.set_status("steam", "1", Some("jugando")).unwrap();
         db.set_status("steam", "1", None).unwrap();
         // «Al día» es un estado válido (de series).

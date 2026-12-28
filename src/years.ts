@@ -10,6 +10,8 @@ export interface YearEntry {
   column: Column;
   year: number;
   status: Status;
+  /** Marcado como «Sin final» en la app, o en azul claro ese año en el Excel. */
+  endless: boolean;
   /** "T5 a T11", en series. */
   seasons: string;
   /** Orden de la hoja del Excel; lo que no viene de él, al final. */
@@ -48,12 +50,12 @@ function columnOf(g: Game): Column {
 function guessedYear(g: Game): number | null {
   const known = g.excelYear ?? (g.kind === "juego" ? yearOf(g.lastPlayed) : null);
   // Cambiar algo hoy en un título terminado no quiere decir que sea de este año.
-  return known ?? (g.status === "jugando" || g.status === "al_dia" ? yearOf(g.modifiedAt) : null);
+  return known ?? ((g.status === "jugando" && !g.endless) || g.status === "al_dia" ? yearOf(g.modifiedAt) : null);
 }
 
 /** En qué años se jugó o se vio un título. Lo apuntado en la app manda sobre lo que decía el Excel. */
 export function yearEntries(game: Game): YearEntry[] {
-  const g = { ...game, status: pausedAsPlaying(game.status) };
+  const g = { ...game, status: pausedAsPlaying(game.status ?? (game.endless ? "live_service" : null)) };
   const log = (g.yearLog ?? []).map((l) => ({ ...l, status: pausedAsPlaying(l.status) }));
   const column = columnOf(g);
   const entry = (year: number, status: Status, extra: Partial<YearEntry> = {}): YearEntry => ({
@@ -61,6 +63,7 @@ export function yearEntries(game: Game): YearEntry[] {
     column,
     year,
     status,
+    endless: !!game.endless || (game.yearLog ?? []).some((l) => l.year === year && l.status === "live_service" && game.kind === "juego"),
     seasons: "",
     pos: Number.MAX_SAFE_INTEGER,
     ...extra,
@@ -102,7 +105,8 @@ function singleEntries(g: Game, log: YearLog[], entry: MakeEntry): YearEntry[] {
   }
   // En marcha después de lo apuntado. Al repetir algo ya terminado, cuenta también el día en que se puso
   // en curso: la tienda puede no haber visto aún la partida, y las pelis no la tienen.
-  const again = g.status === "jugando" && isDone(last.status);
+  // Un juego sin final no se repite: se sigue jugando, y eso lo dice la última partida.
+  const again = g.status === "jugando" && !g.endless && isDone(last.status);
   const active = Math.max(
     (g.status === "jugando" || g.status === "live_service" ? yearOf(g.lastPlayed) : null) ?? 0,
     (again ? yearOf(g.modifiedAt) : null) ?? 0,

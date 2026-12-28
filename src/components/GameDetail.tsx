@@ -16,6 +16,7 @@ import {
   sourceLabel,
   Status,
   statusesFor,
+  ENDLESS_HINT,
   statusLabel,
   openExternal,
   inBacklog,
@@ -307,6 +308,19 @@ export default function GameDetail({ kind, game, onClose, onChanged, onItemChang
             ))}
           </select>
         </label>
+        {isGame && (
+          <label className={`endless-check ${game.endless ? "on" : ""}`} title={ENDLESS_HINT}>
+            <input
+              type="checkbox"
+              checked={!!game.endless}
+              onChange={(e) => {
+                const on = e.target.checked;
+                run(() => api.setEndless(storeKeys(game), on));
+              }}
+            />
+            Sin final
+          </label>
+        )}
       </div>
       {kind !== "serie" && <TitleYears game={game} onSaved={() => onItemChanged(k)} onError={onError} />}
       {isGame && (

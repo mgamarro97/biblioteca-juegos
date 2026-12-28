@@ -36,7 +36,7 @@ export const choosingMeta = (a: AssistantAction) =>
 /** Además de buscar la ficha, ¿pide otros cambios (estado, nombre…)? */
 export const otherChanges = (a: AssistantAction) =>
   Object.entries(a.fields).some(
-    ([k, v]) => k !== "refetch" && k !== "searchTitle" && v != null && v !== false && !(Array.isArray(v) && v.length === 0),
+    ([k, v]) => k !== "refetch" && k !== "searchTitle" && v != null && (v !== false || k === "endless") && !(Array.isArray(v) && v.length === 0),
   );
 
 /** Un «añadir» con títulos parecidos espera a que el usuario diga si es uno de ellos. */

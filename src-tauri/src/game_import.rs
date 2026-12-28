@@ -20,6 +20,7 @@ pub struct GameRef {
     pub external_id: String,
     pub title: String,
     pub status: Option<String>,
+    pub endless: bool,
     pub completed_year: Option<i64>,
     pub minutes: i64,
     /// Ninguna tienda da sus horas: se pueden poner las del Excel.
@@ -51,6 +52,9 @@ pub struct GameUpdate {
     pub platform: String,
     pub external_id: String,
     pub status: Option<String>,
+    /// Marcarlo como «Sin final». Actualizar desde el Excel nunca quita la marca.
+    #[serde(default)]
+    pub endless: bool,
     pub completed_year: Option<i64>,
     pub minutes: Option<i64>,
     pub log: Vec<YearLog>,
@@ -107,6 +111,7 @@ pub fn build_preview(
                 external_id: g.external_id.clone(),
                 title: g.title.clone(),
                 status: g.status.clone(),
+                endless: g.endless,
                 completed_year: g.completed_year,
                 minutes: g.playtime_override_minutes.unwrap_or(g.playtime_minutes),
                 hours_editable: kinds::is_local_platform(&g.platform) || g.playtime_minutes == 0,
@@ -129,6 +134,9 @@ pub fn apply(db: &Db, items: &[GameUpdate]) -> AppResult<usize> {
         }
         if let Some(s) = &i.status {
             db.set_status(p, id, Some(s))?;
+        }
+        if i.endless {
+            db.set_endless(&[(p.to_owned(), id.to_owned())], true)?;
         }
         if let Some(y) = i.completed_year {
             db.set_completed_year(p, id, Some(y))?;
@@ -238,6 +246,7 @@ mod tests {
             platform: p.clone(),
             external_id: external_id.into(),
             status: Some("completado".into()),
+            endless: true,
             completed_year: Some(2022),
             minutes: None,
             log: vec![YearLog {
@@ -250,7 +259,7 @@ mod tests {
         };
         assert_eq!(apply(&db, &[update(&id), update("no-existe")]).unwrap(), 1);
         let g = &db.list_games().unwrap()[0];
-        assert_eq!(g.status.as_deref(), Some("completado"));
+        assert_eq!((g.status.as_deref(), g.endless), (Some("completado"), true));
         assert_eq!(g.completed_year, Some(2022));
         assert_eq!(g.playtime_override_minutes, Some(60));
         assert_eq!(g.notes.as_deref(), Some("mi nota"));

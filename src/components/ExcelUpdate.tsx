@@ -132,6 +132,7 @@ export default function ExcelUpdate({ disabled, onDone, onError }: Props) {
       platform: now.platform,
       externalId: now.externalId,
       status: next.status === now.status ? null : next.status,
+      endless: next.endless && !now.endless,
       completedYear: next.completedYear === now.completedYear ? null : next.completedYear,
       minutes: next.minutes === now.minutes ? null : next.minutes,
       log,
@@ -346,9 +347,9 @@ const head = (
 
 const plural = (n: number, word: string) => (n ? `${n} ${word}${n === 1 ? "" : "s"}` : "");
 
-/** "Completado · 2025 · 28,3 h". */
+/** "Completado · Sin final · 2025 · 28,3 h". */
 const gameText = (g: GameState) =>
-  [g.status ? statusLabel("juego", g.status) : "Sin estado", g.completedYear, g.minutes > 0 && formatHours(g.minutes)]
+  [g.status ? statusLabel("juego", g.status) : "Sin estado", g.endless && "Sin final", g.completedYear, g.minutes > 0 && formatHours(g.minutes)]
     .filter(Boolean)
     .join(" · ");
 

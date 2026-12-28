@@ -38,6 +38,7 @@ src/                       React 19 + TypeScript + Vite
     Library.tsx            biblioteca, filtro «Pendientes» (antes Backlog), filtros, orden, secciones por año
     Overview.tsx           pestaña Overview: todos los años y los títulos del elegido (reparto por años en src/years.ts)
     SeasonYears.tsx        línea de tiempo de la ficha: temporadas vistas cada año
+    Endless.tsx            ∞ de los juegos «Sin final» (marca aparte del estado, tabla endless; antes «Pozo de horas»)
     TitleYears.tsx         lo mismo en juegos y películas: años en que se terminó (tabla title_years; completed_year = el más reciente)
     GameDetail.tsx         ficha por secciones (progreso, duración, dónde ver, tráiler, sobre)
     Wishlist.tsx           deseados con precios de gg.deals
