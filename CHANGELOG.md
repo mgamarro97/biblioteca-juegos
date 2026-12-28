@@ -65,6 +65,7 @@ Lo que ha ido cambiando en Media Tracker, de lo más nuevo a lo más antiguo.
 - Si dejas una serie justo en un **final de temporada**, esa temporada sale como terminada en Overview, aunque la serie esté abandonada.
 - Si dejas una serie **a mitad de una temporada**, Overview la separa como tu Excel: en verde las que terminaste ese año («T1 a T3») y aparte, como abandonada, la que dejaste («T4»).
 - Overview tiene encima de los años una casilla **Próximamente** con lo tuyo que está por salir: juegos, pelis y series de tu biblioteca y de tus deseados, y las temporadas nuevas anunciadas. Va por orden de fecha y, al pulsar un título, se abre su ficha.
+- En Overview, «Anime y dibujos» pasa a llamarse **Series animadas**.
 
 ### Avisos
 - **Campana de avisos** 🔔 junto a Ajustes: estrenos de tus deseados, capítulos nuevos y bajadas de precio.
