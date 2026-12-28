@@ -439,10 +439,10 @@ fn prompt(
          - delete: borrar un título, SOLO si lo pide claramente (borra, elimina, quita).\n\
          - merge: fusionar dos títulos que son el mismo, SOLO si lo pide claramente; «title» es el que desaparece \
          e «into_title» el que se queda.\n\
-         - wish: apuntar un juego o una serie en la lista de DESEADOS (lo que quiere comprar o conseguir), SOLO si \
-         habla de deseados o de comprarlo («añade X a deseados», «quiero comprarme X»). Si solo quiere jugarlo o \
-         verlo, es add. Las películas no tienen deseados: usa add.\n\
-         - unwish: quitar un título de sus DESEADOS, SOLO si lo pide claramente.\n\
+         - wish: apuntar un juego en la lista de DESEADOS (lo que quiere comprar o conseguir), SOLO si \
+         habla de deseados o de comprarlo («añade X a deseados», «quiero comprarme X»). Si solo quiere \
+         jugarlo, es add. Las series y las películas no tienen deseados: usa add.\n\
+         - unwish: quitar un juego de sus DESEADOS, SOLO si lo pide claramente.\n\
          - buy: pregunta qué comprarse, o por precios, rebajas u ofertas de sus deseados («¿cuál me pillo?», \
          «tengo 20 €», «¿qué está de oferta?»). «title» \"\" y «request» la pregunta. Úsala sola, sin otras acciones.\n\
          - recommend: pide que le recomiendes algo, sin decir que lo haya visto o jugado («quiero ver algo como X», \
@@ -738,8 +738,8 @@ fn resolve_any(
     if a.action == "buy" || (a.action == "recommend" && a.kind == "todo") {
         a.action = "answer".into();
     }
-    // Las películas no tienen deseados: lo que quiere ver está en su Watchlist.
-    if a.action == "wish" && kind == kinds::MOVIE {
+    // Series y películas no tienen deseados: lo que quiere ver está en su Watchlist.
+    if a.action == "wish" && kind != kinds::GAME {
         a.action = "add".into();
     }
     if matches!(a.action.as_str(), "wish" | "unwish") {
@@ -2664,10 +2664,12 @@ mod tests {
                 .error
                 .is_some()
         );
-        // Las películas no tienen deseados: van a su lista como pendientes.
-        let r = run(raw_of("pelicula", "wish", "Akira"));
-        assert_eq!(r.action, "add");
-        assert_eq!(r.fields.status.as_deref(), Some("sin_empezar"));
+        // Series y películas no tienen deseados: van a su lista como pendientes.
+        for (kind, title) in [("pelicula", "Akira"), ("serie", "Severance")] {
+            let r = run(raw_of(kind, "wish", title));
+            assert_eq!(r.action, "add");
+            assert_eq!(r.fields.status.as_deref(), Some("sin_empezar"));
+        }
 
         let r = run(raw_of("juego", "unwish", "Metroid"));
         assert_eq!(r.target.unwrap().title, "Metroid Prime 4");

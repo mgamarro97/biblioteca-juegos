@@ -598,7 +598,8 @@ fn migrate(conn: &Connection) -> AppResult<()> {
     }
     season_years_from_notes(conn)?;
     drop_planned_seasons(conn)?;
-    title_years_from_log(conn)
+    title_years_from_log(conn)?;
+    series_wishes_to_library(conn)
 }
 
 /// Una sola vez: los años terminados que ya se habían leído del Excel pasan a la ficha.
@@ -620,6 +621,101 @@ fn title_years_from_log(conn: &Connection) -> AppResult<()> {
     for (platform, external_id) in titles {
         let years = finished_in_log(&tx, &platform, &external_id)?;
         note_excel_years(&tx, &platform, &external_id, &years)?;
+    }
+    tx.execute(
+        "INSERT INTO settings (key, value) VALUES (?1, '1')",
+        params![DONE],
+    )?;
+    tx.commit()?;
+    Ok(())
+}
+
+/// Una sola vez: Series ya no tiene «Deseadas», así que las que había pasan a la biblioteca como pendientes,
+/// con su ficha, y se ven en la Watchlist. Las que ya estaban en la biblioteca no se repiten. Las filas de
+/// `wishlist` se quedan como estaban (`list_wishlist` no las lee): no se borra nada. No cuenta como modificación.
+fn series_wishes_to_library(conn: &Connection) -> AppResult<()> {
+    const DONE: &str = "series_wishes_to_library";
+    let done: bool = conn.query_row(
+        "SELECT EXISTS (SELECT 1 FROM settings WHERE key = ?1)",
+        params![DONE],
+        |r| r.get(0),
+    )?;
+    if done {
+        return Ok(());
+    }
+    let own = crate::kinds::own_platform(crate::kinds::SERIES);
+    let excel = crate::kinds::excel_platform(crate::kinds::SERIES);
+    let normalize = crate::import_excel::normalize_title;
+    let tx = conn.unchecked_transaction()?;
+    // Lo que quitó de la biblioteca no cuenta: esa serie solo se veía en «Deseadas».
+    let mut known: std::collections::HashSet<String> = tx
+        .prepare(
+            "SELECT g.external_id, g.title, u.title_override FROM games g
+             LEFT JOIN user_data u ON u.platform = g.platform AND u.external_id = g.external_id
+             WHERE g.platform IN (?1, ?2)
+               AND NOT EXISTS (SELECT 1 FROM hidden h WHERE h.wish = 0 AND h.platform = g.platform AND h.external_id = g.external_id)",
+        )?
+        .query_map(params![own, excel], |r| {
+            Ok([r.get::<_, Option<String>>(0)?, r.get(1)?, r.get(2)?])
+        })?
+        .collect::<Result<Vec<_>, _>>()?
+        .into_iter()
+        .flatten()
+        .flatten()
+        .map(|t| normalize(&t))
+        .collect();
+    let wishes = tx
+        .prepare(
+            "SELECT external_id, title FROM wishlist w WHERE platform = ?1
+               AND NOT EXISTS (SELECT 1 FROM hidden h WHERE h.wish = 1 AND h.platform = w.platform AND h.external_id = w.external_id)
+             ORDER BY added_at",
+        )?
+        .query_map(params![own], |r| Ok((r.get(0)?, r.get(1)?)))?
+        .collect::<Result<Vec<(String, String)>, _>>()?;
+    for (wish, title) in wishes {
+        // Un título sin letras ni números se queda con su id, para no perderlo.
+        let key = Some(normalize(&title))
+            .filter(|k| !k.is_empty())
+            .unwrap_or_else(|| wish.clone());
+        if !known.insert(key.clone()) {
+            continue;
+        }
+        tx.execute(
+            "INSERT OR IGNORE INTO games (platform, external_id, title, playtime_minutes, cover_url, synced_at)
+             SELECT platform, ?3, title, 0, cover_url, synced_at FROM wishlist WHERE platform = ?1 AND external_id = ?2",
+            params![own, wish, key],
+        )?;
+        tx.execute(
+            "INSERT OR IGNORE INTO user_data (platform, external_id, status, notes)
+             SELECT platform, ?3, 'sin_empezar', notes FROM wishlist WHERE platform = ?1 AND external_id = ?2",
+            params![own, wish, key],
+        )?;
+        for (table, cols) in [
+            (
+                "game_meta",
+                "igdb_id, name, cover_url, release_year, genres, summary, platforms, release_date, videos, rating, rating_read",
+            ),
+            (
+                "trailer",
+                "url, release_date, updated_at, early_access, manual",
+            ),
+            ("watch", "data"),
+            ("manual_dates", "season, date"),
+        ] {
+            tx.execute(
+                &format!(
+                    "INSERT OR IGNORE INTO {table} (platform, external_id, {cols})
+                     SELECT platform, ?3, {cols} FROM {table} WHERE platform = ?1 AND external_id = ?2"
+                ),
+                params![own, wish, key],
+            )?;
+        }
+        tx.execute(
+            "UPDATE modified SET at = COALESCE(
+                 (SELECT at FROM modified WHERE platform = ?1 AND external_id = ?2), at)
+             WHERE platform = ?1 AND external_id = ?3",
+            params![own, wish, key],
+        )?;
     }
     tx.execute(
         "INSERT INTO settings (key, value) VALUES (?1, '1')",
@@ -1319,6 +1415,7 @@ impl Db {
         Ok(())
     }
 
+    /// Deseados. Los de series no salen: pasaron a la biblioteca (`series_wishes_to_library`).
     pub fn list_wishlist(&self) -> AppResult<Vec<WishView>> {
         let conn = self.conn();
         let mut stmt = conn.prepare(
@@ -1337,7 +1434,8 @@ impl Db {
              LEFT JOIN modified md ON md.platform = wishlist.platform AND md.external_id = wishlist.external_id
              LEFT JOIN trailer tr ON tr.platform = wishlist.platform AND tr.external_id = wishlist.external_id
              LEFT JOIN deal d ON d.platform = wishlist.platform AND d.external_id = wishlist.external_id
-             WHERE NOT EXISTS (SELECT 1 FROM hidden h WHERE h.wish = 1 AND h.platform = wishlist.platform AND h.external_id = wishlist.external_id)
+             WHERE wishlist.platform <> 'propio_serie'
+               AND NOT EXISTS (SELECT 1 FROM hidden h WHERE h.wish = 1 AND h.platform = wishlist.platform AND h.external_id = wishlist.external_id)
              ORDER BY COALESCE(wishlist.priority, 1e9), wishlist.title COLLATE NOCASE",
         )?;
         let rows = stmt.query_map([], |r| {
@@ -3584,9 +3682,87 @@ mod tests {
         )
         .unwrap();
         let db = Db::init(conn).unwrap();
-        db.add_manual_wish("serie", "Uno", None, None, None, None)
+        db.add_manual_wish("pelicula", "Uno", None, None, None, None)
             .unwrap();
-        assert_eq!(db.list_wishlist().unwrap()[0].kind, "serie");
+        assert_eq!(db.list_wishlist().unwrap()[0].kind, "pelicula");
+    }
+
+    #[test]
+    fn las_series_deseadas_pasan_a_pendientes() {
+        let db = Db::open_in_memory().unwrap();
+        let own = "propio_serie";
+        let dark = db
+            .add_manual_wish(
+                "serie",
+                "Dark",
+                None,
+                Some("Netflix"),
+                None,
+                Some("con Ana"),
+            )
+            .unwrap();
+        db.set_manual_date(own, &dark, 0, Some("2099-05-01"))
+            .unwrap();
+        let w = WatchInfo {
+            tmdb_id: 7,
+            country: "ES".into(),
+            ..Default::default()
+        };
+        db.set_watch(own, &dark, &w).unwrap();
+        // Ya vista: no se repite ni cambia de estado.
+        db.add_manual_wish("serie", "The Bear", None, None, None, None)
+            .unwrap();
+        let (p, bear) = db.add_own_item("serie", "The Bear").unwrap();
+        db.set_status(&p, &bear, Some("completado")).unwrap();
+        // Quitada de la biblioteca: solo se veía en Deseadas.
+        db.replace_games("manual_serie", &[game("andor", "Andor", 0)])
+            .unwrap();
+        db.hide("manual_serie", "andor", "Andor", false).unwrap();
+        db.add_manual_wish("serie", "Andor", None, None, None, None)
+            .unwrap();
+        db.add_manual_wish("juego", "Celeste", None, None, None, None)
+            .unwrap();
+        let rows = |db: &Db| -> i64 {
+            db.conn()
+                .query_row("SELECT COUNT(*) FROM wishlist", [], |r| r.get(0))
+                .unwrap()
+        };
+        let before = rows(&db);
+        // Como si la base viniera de la versión anterior.
+        db.conn()
+            .execute(
+                "DELETE FROM settings WHERE key = 'series_wishes_to_library'",
+                [],
+            )
+            .unwrap();
+        db.conn()
+            .execute("UPDATE modified SET at = 5 WHERE external_id = ?1", [&dark])
+            .unwrap();
+        migrate(&db.conn()).unwrap();
+
+        let games = db.list_games().unwrap();
+        let find = |t: &str| games.iter().filter(|g| g.title == t).collect::<Vec<_>>();
+        assert_eq!(games.len(), 3);
+        let g = find("Dark")[0];
+        assert_eq!(g.kind, "serie");
+        assert_eq!(g.status.as_deref(), Some("sin_empezar"));
+        assert_eq!(g.notes.as_deref(), Some("con Ana"));
+        assert_eq!(g.release_date.as_deref(), Some("2099-05-01"));
+        assert_eq!(g.watch, Some(w));
+        assert_eq!(g.modified_at, Some(5));
+        assert_eq!(find("The Bear").len(), 1);
+        assert_eq!(find("The Bear")[0].status.as_deref(), Some("completado"));
+        assert_eq!(find("Andor")[0].status.as_deref(), Some("sin_empezar"));
+        // En deseados queda solo el juego, sin borrar ninguna fila.
+        let wishes = db.list_wishlist().unwrap();
+        assert_eq!(wishes.len(), 1);
+        assert_eq!(wishes[0].title, "Celeste");
+        assert_eq!(rows(&db), before);
+
+        // Una sola vez: si luego la borra, no vuelve al abrir la app.
+        db.delete_game(own, "dark").unwrap();
+        migrate(&db.conn()).unwrap();
+        assert!(!db.list_games().unwrap().iter().any(|g| g.title == "Dark"));
     }
 
     #[test]
@@ -3668,11 +3844,11 @@ mod tests {
             .unwrap();
         assert_eq!(s.watch, Some(w.clone()));
         let id = db
-            .add_manual_wish("serie", "Severance", None, None, None, None)
+            .add_manual_wish("pelicula", "Dune", None, None, None, None)
             .unwrap();
-        db.set_watch("propio_serie", &id, &w).unwrap();
+        db.set_watch("propio_pelicula", &id, &w).unwrap();
         assert_eq!(db.list_wishlist().unwrap()[0].watch, Some(w));
-        db.remove_manual_wish("propio_serie", &id).unwrap();
+        db.remove_manual_wish("propio_pelicula", &id).unwrap();
     }
 
     #[test]
@@ -4002,9 +4178,9 @@ mod tests {
     fn fecha_a_mano_en_deseados_y_temporadas() {
         let db = Db::open_in_memory().unwrap();
         let kind = crate::kinds::SERIES;
-        let own = crate::kinds::own_platform(kind);
+        let own = crate::kinds::own_platform(crate::kinds::GAME);
         let wish = db
-            .add_manual_wish(kind, "Deseada", None, None, None, None)
+            .add_manual_wish(crate::kinds::GAME, "Deseado", None, None, None, None)
             .unwrap();
         db.set_manual_date(own, &wish, 0, Some("2099-05-01"))
             .unwrap();

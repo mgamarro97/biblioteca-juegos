@@ -470,7 +470,7 @@ export default function Dashboard({ games, wishes, onOpen, onItemChanged, onErro
                 <button
                   className="dash-card"
                   onClick={() =>
-                    x.wish && x.kind !== "pelicula"
+                    x.wish && x.kind === "juego"
                       ? onOpen({ kind: x.kind, tab: "deseados" })
                       : onOpen({ kind: x.kind, tab: "biblioteca", id: x.id })
                   }

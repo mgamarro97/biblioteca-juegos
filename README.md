@@ -33,7 +33,7 @@ No lanza ni instala juegos. Todo se guarda en local, en una base SQLite dentro d
   series sin empezar que tienen temporada nueva anunciada. Las abandonadas no salen.
 - **Mi lista** (en series antes «En curso») tiene todo lo demás: series agrupadas por estado (Al día,
   Terminada, En pausa, Abandonada) y películas por año, todo plegable. Lo de «Próximamente», lo que estás viendo
-  y lo pendiente no salen aquí, sino en la Watchlist. Las series deseadas están en **Deseadas**.
+  y lo pendiente no salen aquí, sino en la Watchlist.
   Las series no tienen estado «En emisión» (lo antiguo cuenta como Viendo).
 - Portadas y fichas de IGDB (juegos) y TMDB (series y películas), con dónde verlas en streaming. Las series y
   películas cuyo nombre no coincide exactamente (por ejemplo, escrito en inglés) se proponen con las 3 fichas más
@@ -68,7 +68,7 @@ No lanza ni instala juegos. Todo se guarda en local, en una base SQLite dentro d
 - **Favoritos**, dentro de Pendientes: marca los juegos que quieras con el marcador de su portada (o desde la ficha, o varios de golpe con «Seleccionar») y el botón **Favoritos** enseña solo esos. La marca no se pierde al sincronizar ni cambia la «Última modificación».
 - En las tarjetas de juegos ya no sale la medalla del estado: se ve en la ficha.
 - **Deseados** de Steam y propios, con los precios más bajos de **gg.deals** en tienda oficial y en keyshop, el mínimo histórico, y un **!** en los juegos de PC que no están en Steam.
-- Cada deseado tiene su **ficha** (tráileres, nota, descripción, tienda y precio o dónde verla, fecha de salida y
+- Cada deseado tiene su **ficha** (tráileres, nota, descripción, tienda y precio, fecha de salida y
   duración de HowLongToBeat) y la lista se ordena por prioridad, nota, precio, fecha de lanzamiento, nombre o última
   modificación, en los dos sentidos.
 - El Copilot te ayuda a decidir qué comprar ("¿Cuál me pillo?") y apunta o quita deseados.

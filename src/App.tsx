@@ -197,8 +197,8 @@ export default function App() {
     if (!settings) toggleSettings();
   };
 
-  // Películas: una sola pestaña, "Mi lista", con todas las películas.
-  const hasWish = (k: Kind) => k !== "pelicula";
+  // Deseados, solo en Juegos: las series y películas que quieres ver están en su Watchlist.
+  const hasWish = (k: Kind) => k === "juego";
   const hasWatchlist = (k: Kind) => k !== "juego";
   const hasPending = (k: Kind) => k === "juego";
   // En Series y Pelis se empieza por la Watchlist, que es la primera pestaña.
@@ -238,8 +238,6 @@ export default function App() {
   const hasWishTab = hasWish(kind);
   const activeTab = tabOf(kind);
   const libraryLabel = kind === "juego" ? "Biblioteca" : "Mi lista";
-  // En series, «Mi lista» es ahora la biblioteca: las series deseadas pasan a llamarse «Deseadas».
-  const wishLabel = kind === "juego" ? "Deseados" : "Deseadas";
 
   const view = `${kind}:${activeTab}`;
   useEffect(() => {
@@ -287,7 +285,7 @@ export default function App() {
           )}
           {hasWishTab && (
             <button className={activeTab === "deseados" ? "active" : ""} onClick={() => setTab("deseados")}>
-              {wishLabel} <span className="count">{wished.length}</span>
+              Deseados <span className="count">{wished.length}</span>
             </button>
           )}
         </nav>
