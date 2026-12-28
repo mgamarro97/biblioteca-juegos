@@ -40,9 +40,9 @@ const isUnaired = (g: Game, season: number) => {
 
 const yearOf = (seconds: number | null | undefined) => (seconds ? new Date(seconds * 1000).getFullYear() : null);
 
-function columnOf(g: Game): Column {
+export function columnOf(g: Pick<Game, "kind"> & { meta?: Game["meta"]; tags?: string[] }): Column {
   if (g.kind !== "serie") return g.kind;
-  const drawn = g.tags.some((t) => t.toLowerCase() === "anime") || g.meta?.genres.includes("Animación");
+  const drawn = g.tags?.some((t) => t.toLowerCase() === "anime") || g.meta?.genres.includes("Animación");
   return drawn ? "anime" : "serie";
 }
 

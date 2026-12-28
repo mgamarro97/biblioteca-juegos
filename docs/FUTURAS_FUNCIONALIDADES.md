@@ -122,7 +122,9 @@ aparece (`releasesWithin` en `src/components/Dashboard.tsx`).
 Elegir a mano los juegos, series y pelis que quieres empezar pronto y organizarlos visualmente dentro de
 Overview. Se llama «Mi plan» para no confundirlo con «Próximamente», que trata de estrenos.
 
-Diseño elegido (diciembre de 2026): **tablero por momentos**. Maqueta en los archivos del proyecto:
+**En pausa**: por ahora se queda en Overview la casilla «Próximamente», con lo que está por salir, sin elegir a mano.
+
+Diseño estudiado (diciembre de 2026): **tablero por momentos**. Maqueta en los archivos del proyecto:
 `media-tracker/mi-plan-tablero-por-momentos.png`.
 
 - Una tarjeta «📌 Mi plan» encima del año más reciente, en la lista de la izquierda, con cuántos títulos hay de

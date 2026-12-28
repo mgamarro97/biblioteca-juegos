@@ -366,6 +366,9 @@ de las que terminaste: «T1 a T3» terminadas y «T4» abandonada. Va en el año
 ficha; si no, en el de la última que viste. Si el último capítulo que viste es un final de temporada, no queda nada a
 medias y esa temporada sale como terminada.
 
+Encima de los años está **Próximamente**, con lo que aún no ha salido de tu biblioteca y tus deseados, y las temporadas
+nuevas anunciadas. Se rellena sola: si falta la fecha de algo, ponla en su ficha con **Poner fecha**.
+
 ## 5. Buscar fichas y portadas
 
 Arriba a la izquierda eliges la categoría: **Juegos**, **Series** o **Películas**. Cada una tiene su biblioteca y sus
