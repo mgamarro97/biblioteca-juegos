@@ -35,28 +35,25 @@ gh release download "v$Vieja" -p '*-setup.exe' -O vieja-setup.exe
 Start-Process .\vieja-setup.exe '/S' -Wait
 Get-ChildItem "$env:LOCALAPPDATA\Media Tracker" | Out-String
 $env:WEBVIEW2_ADDITIONAL_BROWSER_ARGUMENTS = '--remote-debugging-port=9222'
-Start-Process $exe; Start-Sleep 12; Estado '01-primera'
-Tapar; Estado '02-tapada'
-Start-Process $exe; Start-Sleep 4; Estado '03-reabierta-tapada'
-[W]::ShowWindow((Ventana),6) | Out-Null; Start-Sleep 2; Estado '04-minimizada'
-Start-Process $exe; Start-Sleep 4; Estado '05-reabierta-minimizada'
-[W]::PostMessage((Ventana),0x10,0,0) | Out-Null; Start-Sleep 3; Estado '06-en-la-bandeja'
-Start-Process $exe; Start-Sleep 4; Estado '07-reabierta-bandeja'
-Get-Process notepad -ErrorAction SilentlyContinue | Stop-Process
-(Apps) | Stop-Process; Start-Sleep 3
 1..4 | ForEach-Object { Start-Process $exe }; Start-Sleep 12; Estado '08-cuatro-a-la-vez'
 
 # Actualización de verdad: el mismo comando que lanza el botón «Instalar y reiniciar».
-Set-Content cdp.mjs @'
-const t = (await (await fetch("http://127.0.0.1:9222/json")).json()).find(p => p.type === "page");
-const ws = new WebSocket(t.webSocketDebuggerUrl);
-ws.onopen = () => ws.send(JSON.stringify({id:1,method:"Runtime.evaluate",params:{awaitPromise:true,returnByValue:true,expression:"window.__TAURI_INTERNALS__.invoke('install_update').then(()=>'ok',e=>'ERROR '+JSON.stringify(e))"}}));
-ws.onmessage = m => { console.log(m.data); process.exit(0) };
-ws.onclose = () => { console.log("la app se ha cerrado"); process.exit(0) };
-'@
-$t0=Get-Date; $n = Start-Process node cdp.mjs -PassThru -NoNewWindow
+Add-Type -AssemblyName UIAutomationClient, UIAutomationTypes
+$raiz=[Windows.Automation.AutomationElement]::FromHandle((Ventana))
+$tipo=New-Object Windows.Automation.PropertyCondition ([Windows.Automation.AutomationElement]::ControlTypeProperty),([Windows.Automation.ControlType]::Button)
+$boton=$null
+foreach ($k in 1..12) {
+  $todos=@($raiz.FindAll('Descendants',$tipo))
+  $boton=$todos | Where-Object { $_.Current.Name -match 'Instalar|Actualizar ahora|reiniciar' } | Select-Object -First 1
+  if ($boton) { break }; Start-Sleep 2
+}
+"botones: $(($todos | ForEach-Object { $_.Current.Name }) -join ' | ')"
+if (-not $boton) { throw 'No encuentro el boton de actualizar' }
+"pulso: $($boton.Current.Name)"
+$t0=Get-Date
+$boton.GetCurrentPattern([Windows.Automation.InvokePattern]::Pattern).Invoke()
 $ant=''; $reintento=$false
-while (((Get-Date)-$t0).TotalSeconds -lt 75) {
+while (((Get-Date)-$t0).TotalSeconds -lt 45) {
   $i=@(Get-Process | Where-Object Name -like 'media-tracker-*setup*')
   $f=[W]::GetForegroundWindow()
   $s="app=[$((Apps | ForEach-Object { "$($_.Id) v$($_.FileVersion)" }) -join ', ')] instalador=$($i.Count) delante='$([W]::T($f))'"
