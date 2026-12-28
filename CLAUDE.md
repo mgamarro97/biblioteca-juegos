@@ -43,8 +43,9 @@ src/                       React 19 + TypeScript + Vite
     Wishlist.tsx           deseados con precios de gg.deals
     SettingsView.tsx       Ajustes: Integraciones / Inteligencia artificial / La app, índice lateral
     MetaCandidates.tsx     fichas parecidas para elegir (en Ajustes y en cada ficha)
-    Copilot.tsx            panel ✨, uno solo para toda la app (fuera de las vistas): plan → «¿Te refieres a…?» → aplicar, o respuesta
+    Copilot.tsx            ventana flotante, una sola para toda la app (fuera de las vistas): plan → «¿Te refieres a…?» → aplicar, o respuesta
     CopilotButton.tsx      el Copilot minimizado: botón redondo que avisa de lo que termina
+    CopilotAction.tsx, CopilotParts.tsx   tarjeta de cada cambio; iconos, aro y portada pequeña
     CopilotRecs.tsx, ChatPast.tsx   tarjetas de recomendaciones y lista de «Anteriores»
   copilot.ts               turnos del Copilot: qué se aplica, qué se confirma, sugerencias y lectura de lo guardado
   hooks/useConversation.ts conversación del Copilot, guardada en la base (chats/chat_messages, un «turn» JSON por vuelta)

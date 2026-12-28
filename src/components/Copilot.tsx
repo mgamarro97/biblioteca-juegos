@@ -7,29 +7,32 @@ import {
   ChatSummary,
   ChatView,
   errorText,
+  Game,
   GameMeta,
   OllamaStatus,
   PLATFORM_LABELS,
   refreshText,
+  Wish,
 } from "../api";
 import {
   applicable,
   asking,
   choosingMeta,
+  confirmLabel,
   history,
   INTRO,
   noteAction,
   otherChanges,
-  recommending,
   risky,
   suggestionsFor,
   toExisting,
   Turn,
-  WORDS,
 } from "../copilot";
 import { useConversation } from "../hooks/useConversation";
 import ChatPast from "./ChatPast";
+import CopilotAction from "./CopilotAction";
 import CopilotButton from "./CopilotButton";
+import { Icon, Ring, Thumb } from "./CopilotParts";
 import CopilotRecs from "./CopilotRecs";
 import { notify } from "./Notice";
 
@@ -37,9 +40,9 @@ const OPEN_KEY = "biblioteca.copilot";
 
 function savedOpen(): boolean {
   try {
-    return localStorage.getItem(OPEN_KEY) !== "0";
+    return localStorage.getItem(OPEN_KEY) === "1";
   } catch {
-    return true;
+    return false;
   }
 }
 
@@ -48,16 +51,19 @@ interface Props {
   view: ChatView | null;
   /** En Ajustes se puede haber cambiado o conectado la IA: al salir se vuelve a mirar. */
   inSettings: boolean;
+  /** De aquí salen las portadas de lo que cambia. */
+  games: Game[];
+  wishes: Wish[];
   onChanged: () => Promise<void>;
 }
 
 /**
- * El Copilot: un solo chat para toda la app, siempre montado al lado de la pantalla que sea. Crea,
+ * El Copilot: un solo chat para toda la app, siempre montado, en una ventana que flota sobre la pantalla. Crea,
  * cambia, borra y fusiona juegos, series, películas y deseados, recomienda y contesta preguntas, estés
  * donde estés: la categoría de cada cosa la dice el mensaje. Añadir y cambiar se aplican al momento;
  * borrar y fusionar esperan a que confirmes (Ctrl+K abre y cierra).
  */
-export default function Copilot({ view, inSettings, onChanged }: Props) {
+export default function Copilot({ view, inSettings, games, wishes, onChanged }: Props) {
   const [input, setInput] = useState("");
   const [busy, setBusy] = useState(false);
   const chat = useConversation();
@@ -129,7 +135,7 @@ export default function Copilot({ view, inSettings, onChanged }: Props) {
 
   useEffect(() => {
     end.current?.scrollIntoView({ block: "end" });
-  }, [turns, open]);
+  }, [turns, open, past]);
 
   const update = (i: number, t: Partial<Turn>) =>
     setTurns((all) => all.map((x, j) => (j === i ? { ...x, ...t } : x)));
@@ -280,34 +286,107 @@ export default function Copilot({ view, inSettings, onChanged }: Props) {
     }
   };
 
+  /** Portada del título al que toca una acción: por su clave o, recién añadido, por su nombre. */
+  const coverOf = (a: AssistantAction): string | null => {
+    const title = (a.target?.title ?? a.title).toLowerCase();
+    const all = [...games, ...wishes];
+    const own =
+      all.find((x) => a.target && x.platform === a.target.platform && x.externalId === a.target.externalId) ??
+      all.find((x) => x.kind === a.kind && x.title.toLowerCase() === title);
+    // La de la ficha primero: es vertical, y la de Steam, apaisada.
+    return own?.meta?.coverUrl ?? own?.coverUrl ?? null;
+  };
+
   if (!open)
     return <CopilotButton working={working} unread={unread} last={turns[turns.length - 1]} onOpen={() => setOpen(true)} />;
+
+  /** Lo que se ve de cada acción: una respuesta, unas recomendaciones o la tarjeta de un cambio. */
+  const renderAction = (t: Turn, i: number, a: AssistantAction, j: number) => {
+    if (!a.error && (a.action === "answer" || a.action === "recommend"))
+      return (
+        <div key={j} className="copilot-reply">
+          {a.action === "answer" ? a.reply : `${a.summary}:`}
+          {(a.recommendations?.length ?? 0) > 0 && (
+            <CopilotRecs recs={a.recommendations!} noted={t.noted} onNote={(r) => note(i, r)} />
+          )}
+        </div>
+      );
+    const picked = t.metaNote?.[j];
+    const result = t.results?.find((x) => x.summary === a.summary) ?? picked;
+    return (
+      <CopilotAction
+        key={j}
+        action={a}
+        result={result}
+        extra={picked !== result ? picked?.detail : null}
+        cover={coverOf(a)}
+        applying={applicable(a) && !t.pending && !t.error && !t.actions!.some(asking)}
+      >
+        {choosingMeta(a) && (
+          <div className="meta-choices">
+            <span className="hint">
+              ¿Es alguna de estas fichas de {a.kind === "juego" ? "IGDB" : "TMDB"}? Elige la buena y actualizo portada, datos,
+              tráiler y fecha.
+            </span>
+            <ul>
+              {a.metaChoices!.map((m) => (
+                <li key={m.igdbId}>
+                  <button onClick={() => chooseMeta(i, j, m)} disabled={busy}>
+                    <Thumb url={m.coverUrl} kind={a.kind} />
+                    <span>
+                      <strong>{m.name}</strong>
+                      <small className="hint">
+                        {[m.releaseYear, m.platforms.slice(0, 4).join(", ")].filter(Boolean).join(" · ") || "Sin fecha"}
+                      </small>
+                    </span>
+                  </button>
+                </li>
+              ))}
+            </ul>
+            <button className="link" onClick={() => chooseMeta(i, j, null)} disabled={busy}>
+              Ninguna es la buena
+            </button>
+          </div>
+        )}
+        {a.action === "add" && asking(a) && (
+          <div className="assistant-candidates">
+            <span className="hint">¿Te refieres a alguno que ya tienes?</span>
+            {a.candidates!.map((c) => (
+              <button key={`${c.platform}:${c.externalId}`} onClick={() => choose(i, j, c)} disabled={busy}>
+                {c.title} <span className="hint">({PLATFORM_LABELS[c.platform] ?? c.platform})</span>
+              </button>
+            ))}
+            <button className="link" onClick={() => choose(i, j, null)} disabled={busy}>
+              No, es otro: añadir «{a.title}»
+            </button>
+          </div>
+        )}
+      </CopilotAction>
+    );
+  };
 
   const notReady = !google && status && (!status.reachable || !status.modelInstalled);
 
   return (
     <aside className="chat copilot" aria-label="Copilot">
       <div className="chat-head">
-        <div>
-          <strong>✨ Copilot</strong>
-          <span className="hint small" title="Ctrl+K lo abre y lo cierra">Ctrl+K</span>
-        </div>
-        <div className="chat-actions">
-          <button onClick={togglePast} disabled={working} className={past ? "active" : ""} title="Volver a una conversación anterior">
-            Anteriores
-          </button>
-          {turns.length > 0 && (
-            <button onClick={startOver} disabled={working} title="Empezar una conversación nueva; esta se queda en Anteriores">
-              Empezar de cero
-            </button>
-          )}
-          <button onClick={() => setOpen(false)} title="Ocultar el Copilot (Ctrl+K)" aria-label="Ocultar el Copilot">
-            ✕
-          </button>
-        </div>
+        <Ring working={working} />
+        <strong>Copilot</strong>
+        <button onClick={togglePast} disabled={working} className={past ? "active" : ""} title="Conversaciones anteriores" aria-label="Conversaciones anteriores" aria-expanded={!!past}>
+          <Icon name="history" />
+        </button>
+        <button
+          onClick={startOver}
+          disabled={working || turns.length === 0}
+          title="Empezar de cero; esta conversación se queda en las anteriores"
+          aria-label="Empezar de cero"
+        >
+          <Icon name="plus" />
+        </button>
+        <button onClick={() => setOpen(false)} title="Minimizar (Ctrl+K)" aria-label="Minimizar el Copilot">
+          <Icon name="minimize" />
+        </button>
       </div>
-
-      {past && <ChatPast chats={past} isCurrent={chat.isCurrent} onOpen={openPast} onRemove={removePast} />}
 
       {notReady && (
         <div className="chat-setup">
@@ -330,147 +409,61 @@ export default function Copilot({ view, inSettings, onChanged }: Props) {
         </div>
       )}
 
-      <div className="chat-log">
-        {chat.ready && turns.length === 0 && (
-          <div className="chat-empty">
-            <p className="hint">
-              {INTRO}
-              {google ? " Para contestarte, lo que escribas se envía a Google." : " Todo se queda en tu PC."}
-            </p>
-            {suggestionsFor(view).map((s) => (
-              <button key={s} className="chip" onClick={() => send(s)} disabled={busy}>
-                {s}
-              </button>
-            ))}
-          </div>
-        )}
-        {turns.map((t, i) => (
-          <div key={i} className="copilot-turn">
-            <div className="bubble user">{t.message}</div>
-            {!t.actions && !t.error && <div className="bubble assistant thinking">Pensando qué hacer…</div>}
-            {t.actions && t.actions.length === 0 && (
-              <div className="bubble assistant">No he entendido qué quieres hacer. Prueba a decirlo de otra forma.</div>
-            )}
-            {t.actions?.map((a, j) =>
-              a.action !== "answer" || a.error ? null : (
-                <div key={`r${j}`} className="bubble assistant">
-                  {a.reply}
-                  {/* Lo que recomienda el chat se puede apuntar como cualquier recomendación. */}
-                  {(a.recommendations?.length ?? 0) > 0 && (
-                    <CopilotRecs recs={a.recommendations!} noted={t.noted} onNote={(r) => note(i, r)} />
-                  )}
+      {past ? (
+        <ChatPast chats={past} isCurrent={chat.isCurrent} onOpen={openPast} onRemove={removePast} />
+      ) : (
+        <div className="chat-log">
+          {chat.ready && turns.length === 0 && (
+            <div className="chat-empty">
+              <Ring large />
+              <h3>¿Qué hacemos hoy?</h3>
+              <p className="hint">{INTRO}</p>
+              {suggestionsFor(view).map((s) => (
+                <button key={s} onClick={() => send(s)} disabled={busy}>
+                  {s}
+                </button>
+              ))}
+            </div>
+          )}
+          {turns.map((t, i) => (
+            <div key={i} className="copilot-turn">
+              <div className="bubble user">{t.message}</div>
+              {!t.actions && !t.error && (
+                <div className="copilot-thinking">
+                  <Ring working /> Pensando…
                 </div>
-              ),
-            )}
-            {t.actions && t.actions.some((a) => a.action !== "answer" || a.error) && (
-              <div className="bubble assistant">
-                <ul className="assistant-actions">
-                  {t.actions.map((a, j) => {
-                    if (a.action === "answer" && !a.error) return null;
-                    const picked = t.metaNote?.[j];
-                    const r = t.results?.find((x) => x.summary === a.summary) ?? picked;
-                    const icon = a.error
-                      ? "⚠️"
-                      : a.action === "recommend"
-                        ? "💡"
-                        : r
-                          ? r.ok
-                            ? "✅"
-                            : "❌"
-                          : risky(a)
-                            ? "❗"
-                            : "•";
-                    return (
-                      <li key={j}>
-                        {icon}{" "}
-                        <span title={WORDS[a.kind].label} aria-label={WORDS[a.kind].label}>
-                          {WORDS[a.kind].icon}
-                        </span>{" "}
-                        {a.summary}
-                        {a.error && <span className="hint"> — no se hará: {a.error}</span>}
-                        {r?.detail && <span className="hint"> — {r.detail}</span>}
-                        {picked && r !== picked && picked.detail && <span className="hint"> — {picked.detail}</span>}
-                        {recommending(a) && (
-                          <CopilotRecs recs={a.recommendations!} noted={t.noted} onNote={(r) => note(i, r)} />
-                        )}
-                        {choosingMeta(a) && (
-                          <div className="meta-choices">
-                            <span className="hint">
-                              ¿Es alguna de estas fichas de {a.kind === "juego" ? "IGDB" : "TMDB"}? Elige la buena y actualizo portada,
-                              datos, tráiler y fecha.
-                            </span>
-                            <ul>
-                              {a.metaChoices!.map((m) => (
-                                <li key={m.igdbId}>
-                                  <button onClick={() => chooseMeta(i, j, m)} disabled={busy}>
-                                    {m.coverUrl ? <img src={m.coverUrl} alt="" /> : <span className="thumb" />}
-                                    <span>
-                                      <strong>{m.name}</strong>
-                                      <small className="hint">
-                                        {[m.releaseYear, m.platforms.slice(0, 4).join(", ")].filter(Boolean).join(" · ") ||
-                                          "Sin fecha"}
-                                      </small>
-                                    </span>
-                                  </button>
-                                </li>
-                              ))}
-                            </ul>
-                            <button className="link" onClick={() => chooseMeta(i, j, null)} disabled={busy}>
-                              Ninguna es la buena
-                            </button>
-                          </div>
-                        )}
-                        {a.action === "add" && asking(a) && (
-                          <div className="assistant-candidates">
-                            <span className="hint">¿Te refieres a alguno que ya tienes?</span>
-                            {a.candidates!.map((c) => (
-                              <button key={`${c.platform}:${c.externalId}`} onClick={() => choose(i, j, c)} disabled={busy}>
-                                {c.title} <span className="hint">({PLATFORM_LABELS[c.platform] ?? c.platform})</span>
-                              </button>
-                            ))}
-                            <button className="link" onClick={() => choose(i, j, null)} disabled={busy}>
-                              No, es otro: añadir «{a.title}»
-                            </button>
-                          </div>
-                        )}
-                      </li>
-                    );
-                  })}
-                </ul>
-                {t.pending && (
-                  <div className="actions">
-                    {t.actions.find((a) => applicable(a) && a.confirm) ? (
-                      <span className="hint">{t.actions.find((a) => applicable(a) && a.confirm)!.confirm}</span>
-                    ) : (
-                      <span className="hint">Borrar o fusionar lo añadido a mano no se puede deshacer.</span>
-                    )}
-                    <button className="danger" onClick={() => apply(i, t.actions!)} disabled={busy}>
-                      Sí, hazlo
-                    </button>
-                    <button onClick={() => update(i, { pending: false, error: "Cancelado: no he tocado nada." })} disabled={busy}>
-                      Cancelar
-                    </button>
-                  </div>
-                )}
-                {!t.pending &&
-                  !t.error &&
-                  !t.actions.some(asking) &&
-                  t.actions.some((a) => applicable(a) && !t.results?.some((x) => x.summary === a.summary)) && (
-                  <p className="hint">⏳ Aplicando… buscar ficha, portada, tráiler y fecha puede tardar.</p>
-                )}
-              </div>
-            )}
-            {t.error && <div className="bubble error">{t.error}</div>}
-          </div>
-        ))}
-        <div ref={end} />
-      </div>
+              )}
+              {t.actions?.length === 0 && (
+                <div className="copilot-reply">No he entendido qué quieres hacer. Prueba a decirlo de otra forma.</div>
+              )}
+              {t.actions?.map((a, j) => renderAction(t, i, a, j))}
+              {t.pending && (
+                <div className="copilot-confirm">
+                  <span className="hint">
+                    {t.actions?.find((a) => applicable(a) && a.confirm)?.confirm ??
+                      "Borrar o fusionar lo añadido a mano no se puede deshacer."}
+                  </span>
+                  <button onClick={() => update(i, { pending: false, error: "Cancelado: no he tocado nada." })} disabled={busy}>
+                    Cancelar
+                  </button>
+                  <button className={t.actions!.some((a) => applicable(a) && !a.confirm && risky(a)) ? "destroy" : "primary"} onClick={() => apply(i, t.actions!)} disabled={busy}>
+                    {confirmLabel(t.actions!)}
+                  </button>
+                </div>
+              )}
+              {t.error && <div className="bubble error">{t.error}</div>}
+            </div>
+          ))}
+          <div ref={end} />
+        </div>
+      )}
 
       <form className="chat-input" onSubmit={submit}>
         <textarea
           ref={field}
-          rows={2}
-          placeholder="Apunta, cambia, borra o pregunta lo que quieras…"
+          rows={1}
+          placeholder="Escribe lo que quieras…"
+          aria-label="Mensaje para el Copilot"
           value={input}
           onChange={(e) => setInput(e.target.value)}
           onKeyDown={(e) => {
@@ -482,10 +475,15 @@ export default function Copilot({ view, inSettings, onChanged }: Props) {
             }
           }}
         />
-        <button className="primary" type="submit" disabled={busy || !chat.ready || !input.trim()}>
-          {busy ? "Pensando…" : "Enviar"}
+        <button type="submit" disabled={busy || !chat.ready || !input.trim()} title="Enviar (Intro)" aria-label="Enviar">
+          <Icon name="send" />
         </button>
       </form>
+      {chat.ready && turns.length === 0 && !past && (
+        <p className="chat-privacy">
+          {google ? "Lo que escribas se envía a Google para contestarte." : "Todo se queda en tu PC."}
+        </p>
+      )}
     </aside>
   );
 }
