@@ -416,7 +416,7 @@ export default function GameDetail({ kind, game, onClose, onChanged, onItemChang
                   : guide.ended
                     ? "serie terminada"
                     : "sigue en emisión"
-              }${guide.source === "busqueda" ? " (según una búsqueda web)" : ""}`
+              }${guide.source === "busqueda" ? " (según una búsqueda web)" : guide.source === "imdb" ? " (temporadas de IMDb)" : ""}`
             : <>Pulsa <RefreshIcon /> para saber cuántos capítulos tiene cada temporada.</>}
         </p>
       )}

@@ -27,6 +27,7 @@ import GeminiQuota from "./GeminiQuota";
 import { ChangeGroups, pendingChanges } from "./Changelog";
 import GitHubQuota from "./GitHubQuota";
 import ExcelUpdate from "./ExcelUpdate";
+import SeasonSources from "./SeasonSources";
 import { PendingMetaList } from "./MetaCandidates";
 import { isPreview } from "../preview";
 import { notify } from "./Notice";
@@ -536,6 +537,7 @@ export default function SettingsView({ onChanged, onError, knownUpdate = null, f
         ["avisos", "Avisos", null],
         ["actualizaciones", update?.available ? `Actualizaciones · nueva ${update.latest}` : "Actualizaciones", null],
         ["fichas", "Revisar fichas y notas", null],
+        ["temporadas", "Temporadas de las series", null],
         ["copias", "Copias de seguridad", null],
         ["quitados", "Elementos quitados", null],
         ["portadas", "Portadas sin IGDB", null],
@@ -1660,6 +1662,18 @@ export default function SettingsView({ onChanged, onError, knownUpdate = null, f
         )}
         <h4 className="pending-meta-title">Pendientes de elegir ficha</h4>
         <PendingMetaList key={`${busy ?? "idle"}/${review.rows.length}`} onChanged={onChanged} onError={onError} />
+      </Section>
+
+      <Section id="temporadas" title="Temporadas de las series" open={openSet.has("temporadas")} onToggle={toggle}>
+        {settings && !settings.tmdbConfigured && <p className="hint">Conecta TMDB para poder comparar.</p>}
+        <SeasonSources
+          disabled={!!busy || !settings?.tmdbConfigured}
+          onError={onError}
+          onDone={async (msg) => {
+            notify("ok", msg);
+            await onChanged();
+          }}
+        />
       </Section>
 
       <Section id="copias" title="Copias de seguridad" open={openSet.has("copias")} onToggle={toggle}>

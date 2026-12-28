@@ -43,6 +43,7 @@ src/                       React 19 + TypeScript + Vite
     GameDetail.tsx         ficha por secciones (progreso, duración, dónde ver, tráiler, sobre)
     Wishlist.tsx           deseados con precios de gg.deals
     SettingsView.tsx       Ajustes: Integraciones / Inteligencia artificial / La app, índice lateral
+    SeasonSources.tsx      Ajustes → Temporadas de las series: elegir IMDb o TMDB en las que no coinciden
     MetaCandidates.tsx     fichas parecidas para elegir (en Ajustes y en cada ficha)
     Copilot.tsx            ventana flotante, una sola para toda la app (fuera de las vistas): plan → «¿Te refieres a…?» → aplicar, o respuesta
     CopilotButton.tsx      el Copilot minimizado: botón redondo que avisa de lo que termina
@@ -68,6 +69,7 @@ src-tauri/src/             Rust (Tauri 2, rusqlite, reqwest + rustls, tokio)
   igdb.rs tmdb.rs          fichas y portadas
   ggdeals.rs               precios de deseados
   scores.rs                nota de IMDb (fichero semanal en la caché) y % de reseñas de Steam (tabla scores); en la interfaz, ratingOf()
+  imdb_seasons.rs          temporadas de IMDb: compara con TMDB, elección por serie (tabla season_sources) y paso de lo apuntado
   hltb.rs                  duración de HowLongToBeat (API no oficial)
   premiere.rs              dónde se estrena lo que está por salir: plataforma (series) y cines (películas), tabla premiere
   episodes.rs              guía de temporadas y capítulos

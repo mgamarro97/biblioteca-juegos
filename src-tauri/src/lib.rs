@@ -17,6 +17,7 @@ mod ggdeals;
 mod gog;
 mod hltb;
 mod igdb;
+mod imdb_seasons;
 mod import_excel;
 mod installed;
 mod kinds;
@@ -1535,6 +1536,36 @@ fn apply_seasons(db: &Db, items: &[season_import::SeasonUpdate], keep: bool) -> 
     Ok(done)
 }
 
+/// Series con otras temporadas en IMDb que en TMDB. La primera vez baja el fichero de IMDb (56 MB).
+#[tauri::command]
+async fn compare_seasons(state: State<'_, AppState>) -> AppResult<Vec<imdb_seasons::SeasonDiff>> {
+    if state.db.get_setting(KEY_TMDB)?.is_none() {
+        return Err(AppError::Invalid(
+            "Conecta TMDB en Ajustes para comparar las temporadas".into(),
+        ));
+    }
+    scores::read_seasons(&state).await?;
+    imdb_seasons::list(&state.db, &igdb::date_from_unix(db::now()))
+}
+
+/// Guarda qué temporadas usa cada serie. Antes hace una copia de la biblioteca.
+#[tauri::command]
+async fn choose_seasons(
+    app: tauri::AppHandle,
+    state: State<'_, AppState>,
+    choices: Vec<imdb_seasons::SeasonChoice>,
+) -> AppResult<usize> {
+    // Ni una lectura de IMDb ni la comprobación de avisos pueden cambiar la guía a medias.
+    let _scores = state.scores_lock.lock().await;
+    let _alerts = state.alerts_lock.lock().await;
+    backup::create(&state.db, &backup::dir_of(&app)?, "antes-de-temporadas")?;
+    // Renumerar no cuenta como modificación.
+    let before = state.db.modified_snapshot()?;
+    let done = imdb_seasons::apply(&state.db, &choices, &igdb::date_from_unix(db::now()));
+    state.db.restore_modified(&before)?;
+    done
+}
+
 /// Sincroniza solo las listas de deseados de las tiendas conectadas.
 #[tauri::command]
 async fn sync_wishlists(state: State<'_, AppState>) -> AppResult<usize> {
@@ -2039,8 +2070,13 @@ async fn update_episodes(
         tmdb_id.filter(|id| *id > 0),
     ) {
         let guide = state.tmdb.episodes(&state.http, &key, id).await?;
-        state.db.set_episodes(platform, external_id, &guide)?;
+        imdb_seasons::store_guide(&state.db, platform, external_id, id, guide)?;
         return Ok(true);
+    }
+    imdb_seasons::leave_other_meta(&state.db, platform, external_id, tmdb_id)?;
+    // Con las temporadas de IMDb no se busca en la web: podría numerarlas de otra forma.
+    if imdb_seasons::in_use(&state.db, platform, external_id, tmdb_id)? {
+        return Ok(false);
     }
     let engine = engine(&state.db)?;
     if !engine.can_search() {
@@ -4692,6 +4728,8 @@ pub fn run() {
             import_year_log,
             preview_excel_update,
             apply_excel_update,
+            compare_seasons,
+            choose_seasons,
             link_excel_games,
             sync_wishlists,
             add_wish,

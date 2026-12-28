@@ -148,6 +148,7 @@ Lo que ha ido cambiando en Media Tracker, de lo más nuevo a lo más antiguo.
 - Al pulsar **Actualizar todo** en una ficha ves una barra de progreso mientras trabaja y, al terminar, lo que se ha actualizado (o el error); si ya la habías cerrado, te llega en un aviso.
 - **Tráileres más fiables**: primero el oficial de IGDB (juegos) o TMDB (series y películas); si se busca en la web, se descartan secuelas, reacciones y vídeos de otros títulos.
 - El tráiler que pegas tú (en la ficha o con el asistente) ya no lo cambia **Actualizar todo**.
+- **Temporadas de IMDb**: en Ajustes → Temporadas de las series ves en cuáles IMDb y TMDB no reparten igual los capítulos y eliges cuál usar en cada una. Lo que ya tenías apuntado (por dónde vas y los años) pasa a la nueva numeración, y puedes volver atrás.
 
 ### Deseados
 - La tarjeta abre la tienda con un clic.

@@ -1,7 +1,7 @@
 // Modo vista previa: cuando la interfaz se abre en un navegador normal (fuera de la app),
 // los comandos se resuelven aquí con datos de ejemplo guardados en localStorage.
 // Sirve para enseñar y revisar la UI sin instalar nada.
-import type { Alert, AlertsConfig, AssistantAction, ChatView, ExcelUpdatePreview, Game, GameMeta, GameRef, GameUpdate, GeminiUsage, ImportPreview, ImportSummary, Kind, MetaCandidates, OllamaStatus, Premiere, PriceSync, SavedMessage, SeasonEntry, SeasonPreview, SeasonUpdate, SeasonYear, Settings, SyncResult, Tag, UpdateInfo, Wish } from "./api";
+import type { Alert, AlertsConfig, AssistantAction, ChatView, ExcelUpdatePreview, Game, GameMeta, GameRef, GameUpdate, GeminiUsage, ImportPreview, ImportSummary, Kind, MetaCandidates, OllamaStatus, Premiere, PriceSync, SavedMessage, SeasonChoice, SeasonDiff, SeasonEntry, SeasonInfo, SeasonMarks, SeasonPreview, SeasonUpdate, SeasonYear, Settings, SyncResult, Tag, UpdateInfo, Wish } from "./api";
 import { airedSeasons, mergeSeasons, withSeasons } from "./api";
 import changelog from "../CHANGELOG.md?raw";
 
@@ -351,6 +351,56 @@ function serie(
       updatedAt: 0,
     },
   };
+}
+
+const seasonChoices = new Map<string, { source: "imdb" | "tmdb"; before: SeasonMarks }>();
+const tmdbSeasons = new Map<string, SeasonInfo[]>();
+
+/** Las tres primeras series con guía, como si IMDb las repartiera de otra forma: partida, junta y con un capítulo más. */
+function seasonDiffs(games: Game[]): SeasonDiff[] {
+  const info = (list: number[]): SeasonInfo[] => list.map((n, i) => ({ number: i + 1, episodes: n, aired: n }));
+  return games
+    .filter((g) => g.kind === "serie" && g.season && g.episodes?.ended && g.episodes.seasons.length)
+    .slice(0, 3)
+    .map((g, i) => {
+      if (!tmdbSeasons.has(g.externalId)) tmdbSeasons.set(g.externalId, g.episodes!.seasons);
+      const tmdb = tmdbSeasons.get(g.externalId)!;
+      const counts = tmdb.map((x) => x.episodes);
+      const total = counts.reduce((a, b) => a + b, 0);
+      const imdb = info(
+        i === 0
+          ? counts.flatMap((n) => [Math.ceil(n / 2), Math.floor(n / 2)])
+          : i === 1 && counts.length > 1
+            ? [total]
+            : [counts[0] + 1, ...counts.slice(1)],
+      );
+      const saved = seasonChoices.get(g.externalId);
+      const now: SeasonMarks = { season: g.season, episode: g.episode, seasonYears: g.seasonYears ?? [], dates: {} };
+      const last = imdb[imdb.length - 1];
+      const done = g.status === "completado";
+      const converted: SeasonMarks = {
+        ...now,
+        season: i === 0 ? (done ? last.number : g.season! * 2 - 1) : i === 1 ? 1 : g.season,
+        episode: done ? last.episodes : g.episode,
+        seasonYears:
+          i === 0
+            ? now.seasonYears.flatMap((x) => [x.season * 2 - 1, x.season * 2].map((season) => ({ season, year: x.year })))
+            : i === 1
+              ? [...new Set(now.seasonYears.map((x) => x.year))].map((year) => ({ season: 1, year }))
+              : now.seasonYears,
+      };
+      return {
+        platform: g.platform,
+        externalId: g.externalId,
+        title: g.title,
+        tmdb,
+        imdb,
+        choice: saved?.source ?? null,
+        suggested: imdb.length < tmdb.length ? "tmdb" : "imdb",
+        now,
+        other: g.episodes?.source === "imdb" && saved ? saved.before : converted,
+      };
+    });
 }
 
 /** {año: temporadas} → lista ordenada, como la manda la app. */
@@ -1022,6 +1072,24 @@ export async function previewInvoke<T>(cmd: string, args: Args = {}): Promise<T>
           g.completedYear = Math.max(...years.map((x) => x.year));
         });
       return r([games.length, items.length]);
+    }
+    case "compare_seasons":
+      return r(seasonDiffs(s.games));
+    case "choose_seasons": {
+      const diffs = seasonDiffs(s.games);
+      let changed = 0;
+      for (const c of args.choices as SeasonChoice[]) {
+        const d = diffs.find((x) => x.externalId === c.externalId)!;
+        const before = d.choice ?? "tmdb";
+        seasonChoices.set(c.externalId, { source: c.source, before: d.now });
+        if (c.source === before) continue;
+        changed++;
+        await update({ platform: c.platform, externalId: c.externalId }, (g) => {
+          Object.assign(g, { season: d.other.season, episode: d.other.episode, seasonYears: d.other.seasonYears });
+          g.episodes = { ...g.episodes!, seasons: d[c.source], source: c.source === "imdb" ? "imdb" : null };
+        });
+      }
+      return r(changed);
     }
     case "sync_wishlists": {
       // Fechas inventadas a partir del título: en la app salen de la tienda de Steam o de la búsqueda web.
