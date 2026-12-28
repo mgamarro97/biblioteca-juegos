@@ -2090,8 +2090,19 @@ async fn update_episodes(
     Ok(true)
 }
 
-/// Si la guía no anuncia otra temporada pero la serie sigue, lo busca en la web y lo guarda aparte.
-/// None: no hacía falta o no hay búsqueda web; Some(true) si hay temporada anunciada.
+/// Cómo ha ido la búsqueda de una temporada anunciada que TMDB no tiene.
+#[derive(Debug, PartialEq)]
+enum Announce {
+    /// No hacía falta, o no había dónde buscar.
+    Skipped,
+    /// La tiene IMDb (sin gastar la IA).
+    Imdb,
+    /// Se ha preguntado a la búsqueda web; `true` si ha encontrado una.
+    Web(bool),
+}
+
+/// Si la guía no anuncia otra temporada pero la serie sigue, lo mira primero en IMDb (lo ya leído de
+/// su fichero, sin peticiones) y, si no y `web`, en la búsqueda web. Lo guarda aparte de la guía.
 async fn update_announced(
     state: &AppState,
     platform: &str,
@@ -2099,20 +2110,43 @@ async fn update_announced(
     title: &str,
     year: Option<i64>,
     min_age: i64,
-) -> AppResult<Option<bool>> {
+    web: bool,
+) -> AppResult<Announce> {
     let Some(guide) = state.db.stored_episodes(platform, external_id)? else {
-        return Ok(None);
+        return Ok(Announce::Skipped);
     };
     let previous = state.db.announce_search(platform, external_id)?;
     let now = db::now();
-    if !episodes::wants_announce_search(&guide, previous.as_ref(), now, min_age)
-        || !search_available(&state.db)?
-    {
-        return Ok(None);
+    if !episodes::wants_announce_search(&guide, previous.as_ref(), now, min_age) {
+        return Ok(Announce::Skipped);
+    }
+    // Con la numeración de IMDb, la guía guardada ya es la suya; si no, se compara con la de TMDB.
+    let from_imdb = state
+        .db
+        .season_source(platform, external_id)?
+        .and_then(|s| imdb_seasons::announced(&s.imdb, s.tmdb.as_ref().unwrap_or(&guide)));
+    if let Some(number) = from_imdb {
+        // IMDb no da fecha: se conserva la que encontrara antes la web para esa misma temporada.
+        let air_date = previous
+            .filter(|p| p.number == Some(number))
+            .and_then(|p| p.air_date);
+        let found = episodes::AnnounceSearch {
+            checked_at: now,
+            number: Some(number),
+            air_date,
+            source: Some(episodes::FROM_IMDB.into()),
+        };
+        state
+            .db
+            .set_announce_search(platform, external_id, &found)?;
+        return Ok(Announce::Imdb);
+    }
+    if !web || !search_available(&state.db)? {
+        return Ok(Announce::Skipped);
     }
     let engine = engine(&state.db)?;
     if !engine.can_search() {
-        return Ok(None);
+        return Ok(Announce::Skipped);
     }
     let last = alerts::last_aired(&guide).map_or(0, |m| m.0);
     let found = engine
@@ -2121,7 +2155,7 @@ async fn update_announced(
     state
         .db
         .set_announce_search(platform, external_id, &found)?;
-    Ok(Some(found.number.is_some()))
+    Ok(Announce::Web(found.number.is_some()))
 }
 
 /// Busca la duración en HowLongToBeat y la guarda. `false` si no aparece.
@@ -3179,9 +3213,10 @@ async fn run_alert_check(state: &AppState) -> AppResult<Vec<alerts::NewAlert>> {
             .for_each(|_| async {})
             .await;
     }
-    // Series cuya fuente no anuncia otra temporada pero siguen: se busca en la web si la hay. Pocas
-    // en cada comprobación (cada una gasta una búsqueda) y cada serie como mucho cada dos semanas.
-    if search_available(&state.db)? {
+    // Series cuya fuente no anuncia otra temporada pero siguen: se mira en IMDb (sin peticiones) y, si
+    // no, en la web. En la web, pocas en cada comprobación (cada una gasta una búsqueda) y cada serie
+    // como mucho cada dos semanas.
+    {
         let mut due: Vec<(i64, GameView)> = Vec::new();
         for g in state
             .db
@@ -3204,29 +3239,35 @@ async fn run_alert_check(state: &AppState) -> AppResult<Vec<alerts::NewAlert>> {
         }
         // Primero las que nunca se han buscado o hace más tiempo.
         due.sort_by_key(|(at, _)| *at);
-        for (_, g) in due.into_iter().take(2) {
+        let mut web_left = 2;
+        for (_, g) in due {
             let year = g.meta.as_ref().and_then(|m| m.release_year);
-            let failed = update_announced(
+            let result = update_announced(
                 state,
                 &g.platform,
                 &g.external_id,
                 &g.title,
                 year,
                 episodes::ANNOUNCE_SEARCH_SECS,
+                web_left > 0,
             )
-            .await
-            .is_err();
-            // Si falla (cuota de Gemini, sin red…) se reintenta en un día, no en cada comprobación.
-            // Se conserva lo encontrado antes.
-            if failed {
-                let mut retry = state
-                    .db
-                    .announce_search(&g.platform, &g.external_id)?
-                    .unwrap_or_default();
-                retry.checked_at = now - episodes::ANNOUNCE_SEARCH_SECS + 86_400;
-                let _ = state
-                    .db
-                    .set_announce_search(&g.platform, &g.external_id, &retry);
+            .await;
+            match result {
+                Ok(Announce::Web(_)) => web_left -= 1,
+                Ok(_) => {}
+                // Si falla (cuota de Gemini, sin red…) se reintenta en un día, no en cada
+                // comprobación. Se conserva lo encontrado antes.
+                Err(_) => {
+                    web_left -= 1;
+                    let mut retry = state
+                        .db
+                        .announce_search(&g.platform, &g.external_id)?
+                        .unwrap_or_default();
+                    retry.checked_at = now - episodes::ANNOUNCE_SEARCH_SECS + 86_400;
+                    let _ = state
+                        .db
+                        .set_announce_search(&g.platform, &g.external_id, &retry);
+                }
             }
         }
     }
@@ -3873,27 +3914,30 @@ async fn refresh_with(
         match update_episodes(state, &platform, &external_id, tmdb_id, &item.title, year).await {
             Ok(true) => {
                 report.updated.push("temporadas y capítulos".into());
-                // TMDB no siempre tiene la temporada nueva (sobre todo en anime): se busca en la web.
-                // Solo desde la ficha, y no más de dos veces al día, por la cuota de la IA.
-                if web {
-                    match update_announced(
-                        state,
-                        &platform,
-                        &external_id,
-                        &item.title,
-                        year,
-                        12 * 3600,
-                    )
-                    .await
-                    {
-                        Ok(Some(true)) => report
-                            .updated
-                            .push("temporada nueva anunciada (búsqueda web)".into()),
-                        Ok(_) => {}
-                        Err(e) => report
-                            .missing
-                            .push(format!("temporada nueva anunciada ({e})")),
-                    }
+                // TMDB no siempre tiene la temporada nueva (sobre todo en anime): se mira en IMDb y en
+                // la web, no más de dos veces al día por serie.
+                // IMDb siempre (no gasta nada); la web solo desde la ficha.
+                match update_announced(
+                    state,
+                    &platform,
+                    &external_id,
+                    &item.title,
+                    year,
+                    12 * 3600,
+                    web,
+                )
+                .await
+                {
+                    Ok(Announce::Imdb) => report
+                        .updated
+                        .push("temporada nueva anunciada (IMDb)".into()),
+                    Ok(Announce::Web(true)) => report
+                        .updated
+                        .push("temporada nueva anunciada (búsqueda web)".into()),
+                    Ok(_) => {}
+                    Err(e) => report
+                        .missing
+                        .push(format!("temporada nueva anunciada ({e})")),
                 }
             }
             Ok(false) => report

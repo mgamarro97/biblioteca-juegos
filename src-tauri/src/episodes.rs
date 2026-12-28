@@ -50,12 +50,15 @@ pub struct UpcomingSeason {
     /// La temporada no está anunciada en la fuente: solo se conoce por la fecha del usuario.
     #[serde(default)]
     pub only_manual: bool,
-    /// TMDB no la tiene: sale de una búsqueda web (ver `AnnounceSearch`).
+    /// TMDB no la tiene: de dónde sale (`FROM_IMDB` o `FROM_WEB`, ver `AnnounceSearch`).
     #[serde(default)]
-    pub searched: bool,
+    pub searched: Option<String>,
 }
 
-/// Última búsqueda web de una temporada anunciada que TMDB aún no tiene. Pasa mucho con el anime:
+pub const FROM_IMDB: &str = "imdb";
+pub const FROM_WEB: &str = "web";
+
+/// Última búsqueda (en IMDb y, si no, en la web) de una temporada anunciada que TMDB aún no tiene. Pasa mucho con el anime:
 /// TMDB junta varias temporadas en una o no crea la nueva hasta que tiene capítulos. Va en su propia
 /// tabla porque la guía se reescribe cada vez que se lee TMDB.
 #[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize)]
@@ -65,6 +68,9 @@ pub struct AnnounceSearch {
     /// Temporada anunciada según la búsqueda (numeración oficial); None si no hay ninguna.
     pub number: Option<i64>,
     pub air_date: Option<String>,
+    /// `FROM_IMDB` o `FROM_WEB`. Las guardadas antes de leer IMDb no lo traen: eran de la web.
+    #[serde(default)]
+    pub source: Option<String>,
 }
 
 /// Cada cuánto se vuelve a buscar, como mucho, en la comprobación de fondo.
@@ -119,7 +125,11 @@ pub fn with_searched(
     g.upcoming = Some(UpcomingSeason {
         number,
         air_date,
-        searched: true,
+        searched: Some(
+            found
+                .and_then(|f| f.source.clone())
+                .unwrap_or_else(|| FROM_WEB.into()),
+        ),
         ..Default::default()
     });
     Some(g)
@@ -170,6 +180,7 @@ pub fn parse_announce(text: &str, last: i64, now: i64) -> AppResult<AnnounceSear
         checked_at: now,
         number,
         air_date: number.and_then(|_| date(v.get("date"))),
+        source: Some(FROM_WEB.into()),
     })
 }
 
@@ -199,7 +210,7 @@ pub fn with_manual_dates(
                 manual: true,
                 auto_date: up.air_date,
                 only_manual: false,
-                searched: up.searched,
+                searched: up.searched.clone(),
             });
         }
         return Some(guide);
@@ -222,7 +233,7 @@ pub fn with_manual_dates(
         manual: true,
         auto_date: None,
         only_manual: true,
-        searched: false,
+        searched: None,
     });
     Some(guide)
 }
@@ -798,14 +809,15 @@ mod tests {
             checked_at: 1,
             number: Some(3),
             air_date: Some("2027-07".into()),
+            ..Default::default()
         };
         let up = with_searched(Some(dandadan()), Some(&found), "2026-12-28")
             .unwrap()
             .upcoming
             .unwrap();
         assert_eq!(
-            (up.number, up.air_date.as_deref(), up.searched),
-            (3, Some("2027-07"), true)
+            (up.number, up.air_date.as_deref(), up.searched.as_deref()),
+            (3, Some("2027-07"), Some(FROM_WEB))
         );
         // Con fecha pasada ya no (la fuente debería tenerla); en julio de 2027 aún vale.
         assert!(
