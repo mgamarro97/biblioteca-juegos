@@ -12,7 +12,7 @@ use serde::{Deserialize, Serialize};
 use serde_json::json;
 
 use crate::db::{GameView, WishView};
-use crate::error::AppResult;
+use crate::error::{AppError, AppResult};
 use crate::import_excel::normalize_title;
 use crate::kinds;
 use crate::ollama::ChatMessage;
@@ -54,6 +54,9 @@ pub struct Fields {
     /// Con `refetch`: nombre oficial con el que buscar la ficha (sin renombrar el título).
     #[serde(default)]
     pub search_title: Option<String>,
+    /// Con `refetch`: año de la buena («me refiero a la de 2024»), para enseñarla la primera.
+    #[serde(default)]
+    pub search_year: Option<i64>,
 }
 
 impl Fields {
@@ -321,6 +324,9 @@ struct RawAction {
     refetch: bool,
     #[serde(default)]
     search_title: String,
+    /// Sale del mensaje, no del modelo.
+    #[serde(skip)]
+    search_year: Option<i64>,
     /// En recommend: lo que pide además del título de referencia («de miedo», «corta»…).
     #[serde(default)]
     request: String,
@@ -624,9 +630,9 @@ pub async fn interpret(
             schema,
         )
         .await?;
-    let mut raw: RawPlan = serde_json::from_str(text.trim()).unwrap_or(RawPlan {
-        actions: Vec::new(),
-    });
+    // Una respuesta cortada o a medias es un fallo de la IA, no que el mensaje no se entienda.
+    let mut raw: RawPlan = serde_json::from_str(text.trim())
+        .map_err(|_| AppError::Invalid("La IA ha contestado a medias. Prueba otra vez.".into()))?;
     ask_for_the_right_card(message, &mut raw.actions, library);
     keep_what_was_told(message, &mut raw.actions, this_year);
     let mut out = Vec::new();
@@ -850,6 +856,46 @@ fn resolve_wish(kind: &str, a: &RawAction, wishes: &[WishView]) -> Action {
     out
 }
 
+/// Por qué se hace sin IA. Sin motivo, es que ha contestado pero no propone nada.
+fn no_help(why: &str) -> String {
+    match why.trim_end_matches('.') {
+        "" => "La IA no ha entendido el mensaje".into(),
+        why => format!("La IA no me ha contestado ({why})"),
+    }
+}
+
+/// «He visto X» o «he jugado a X», sin más datos: terminado este año.
+fn plain_seen(msg: &str, view: &View, library: &[GameView], this_year: i64) -> Option<Action> {
+    let c = regex_lite::Regex::new(
+        r"(?i)^(?:(he visto|anoche vi|hoy he visto)|he jugado a) (?:(la serie|la pel[ií]cula|la peli|el juego) )?(.+)$",
+    )
+    .expect("regex")
+    .captures(msg)?;
+    let said = c[3].trim();
+    let title = said.trim_matches(['«', '»', '"', '“', '”', '\'']).trim();
+    // Entre comillas el título es seguro; si no, una coma o un año pueden ser más datos.
+    let more = regex_lite::Regex::new(
+        r"(?i),|\?|\b(?:en|y|pero|hasta|cap[ií]tulos?|temporadas?|horas?)\b",
+    )
+    .expect("regex");
+    if title.is_empty() || (title.len() == said.len() && more.is_match(said)) {
+        return None;
+    }
+    let kind = match c.get(2).map(|k| k.as_str().to_lowercase()) {
+        Some(k) if k.contains("serie") => kinds::SERIES,
+        Some(k) if k.contains("juego") => kinds::GAME,
+        Some(_) => kinds::MOVIE,
+        None if c.get(1).is_none() => kinds::GAME,
+        None if view.kind() == Some(kinds::SERIES) => kinds::SERIES,
+        None => kinds::MOVIE,
+    };
+    let raw = serde_json::from_value(json!({
+        "kind": kind, "action": "add", "title": title, "status": "completado"
+    }))
+    .ok()?;
+    Some(resolve(kind, raw, library, this_year)).filter(|a| a.error.is_none())
+}
+
 /// Añadir sin IA: si el modelo no contesta, «añade Celeste» (o «apunta la serie Dark») se entiende
 /// igual, para no quedarse sin poder apuntar nada. Como no entiende detalles («terminado en
 /// 2024»), siempre se confirma antes. `None` si el mensaje no es eso.
@@ -859,8 +905,17 @@ pub fn plain_add(
     library: &[GameView],
     wishes: &[WishView],
     why: &str,
+    this_year: i64,
 ) -> Option<Action> {
     let msg = message.trim().trim_end_matches(['.', '!']);
+    if let Some(mut out) = plain_seen(msg, view, library, this_year) {
+        out.confirm = Some(format!(
+            "{}, así que solo puedo apuntarlo como terminado este año, en {}.",
+            no_help(why),
+            section(&out.kind)
+        ));
+        return Some(out);
+    }
     let (verb, rest) = msg.split_once(char::is_whitespace)?;
     if !matches!(
         normalize_title(verb).as_str(),
@@ -915,8 +970,8 @@ pub fn plain_add(
     .ok()?;
     let mut out = resolve_any(raw, view, library, wishes, 0);
     out.confirm = Some(format!(
-        "La IA no me ha contestado ({}), así que solo puedo apuntarlo tal cual, en {}.",
-        why.trim_end_matches('.'),
+        "{}, así que solo puedo apuntarlo tal cual, en {}.",
+        no_help(why),
         section(&out.kind)
     ));
     Some(out)
@@ -1605,6 +1660,13 @@ pub fn rank_meta_choices(
     scored.into_iter().take(max).map(|(_, _, m)| m).collect()
 }
 
+/// Pone delante las del año que ha dicho el usuario (o casi: el estreno cambia de un país a otro).
+pub fn year_first(list: &mut [crate::db::GameMeta], year: Option<i64>) {
+    if let Some(y) = year {
+        list.sort_by_key(|m| m.release_year.map_or(2, |r| (r - y).abs().min(2)));
+    }
+}
+
 pub fn similar<'a>(
     kind: &str,
     title: &str,
@@ -1739,27 +1801,131 @@ fn gave_trailer(url: &str, message: &str, history: &[ChatMessage]) -> bool {
     })
 }
 
-/// El nombre que da al aclarar cuál es: «me refiero a la peli X». Vacío si no da ninguno («la de 2014»).
-fn meant_title(message: &str) -> Option<String> {
-    let said = regex_lite::Regex::new(
-        r"(?i)\b(?:me (?:refiero|refer[ií]a) a|quer[ií]a decir|(?:la|el) (?:correct[ao]|buen[ao]) es)\s+(?:(?:la|el) (?:pel[ií]cula|peli|serie|juego)\s+)?(.+)",
+/// Lo que aclara de la buena: «me refiero a la peli X» da el nombre; «a la película de 2024», solo el año.
+#[derive(Debug, Default, PartialEq)]
+struct Meant {
+    title: Option<String>,
+    year: Option<i64>,
+}
+
+/// `saved` es el nombre guardado: «Flow de 2024» es el mismo nombre con su año.
+fn meant(message: &str, saved: &str) -> Meant {
+    let re = |r: &str| regex_lite::Regex::new(r).expect("regex");
+    let Some(said) = re(
+        r"(?i)\b(?:me (?:refiero|refer[ií]a)(?: a)?|quer[ií]a decir|(?:la|el) (?:correct[ao]|buen[ao]) es)\s+(.+)",
+    )
+    .captures(message)
+    .map(|c| {
+        c[1].trim_matches(|c: char| c.is_whitespace() || "«»\"“”'.,!".contains(c))
+            .to_owned()
+    }) else {
+        return Meant::default();
+    };
+    // «La de 2024», «la película de Tarkovski», «esa»: describe cuál es, pero no es su nombre.
+    // «El juego del calamar» y «La que se avecina» sí lo son.
+    let vague = [
+        r"(?i)^(?:(?:la|el) )?(?:(?:pel[ií]cula|peli|serie|juego) )?(?:de|del|del año) (?:19|20)\d\d\b",
+        r"(?i)^(?:la|el) (?:pel[ií]cula|peli|serie) (?:de|del|que)\b",
+        r"(?i)^(?:la|el|lo) (?:de|del|otr[ao])\b",
+        r"(?i)^(?:la|el) (?:juego )?que (?:sale|sali|es |tiene|hizo|hay|vi |se estren)",
+        r"(?i)^(?:es[aeo]|est[aeo])\b",
+    ]
+    .iter()
+    .any(|r| re(r).is_match(&said));
+    if vague {
+        return Meant {
+            title: None,
+            year: re(r"\b(?:19|20)\d\d\b")
+                .find(&said)
+                .and_then(|y| y.as_str().parse().ok()),
+        };
+    }
+    let name = re(r"(?i)^(?:la|el) (?:pel[ií]cula|peli|serie|juego) (.+)$")
+        .captures(&said)
+        .map(|c| c[1].to_owned())
+        .filter(|n| !re(r"(?i)^(?:de|del)\b").is_match(n))
+        .unwrap_or(said);
+    let clean =
+        |t: &str| text(t.trim_matches(|c: char| c.is_whitespace() || "«»\"“”'".contains(c)));
+    if let Some(c) = re(r"^(.+?)\s*\(((?:19|20)\d\d)\)$").captures(&name) {
+        return Meant {
+            title: clean(&c[1]),
+            year: c[2].parse().ok(),
+        };
+    }
+    if let Some(c) = re(r"(?i)^(.+?),? (?:de|del|del año) ((?:19|20)\d\d)$").captures(&name)
+        && normalize_title(&c[1]) == normalize_title(saved)
+    {
+        return Meant {
+            title: None,
+            year: c[2].parse().ok(),
+        };
+    }
+    Meant {
+        title: clean(&name),
+        year: None,
+    }
+}
+
+/// «X no es la peli correcta, me refiero a Y» lo dice todo: se busca la ficha sin preguntar a la IA, que
+/// tarda y a veces no contesta. `None` si pide algo más o no queda claro de qué título habla.
+pub fn plain_fix(message: &str, view: &View, library: &[GameView]) -> Option<Action> {
+    let msg = plain_words(message);
+    let split = regex_lite::Regex::new(r"\bme (?:refiero|referia)\b").expect("regex");
+    let at = split.find(&msg)?;
+    let (before, after) = (format!(" {} ", &msg[..at.start()]), &msg[at.end()..]);
+    if regex_lite::Regex::new(
+        r"\b(marca|marcala|marcalo|pon|ponla|ponlo|ponle|apunta|apuntala|apuntalo|anade|borra|quita|cambia|cambiale|la he visto|lo he jugado)\b",
     )
     .expect("regex")
-    .captures(message)?[1]
-        .trim_matches(|c: char| c.is_whitespace() || "«»\"“”'.,!".contains(c))
-        .to_owned();
-    let vague =
-        regex_lite::Regex::new(r"(?i)^(?:(?:la|el|lo) (?:de|del|que|otr[ao])|es[aeo]|est[aeo])\b")
-            .expect("regex")
-            .is_match(&said);
-    (!vague && !said.is_empty()).then_some(said)
+    .is_match(after)
+    {
+        return None;
+    }
+    let said = |w: &[&str]| w.iter().any(|w| before.contains(&format!(" {w} ")));
+    let kind = if said(&["peli", "pelicula"]) {
+        Some(kinds::MOVIE)
+    } else if said(&["serie"]) {
+        Some(kinds::SERIES)
+    } else if said(&["juego"]) {
+        Some(kinds::GAME)
+    } else {
+        view.kind()
+    };
+    // El título más largo de los que nombra: «Flow Free» antes que «Flow».
+    let named = library
+        .iter()
+        .filter(|g| kind.is_none_or(|k| g.kind == k))
+        .filter(|g| {
+            let t = plain_words(&g.title);
+            !t.is_empty() && before.contains(&format!(" {t} "))
+        })
+        .max_by_key(|g| plain_words(&g.title).len())?;
+    // Sin saber la categoría, el mismo nombre en dos no se puede decidir aquí.
+    if library.iter().any(|g| {
+        kind.is_none()
+            && g.kind != named.kind
+            && normalize_title(&g.title) == normalize_title(&named.title)
+    }) || !says_wrong_card(message, &named.title)
+        || meant(message, &named.title) == Meant::default()
+    {
+        return None;
+    }
+    let raw: RawAction = serde_json::from_value(
+        json!({ "kind": named.kind, "action": "update", "title": named.title }),
+    )
+    .ok()?;
+    let mut actions = [raw];
+    ask_for_the_right_card(message, &mut actions, library);
+    let [raw] = actions;
+    Some(resolve(&named.kind, raw, library, 0)).filter(|a| a.error.is_none())
 }
 
 /// ¿Dice con todas las letras que la ficha es de otro título? Ante la duda, false.
 fn says_wrong_card(message: &str, title: &str) -> bool {
     let msg = plain_words(message);
     // Lo que viene después es el nombre del bueno, y sus palabras no cuentan.
-    let msg = regex_lite::Regex::new(r"\bme (refiero|referia) a\b")
+    let msg = regex_lite::Regex::new(r"\bme (refiero|referia)\b")
         .expect("regex")
         .split(&msg)
         .next()
@@ -1799,9 +1965,11 @@ fn ask_for_the_right_card(message: &str, actions: &mut [RawAction], library: &[G
     a.refetch = true;
     let useless = a.search_title.trim().is_empty()
         || normalize_title(&a.search_title) == normalize_title(&a.title);
-    if useless && let Some(t) = meant_title(message) {
+    let good = meant(message, &a.title);
+    if useless && let Some(t) = good.title {
         a.search_title = t;
     }
+    a.search_year = good.year;
     // La fecha de la buena vendrá con su ficha: una que no ha dicho es inventada.
     if !a.release_date.get(..4).is_some_and(|y| message.contains(y)) {
         a.release_date.clear();
@@ -1935,6 +2103,7 @@ fn fields_of(a: &RawAction, kind: &str) -> Fields {
         },
         refetch: a.refetch,
         search_title: text(&a.search_title).filter(|_| a.refetch),
+        search_year: a.search_year.filter(|_| a.refetch),
     }
 }
 
@@ -2108,8 +2277,13 @@ pub fn describe(kind: &str, f: &Fields) -> String {
         None => {}
     }
     if f.refetch {
+        let year = f
+            .search_year
+            .map(|y| format!(" de {y}"))
+            .unwrap_or_default();
         parts.push(match &f.search_title {
-            Some(t) => format!("buscar la ficha como «{t}»"),
+            Some(t) => format!("buscar la ficha como «{t}»{year}"),
+            None if f.search_year.is_some() => format!("buscar la ficha{year}"),
             None => "volver a buscar ficha y portada".into(),
         });
     }
@@ -2575,11 +2749,138 @@ mod tests {
         ] {
             assert!(!says_wrong_card(no, "Birdman"), "{no}");
         }
-        assert_eq!(meant_title("me refiero a la de 2014"), None);
-        assert_eq!(
-            meant_title("no es esa, me refería a la peli «Birdman».").as_deref(),
-            Some("Birdman")
+    }
+
+    #[test]
+    fn what_he_means() {
+        let is = |t: Option<&str>, year: Option<i64>| Meant {
+            title: t.map(String::from),
+            year,
+        };
+        for (message, want) in [
+            ("me refiero a la de 2014", is(None, Some(2014))),
+            ("me refiero a la pelicula de 2024", is(None, Some(2024))),
+            (
+                "me refiero a la película del año 2024",
+                is(None, Some(2024)),
+            ),
+            ("me refiero a Flow de 2024", is(None, Some(2024))),
+            (
+                "me refiero a la peli Flow (2024)",
+                is(Some("Flow"), Some(2024)),
+            ),
+            (
+                "me refiero Flow, un mundo que salvar",
+                is(Some("Flow, un mundo que salvar"), None),
+            ),
+            (
+                "no es esa, me refería a la peli «Flow».",
+                is(Some("Flow"), None),
+            ),
+            (
+                "me refiero a El juego del calamar",
+                is(Some("El juego del calamar"), None),
+            ),
+            (
+                "me refiero a La que se avecina",
+                is(Some("La que se avecina"), None),
+            ),
+            (
+                "me refiero a Verano de 1993",
+                is(Some("Verano de 1993"), None),
+            ),
+            ("me refiero a la película de Tarkovski", is(None, None)),
+            ("no es esa", is(None, None)),
+        ] {
+            assert_eq!(meant(message, "Flow"), want, "{message}");
+        }
+    }
+
+    #[test]
+    fn a_clear_fix_does_not_need_the_model() {
+        let l = vec![
+            g("propio_pelicula", "Flow"),
+            g("propio_serie", "Flow"),
+            g("propio_pelicula", "Un mundo"),
+        ];
+        let fix = |m: &str| plain_fix(m, &View::default(), &l);
+        for (message, title, year) in [
+            (
+                "flow no referencia la peli correcta, me refiero a la pelicula de 2024",
+                None,
+                Some(2024),
+            ),
+            (
+                "flow no referencia la peli correcta, me refiero Flow, un mundo que salvar",
+                Some("Flow, un mundo que salvar"),
+                None,
+            ),
+            (
+                "flow no referencia la peli correcta, me refiero a Flow, un mundo que salvar",
+                Some("Flow, un mundo que salvar"),
+                None,
+            ),
+        ] {
+            let a = fix(message).expect(message);
+            assert_eq!((a.kind.as_str(), a.title.as_str()), (kinds::MOVIE, "Flow"));
+            assert!(a.target.is_some() && a.fields.refetch);
+            assert_eq!(a.fields.search_title.as_deref(), title);
+            assert_eq!(a.fields.search_year, year);
+        }
+        assert!(
+            fix("flow no referencia la peli correcta, me refiero a la pelicula de 2024")
+                .unwrap()
+                .summary
+                .ends_with("buscar la ficha de 2024")
         );
+        for message in [
+            // Pide algo más, no dice cuál es, no la tiene o puede ser de dos categorías.
+            "flow no es la peli correcta, me refiero a la de 2024 y marcala como vista",
+            "flow no es la peli correcta",
+            "Akira no es la peli correcta, me refiero a la de 1988",
+            "flow no es la ficha correcta, me refiero a la de 2024",
+            "me refiero a Flow",
+        ] {
+            assert!(fix(message).is_none(), "{message}");
+        }
+    }
+
+    #[test]
+    fn seen_without_the_model() {
+        let l = vec![g("propio_pelicula", "Flow")];
+        let seen = |m: &str| plain_add(m, &View::default(), &l, &[], "tarda", 2026);
+        let a = seen("he visto \"Flow, un mundo que salvar\"").unwrap();
+        assert_eq!(
+            (a.kind.as_str(), a.action.as_str(), a.title.as_str()),
+            (kinds::MOVIE, "add", "Flow, un mundo que salvar")
+        );
+        assert_eq!(a.fields.status.as_deref(), Some("completado"));
+        assert_eq!(a.fields.completed_year, Some(2026));
+        // Pregunta si es la «Flow» que ya tiene, y no aplica nada sin confirmarlo.
+        assert_eq!(a.candidates.len(), 1);
+        assert!(a.confirm.is_some());
+        assert!(seen("he visto Akira en 2019").is_none());
+        assert!(seen("he visto tres capítulos de Dark").is_none());
+    }
+
+    #[test]
+    fn the_year_he_says_goes_first() {
+        let meta = |id: i64, year: Option<i64>| -> crate::db::GameMeta {
+            serde_json::from_value(json!({
+                "igdbId": id, "name": "Flow", "coverUrl": null, "releaseYear": year,
+                "genres": [], "summary": null, "platforms": []
+            }))
+            .unwrap()
+        };
+        let mut list = vec![
+            meta(1, Some(1996)),
+            meta(2, None),
+            meta(3, Some(2025)),
+            meta(4, Some(2024)),
+        ];
+        year_first(&mut list, Some(2024));
+        let ids: Vec<i64> = list.iter().map(|m| m.igdb_id).collect();
+        assert_eq!(ids, vec![4, 3, 1, 2]);
     }
 
     #[test]
@@ -3062,11 +3363,12 @@ mod tests {
 
     #[test]
     fn adds_without_the_model() {
-        let add = |m: &str, v: &View| plain_add(m, v, &lib(), &[], "sin conexión.");
+        let add = |m: &str, v: &View| plain_add(m, v, &lib(), &[], "sin conexión.", 2026);
         let r = add("Añade Celeste", &view(kinds::GAME)).unwrap();
         assert_eq!((r.action.as_str(), r.title.as_str()), ("add", "Celeste"));
         assert_eq!(r.fields.status.as_deref(), Some("sin_empezar"));
         assert!(r.confirm.unwrap().contains("(sin conexión)"));
+        assert!(no_help("").contains("no ha entendido"));
         let r = add(
             "apunta la serie «Dark» a mi biblioteca.",
             &view(kinds::GAME),

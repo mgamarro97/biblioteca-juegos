@@ -4014,6 +4014,11 @@ async fn assistant_plan(
     let view = view.unwrap_or_default();
     let library = state.db.list_games()?;
     let wishes = state.db.list_wishlist()?;
+    let today = state.db.local_today()?;
+    let this_year = today.get(..4).and_then(|y| y.parse().ok()).unwrap_or(0);
+    let plain = |why: &str| {
+        assistant::plain_add(&message, &view, &library, &wishes, why, this_year).map(|a| vec![a])
+    };
     match interpret_message(
         &state,
         &view,
@@ -4025,9 +4030,8 @@ async fn assistant_plan(
     .await
     {
         // Añadir algo por su nombre no puede depender de que haya IA: es la única forma de hacerlo en Juegos.
-        Err(e) => assistant::plain_add(&message, &view, &library, &wishes, &e.to_string())
-            .map(|a| vec![a])
-            .ok_or(e),
+        Err(e) => plain(&e.to_string()).ok_or(e),
+        Ok(list) if list.is_empty() => Ok(plain("").unwrap_or_default()),
         ok => ok,
     }
 }
@@ -4040,6 +4044,16 @@ async fn interpret_message(
     library: &[GameView],
     wishes: &[WishView],
 ) -> AppResult<Vec<assistant::Action>> {
+    // «X no es la peli correcta, me refiero a Y» no necesita a la IA.
+    if let Some(mut a) = assistant::plain_fix(message.trim(), view, library) {
+        add_meta_choices(state, &mut a).await?;
+        // Sin nada que elegir se deja la ficha que hay: volver a buscarla la borraría.
+        if a.meta_choices.is_empty() {
+            a.error =
+                Some("no he encontrado ninguna ficha parecida, y no he tocado la que tiene".into());
+        }
+        return Ok(vec![a]);
+    }
     let engine = engine(&state.db)?;
     let today = state.db.local_today()?;
     // Con IGDB configurado, las recomendaciones de juegos se ordenan por su nota de verdad.
@@ -4074,21 +4088,27 @@ async fn interpret_message(
     // «No muestra datos», «la portada es de otro»: antes de cambiar nada se buscan fichas con un nombre
     // igual o parecido y el usuario elige la buena.
     for a in actions.iter_mut() {
-        if a.action == "update"
-            && a.fields.refetch
-            && a.error.is_none()
-            && let Some(t) = &a.target
-        {
-            a.meta_choices = meta_choices(
-                state,
-                kinds::validate(&a.kind)?,
-                &t.title,
-                a.fields.search_title.as_deref(),
-            )
-            .await;
-        }
+        add_meta_choices(state, a).await?;
     }
     Ok(actions)
+}
+
+async fn add_meta_choices(state: &AppState, a: &mut assistant::Action) -> AppResult<()> {
+    if a.action == "update"
+        && a.fields.refetch
+        && a.error.is_none()
+        && let Some(t) = &a.target
+    {
+        a.meta_choices = meta_choices(
+            state,
+            kinds::validate(&a.kind)?,
+            &t.title,
+            a.fields.search_title.as_deref(),
+            a.fields.search_year,
+        )
+        .await;
+    }
+    Ok(())
 }
 
 /// Cuántas fichas parecidas se proponen como mucho.
@@ -4101,6 +4121,7 @@ async fn meta_choices(
     kind: &str,
     title: &str,
     search_title: Option<&str>,
+    year: Option<i64>,
 ) -> Vec<GameMeta> {
     let mut found = Vec::new();
     // Una a una y parando pronto: son pocas peticiones y casi siempre basta la primera.
@@ -4112,7 +4133,10 @@ async fn meta_choices(
             break;
         }
     }
-    assistant::rank_meta_choices(search_title.unwrap_or(title), found, META_CHOICES)
+    let mut list = assistant::rank_meta_choices(search_title.unwrap_or(title), found, usize::MAX);
+    assistant::year_first(&mut list, year);
+    list.truncate(META_CHOICES);
+    list
 }
 
 #[derive(Serialize)]
