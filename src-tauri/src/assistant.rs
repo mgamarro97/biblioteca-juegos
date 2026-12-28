@@ -483,7 +483,7 @@ fn prompt(
          el año pasado» = [2], «de la 1 a la 3» = [1, 2, 3]); el año en que las vio va en completed_year. [] si no \
          nombra temporadas o solo va por la mitad. Si vio temporadas distintas en años distintos, una acción por año.\n\
          - tags_add / tags_remove: etiquetas que poner o quitar.\n\
-         - notes: nota que quiera guardar, o \"\" (en series, siempre \"\").\n\
+         - notes: solo con wish, nota que quiera guardar con el deseado; si no, \"\".\n\
          Correcciones de datos mal puestos (usa update):\n\
          - new_title: el nombre correcto si dice que el nombre está mal, o \"\".\n\
          - release_date: fecha de salida correcta (AAAA-MM-DD, AAAA-MM o AAAA), o \"\".\n\
@@ -1647,8 +1647,8 @@ fn fields_of(a: &RawAction, kind: &str) -> Fields {
         },
         tags_add: a.tags_add.iter().filter_map(|t| text(t)).collect(),
         tags_remove: a.tags_remove.iter().filter_map(|t| text(t)).collect(),
-        // Las series no enseñan notas en su ficha: no se guarda algo que luego no se ve.
-        notes: text(&a.notes).filter(|_| kind != kinds::SERIES),
+        // Las fichas no enseñan notas (solo los deseados): no se guarda algo que luego no se ve.
+        notes: None,
         new_title: text(&a.new_title).filter(|t| t != a.title.trim()),
         release_date: crate::ollama::valid_date(&a.release_date),
         trailer_url: crate::ollama::youtube_id(&a.trailer_url)
@@ -1810,9 +1810,6 @@ pub fn describe(kind: &str, f: &Fields) -> String {
     }
     parts.extend(f.tags_add.iter().map(|t| format!("+{t}")));
     parts.extend(f.tags_remove.iter().map(|t| format!("−{t}")));
-    if let Some(n) = &f.notes {
-        parts.push(format!("nota: {n}"));
-    }
     if let Some(t) = &f.new_title {
         parts.push(format!("nombre: «{t}»"));
     }
@@ -2979,10 +2976,18 @@ mod tests {
             resolve(kinds::SERIES, a, &l, 2026).fields.completed_year,
             Some(2026)
         );
-        // Las series ya no llevan notas; el resto, sí.
-        let mut a = raw("update", "Andor");
+        // Las fichas ya no llevan notas: solo los deseados.
+        for (kind, title) in [(kinds::SERIES, "Andor"), (kinds::GAME, "Hades")] {
+            let mut a = raw("update", title);
+            a.notes = "genial".into();
+            assert!(resolve(kind, a, &l, 2026).fields.notes.is_none());
+        }
+        let mut a = raw("wish", "Hades II");
         a.notes = "genial".into();
-        assert!(resolve(kinds::SERIES, a, &l, 2026).fields.notes.is_none());
+        assert_eq!(
+            resolve_wish(kinds::GAME, &a, &[]).fields.notes.as_deref(),
+            Some("genial")
+        );
     }
 
     #[test]

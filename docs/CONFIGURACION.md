@@ -289,7 +289,7 @@ Importar el Excel entero también lo guarda, y ese sí pone de nuevo el último 
 ## 5. Buscar fichas y portadas
 
 Arriba a la izquierda eliges la categoría: **Juegos**, **Series** o **Películas**. Cada una tiene su biblioteca y sus
-deseados, con los mismos filtros, estados, notas y etiquetas. Con **Añadir** puedes meter a mano lo que no esté en el
+deseados, con los mismos filtros, estados y etiquetas. Con **Añadir** puedes meter a mano lo que no esté en el
 Excel ni en ninguna tienda; lo añadido a mano se puede quitar desde su ficha.
 
 

@@ -724,9 +724,6 @@ export async function previewInvoke<T>(cmd: string, args: Args = {}): Promise<T>
         g.playtimeOverrideMinutes = h == null ? null : Math.round(h * 60);
       });
       return r(undefined);
-    case "set_notes":
-      await update(args, (g) => (g.notes = (args.notes as string | null) ?? null));
-      return r(undefined);
     case "add_tag":
       await update(args, (g) => {
         const t = String(args.tag).trim();

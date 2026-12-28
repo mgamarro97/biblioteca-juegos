@@ -39,7 +39,7 @@ src/                       React 19 + TypeScript + Vite
     Overview.tsx           pestaña Overview: todos los años y los títulos del elegido (reparto por años en src/years.ts)
     SeasonYears.tsx        línea de tiempo de la ficha: temporadas vistas cada año
     TitleYears.tsx         lo mismo en juegos y películas: años en que se terminó (tabla title_years; completed_year = el más reciente)
-    GameDetail.tsx         ficha por secciones (progreso, duración, dónde ver, tráiler, sobre, notas)
+    GameDetail.tsx         ficha por secciones (progreso, duración, dónde ver, tráiler, sobre)
     Wishlist.tsx           deseados con precios de gg.deals
     SettingsView.tsx       Ajustes: Integraciones / Inteligencia artificial / La app, índice lateral
     Copilot.tsx            panel ✨, uno solo para toda la app (fuera de las vistas): plan → «¿Te refieres a…?» → aplicar, o respuesta
