@@ -252,6 +252,8 @@ export interface UpcomingSeason {
   autoDate?: string | null;
   /** La fuente no la ha anunciado: solo se conoce por la fecha que has puesto. */
   onlyManual?: boolean;
+  /** TMDB no la tiene: sale de IMDb o de una búsqueda web. */
+  searched?: "imdb" | "web" | null;
 }
 
 /** Temporada nueva anunciada de una serie, salvo si la has abandonado. */

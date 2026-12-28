@@ -233,4 +233,62 @@ impl Engine {
         };
         episodes::parse_model(&text, crate::db::now())
     }
+
+    /// Busca en la web si la serie tiene anunciada otra temporada (cuando TMDB no la tiene).
+    pub async fn find_announced(
+        &self,
+        http: &reqwest::Client,
+        title: &str,
+        year: Option<i64>,
+        today: &str,
+        last: i64,
+    ) -> AppResult<episodes::AnnounceSearch> {
+        let text = match self {
+            Engine::Gemini { key, model } => {
+                let ask = episodes::announce_prompt(title, year, today, last, None);
+                let req = gemini::Request {
+                    messages: vec![("user", &ask)],
+                    // Sin búsqueda no vale: lo que sepa el modelo puede ser de antes del anuncio.
+                    search: true,
+                    temperature: Some(0.0),
+                    ..Default::default()
+                };
+                gemini::generate(http, key, model, &req).await?
+            }
+            Engine::Ollama {
+                search_key: Some(k),
+                ..
+            } => {
+                let results = ollama::web_search(
+                    http,
+                    k,
+                    &format!("{title} nueva temporada anunciada estreno"),
+                )
+                .await?;
+                let ctx: String = results
+                    .iter()
+                    .take(8)
+                    .map(|r| {
+                        format!(
+                            "- {} — {}\n",
+                            r.title,
+                            r.content
+                                .chars()
+                                .take(500)
+                                .collect::<String>()
+                                .replace('\n', " ")
+                        )
+                    })
+                    .collect();
+                self.complete_json(
+                    http,
+                    &episodes::announce_prompt(title, year, today, last, Some(&ctx)),
+                    episodes::announce_schema(),
+                )
+                .await?
+            }
+            Engine::Ollama { .. } => return Err(Self::no_search()),
+        };
+        episodes::parse_announce(&text, last, crate::db::now())
+    }
 }

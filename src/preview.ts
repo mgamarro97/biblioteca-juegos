@@ -135,6 +135,12 @@ const SAMPLE: State = {
     {
       ...serie("lost", "Lost", "abandonado", 3, 5, [25, 24, 23], true, null),
       completedYear: 2025,
+      seasonYears: seasonYears({ 2025: [1, 2] }),
+    },
+    // Abandonada justo al acabar la T2: en Overview, esa temporada sale como terminada.
+    {
+      ...serie("westworld", "Westworld", "abandonado", 2, 10, [10, 10, 8, 8], true, null),
+      completedYear: 2025,
       seasonYears: seasonYears({ 2024: [1], 2025: [2] }),
     },
     // Temporadas nuevas anunciadas: una terminada con fecha y una pendiente sin fecha (sale en «Pendientes»: no está empezada).
@@ -147,6 +153,11 @@ const SAMPLE: State = {
     {
       ...serie("the studio", "The Studio", "sin_empezar", 1, 0, [10], false, null),
       episodes: { seasons: [{ number: 1, episodes: 10, aired: 10 }], ended: false, nextAirDate: null, updatedAt: 0, upcoming: { number: 2, airDate: null } },
+    },
+    // TMDB junta las dos temporadas en una y no tiene la nueva: la encontró la búsqueda web (o IMDb).
+    {
+      ...serie("dan da dan", "DAN DA DAN", "al_dia", 1, 24, [24], false, null),
+      episodes: { seasons: [{ number: 1, episodes: 24, aired: 24 }], ended: false, nextAirDate: null, updatedAt: 0, upcoming: { number: 3, airDate: "2027-07", searched: "web" } },
     },
     // Terminadas: con datos de dónde verla se ve en la tarjeta; sin datos, no sale el aviso.
     {

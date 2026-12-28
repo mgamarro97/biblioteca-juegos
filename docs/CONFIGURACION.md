@@ -233,6 +233,13 @@ Con TMDB también se sabe si una serie tiene una **temporada nueva anunciada** (
 ficha). Se mira al pulsar Actualizar dónde verlo, al actualizar la ficha y, en segundo plano, una vez por semana en
 todas las series salvo las abandonadas. Sin TMDB, lo intenta la búsqueda web al actualizar la ficha.
 
+TMDB no siempre crea la temporada nueva en cuanto se anuncia, sobre todo en el anime (a veces junta varias en una,
+como DAN DA DAN). Si TMDB no anuncia nada de una serie que sigue en emisión y está al día de lo emitido, la app mira primero las temporadas de IMDb (si ya has leído su fichero
+para comparar temporadas): IMDb suele crear la temporada nueva con capítulos de relleno en cuanto se anuncia, aunque
+sin fecha. Si IMDb tampoco la tiene, la busca en la web: al pulsar Actualizar todo en su ficha (como mucho dos veces
+al día) y, en segundo plano, dos series en cada comprobación y cada serie como mucho cada dos semanas. En la ficha
+pone «(según IMDb)» o «(según una búsqueda web)». Lo que diga TMDB, o la fecha que pongas tú, manda.
+
 De lo que está por estrenarse, «Próximos lanzamientos» del panel de inicio dice **en qué plataforma** sale cada serie y si
 cada película tiene **estreno en cines en España**. Se mira solo en segundo plano, como mucho una vez al día por título, y
 al actualizar la ficha. Si nadie la ofrece todavía en España, sale quién produce la serie («Original de HBO»). Las fechas de
@@ -354,8 +361,10 @@ en que los terminaste. No cambia estados, notas ni horas, y no añade títulos; 
 biblioteca, te lo dice. Puedes repetirlo cuando actualices el Excel: los años que hayas quitado a mano no vuelven.
 Importar el Excel entero también lo guarda, y ese sí pone de nuevo el último año terminado.
 
-Si marcas una serie como **abandonada**, sale así el año en que viste su última temporada. Los años anteriores se quedan
-como estaban.
+Si marcas una serie como **abandonada**, la temporada que dejaste a medias sale en su propia fila como abandonada, aparte
+de las que terminaste: «T1 a T3» terminadas y «T4» abandonada. Va en el año de esa temporada si lo has apuntado en la
+ficha; si no, en el de la última que viste. Si el último capítulo que viste es un final de temporada, no queda nada a
+medias y esa temporada sale como terminada.
 
 ## 5. Buscar fichas y portadas
 

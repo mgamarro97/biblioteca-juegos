@@ -243,6 +243,29 @@ fn count(seasons: BTreeMap<i64, Vec<String>>, rated: impl Fn(&str) -> bool) -> V
         .collect()
 }
 
+/// Temporada anunciada según IMDb: IMDb crea la temporada nueva con capítulos de relleno («Episode
+/// #3.1») en cuanto se anuncia, a menudo antes que TMDB. Es la primera sin ningún capítulo con nota
+/// después de la última que sí tiene. Para no tomar por anunciada una temporada ya emitida que aún no
+/// tiene notas, lo de antes en IMDb tiene que cubrir todo lo emitido según `guide`.
+pub fn announced(imdb: &[ImdbSeason], guide: &EpisodeGuide) -> Option<i64> {
+    let last_rated = imdb
+        .iter()
+        .filter(|s| s.rated > 0)
+        .map(|s| s.number)
+        .max()?;
+    let next = imdb
+        .iter()
+        .filter(|s| s.number > last_rated && s.episodes > 0 && s.rated == 0)
+        .min_by_key(|s| s.number)?;
+    let before: i64 = imdb
+        .iter()
+        .filter(|s| s.number < next.number)
+        .map(|s| s.episodes)
+        .sum();
+    let aired: i64 = guide.seasons.iter().map(|s| s.aired).sum();
+    (before + SLACK >= aired).then_some(next.number)
+}
+
 // ---------- Guía ----------
 
 fn started(guide: &EpisodeGuide) -> Vec<SeasonInfo> {
@@ -1096,5 +1119,29 @@ mod tests {
         assert_eq!(found["tt0388629"].len(), 1);
         let jjk = &found["tt12343534"];
         assert!(jjk[2].rated == 12 && jjk.len() >= 3);
+    }
+
+    #[test]
+    fn announced_season_from_imdb() {
+        let imdb = |list: &[(i64, i64, i64)]| -> Vec<ImdbSeason> {
+            list.iter()
+                .map(|&(number, episodes, rated)| ImdbSeason {
+                    number,
+                    episodes,
+                    rated,
+                })
+                .collect()
+        };
+        // DAN DA DAN: dos temporadas de 12 con nota y la 3 con un capítulo de relleno; en TMDB, una de 24.
+        let tmdb = guide(&[(24, 24)], false, None);
+        assert_eq!(
+            announced(&imdb(&[(1, 12, 12), (2, 12, 12), (3, 1, 0)]), &tmdb),
+            Some(3)
+        );
+        // Sin temporada nueva, o sin ninguna nota todavía: nada.
+        assert_eq!(announced(&imdb(&[(1, 12, 12), (2, 12, 12)]), &tmdb), None);
+        assert_eq!(announced(&imdb(&[(1, 12, 0)]), &tmdb), None);
+        // La 2 aún sin notas pero ya emitida según TMDB (24 capítulos): no es una temporada anunciada.
+        assert_eq!(announced(&imdb(&[(1, 12, 12), (2, 12, 0)]), &tmdb), None);
     }
 }
