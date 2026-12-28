@@ -1044,6 +1044,10 @@ export function sourceLabel(g: Game): string | null {
 export const platformsOf = (g: Game): string[] =>
   g.sources && g.sources.length > 1 ? [...new Set(g.sources.map((s) => s.platform))] : [g.platform];
 
+/** Tiendas que solo venden juegos de PC: su consola es PC si no se elige otra (como `is_pc_store` en Rust). */
+const PC_STORES = ["steam", "epic", "gog", "battlenet", "ea", "ubisoft"];
+export const onPcStore = (g: Game) => platformsOf(g).some((p) => PC_STORES.includes(p));
+
 /** Tiendas con las que se puede jugar o instalar desde la app. */
 const LAUNCHERS = ["steam", "epic"];
 

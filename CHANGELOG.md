@@ -107,6 +107,7 @@ Lo que ha ido cambiando en Media Tracker, de lo más nuevo a lo más antiguo.
 - Los filtros de casillas empiezan con todo marcado.
 - Para sumar horas basta con una sola casilla.
 - Años plegables en la biblioteca y pestañas de categoría (Ctrl+1, Ctrl+2, Ctrl+3).
+- Los juegos de **Steam, Epic, GOG, Battle.net, EA y Ubisoft** salen con la consola **PC**, también en el filtro de consolas. Si a alguno le pones otra, se respeta.
 - **Wii** en la lista de consolas, también al leer las fichas de IGDB.
 - **GameCube** y **Android** en la lista de consolas, también al leer las fichas de IGDB.
 - Al abrir la ficha de un elemento, **la lista ya no se desplaza**: la tarjeta pulsada se queda donde estaba.

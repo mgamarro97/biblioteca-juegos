@@ -2,6 +2,7 @@ import { useEffect, useRef, useState } from "react";
 import {
   api,
   DEFAULT_CONSOLES,
+  onPcStore,
   errorText,
   formatHours,
   PLATFORM_LABELS,
@@ -455,7 +456,7 @@ export default function GameDetail({ kind, game, onClose, onChanged, onItemChang
       <label>
         Consola
         <select value={game.console ?? ""} onChange={(e) => run(() => api.setConsole(k, e.target.value || null))}>
-          <option value="">{game.platform === "manual" ? "Sin indicar" : "La de la tienda"}</option>
+          {!onPcStore(game) && <option value="">{game.platform === "manual" ? "Sin indicar" : "La de la tienda"}</option>}
           {DEFAULT_CONSOLES.map((c) => (
             <option key={c} value={c}>
               {c}
