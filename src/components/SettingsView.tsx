@@ -18,6 +18,7 @@ import {
   UpdateInfo,
   Kind,
   KINDS,
+  MetaReview,
   OllamaStatus,
   openExternal,
   Settings,
@@ -30,6 +31,9 @@ import ExcelUpdate from "./ExcelUpdate";
 import { PendingMetaList } from "./MetaCandidates";
 import { isPreview } from "../preview";
 import { notify } from "./Notice";
+
+/** Lo que se enseña de cada categoría tras revisar. */
+type ReviewRow = MetaReview & { label: string };
 
 interface Props {
   onChanged: () => Promise<void>;
@@ -253,6 +257,9 @@ export default function SettingsView({ onChanged, onError, knownUpdate = null, f
       return ollamaText(o);
     });
 
+  const [review, setReview] = useState<ReviewRow[]>([]);
+  const [reviewing, setReviewing] = useState<string | null>(null);
+
   const task = async (label: string, f: () => Promise<string>) => {
     setBusy(label);
     try {
@@ -438,9 +445,26 @@ export default function SettingsView({ onChanged, onError, knownUpdate = null, f
       const r = await api.fetchMissingMetadata(kind);
       const label = KINDS.find((k) => k.id === kind)!.label.toLowerCase();
       const ratings = r.ratings ? ` Notas añadidas a fichas que ya tenías: ${r.ratings}.` : "";
-      return kind === "juego"
-        ? `Fichas de ${label} encontradas: ${r.found}. Sin coincidencia exacta: ${r.notFound} (puedes buscarlas a mano desde la ficha de cada uno).${ratings}`
-        : `Fichas de ${label} encontradas: ${r.found}. Sin coincidencia exacta: ${r.notFound}; elige las buenas en «Pendientes de elegir ficha».${ratings}`;
+      return `Fichas de ${label} encontradas: ${r.found}. Siguen sin ficha: ${r.notFound}; si hay parecidas, elígelas en Ajustes → Revisar fichas y notas.${ratings}`;
+    });
+
+  /** Repasa todas las categorías con su servicio conectado y deja el resultado a la vista. */
+  const reviewAll = () =>
+    task("review", async () => {
+      const kinds = KINDS.filter((k) => (k.id === "juego" ? settings?.igdbConfigured : settings?.tmdbConfigured));
+      const done: ReviewRow[] = [];
+      setReview([]);
+      try {
+        for (const k of kinds) {
+          setReviewing(k.label);
+          done.push({ label: k.label, ...(await api.fetchMissingMetadata(k.id)) });
+          setReview([...done]);
+        }
+      } finally {
+        setReviewing(null);
+      }
+      const sum = (f: (r: ReviewRow) => number) => done.reduce((n, r) => n + f(r), 0);
+      return `Fichas revisadas: ${sum((r) => r.found)} nuevas y ${sum((r) => r.ratings)} notas añadidas.`;
     });
 
   const fetchCovers = () =>
@@ -509,6 +533,7 @@ export default function SettingsView({ onChanged, onError, knownUpdate = null, f
         ["horas", "Horas al día", null],
         ["avisos", "Avisos", null],
         ["actualizaciones", update?.available ? `Actualizaciones · nueva ${update.latest}` : "Actualizaciones", null],
+        ["fichas", "Revisar fichas y notas", null],
         ["copias", "Copias de seguridad", null],
         ["quitados", "Elementos quitados", null],
         ["portadas", "Portadas sin IGDB", null],
@@ -964,9 +989,9 @@ export default function SettingsView({ onChanged, onError, knownUpdate = null, f
           </button>
         </div>
         <p className="hint">
-          La búsqueda automática solo acepta nombres que coinciden exactamente
-          (también en otros idiomas). Para el resto, abre el juego y pulsa
-          "Buscar ficha y portada".
+          Los juegos de Steam se buscan por su número y el resto por su nombre (también en otros idiomas y sin
+          «Deluxe Edition» y similares). Si no está claro, te propone las 3 fichas más parecidas en «Revisar fichas y
+          notas» y en la ficha del juego.
         </p>
       </Section>
 
@@ -1027,14 +1052,8 @@ export default function SettingsView({ onChanged, onError, knownUpdate = null, f
         </div>
         <p className="hint">
           Se comparan los nombres en español, en inglés y el original. Las que no coinciden con ninguno
-          quedan abajo con las 3 fichas más parecidas para que elijas con un clic.
+          quedan en «Revisar fichas y notas» con las 3 fichas más parecidas para que elijas con un clic.
         </p>
-        {settings?.tmdbConfigured && (
-          <>
-            <h4 className="pending-meta-title">Pendientes de elegir ficha</h4>
-            <PendingMetaList key={busy ?? "idle"} onChanged={onChanged} onError={onError} />
-          </>
-        )}
       </Section>
 
       <Section id="ggdeals" title="Precios (gg.deals)" ok={!!settings?.ggdealsKeySet} open={openSet.has("ggdeals")} onToggle={toggle}>
@@ -1492,6 +1511,62 @@ export default function SettingsView({ onChanged, onError, knownUpdate = null, f
         </div>
         {update?.available && <UpdateChanges update={update} />}
         <GitHubQuota refresh={ghRefresh} />
+      </Section>
+
+      <Section id="fichas" title="Revisar fichas y notas" open={openSet.has("fichas")} onToggle={toggle}>
+        <p className="hint">
+          Repasa de una vez juegos, series y películas, también los deseados: pone las notas y las fichas que faltan y
+          señala las que parecen de otro título. Hace las mínimas consultas: lo ya revisado no se repite, y lo que no
+          se encuentra se vuelve a probar pasado un mes.
+        </p>
+        <div className="actions">
+          <button
+            className="primary"
+            onClick={reviewAll}
+            disabled={!!busy || !(settings?.igdbConfigured || settings?.tmdbConfigured)}
+          >
+            {busy === "review" ? `Revisando ${reviewing?.toLowerCase() ?? ""}…` : "Revisar todo"}
+          </button>
+        </div>
+        {settings && !(settings.igdbConfigured && settings.tmdbConfigured) && (
+          <p className="hint">
+            {settings.igdbConfigured
+              ? "Para series y películas, conecta TMDB."
+              : settings.tmdbConfigured
+                ? "Para juegos, conecta IGDB."
+                : "Conecta IGDB (juegos) o TMDB (series y películas) para empezar."}
+          </p>
+        )}
+        {review.length > 0 && (
+          <table className="review-table">
+            <thead>
+              <tr>
+                <th />
+                <th>Fichas nuevas</th>
+                <th>Notas nuevas</th>
+                <th>Dudosas</th>
+                <th>Sin ficha</th>
+                <th>Sin nota</th>
+                <th>Consultas</th>
+              </tr>
+            </thead>
+            <tbody>
+              {review.map((r) => (
+                <tr key={r.label}>
+                  <th>{r.label}</th>
+                  <td>{r.found}</td>
+                  <td>{r.ratings}</td>
+                  <td>{r.doubtful}</td>
+                  <td>{r.notFound}</td>
+                  <td>{r.withoutRating}</td>
+                  <td>{r.requests}</td>
+                </tr>
+              ))}
+            </tbody>
+          </table>
+        )}
+        <h4 className="pending-meta-title">Pendientes de elegir ficha</h4>
+        <PendingMetaList key={busy ?? "idle"} onChanged={onChanged} onError={onError} />
       </Section>
 
       <Section id="copias" title="Copias de seguridad" open={openSet.has("copias")} onToggle={toggle}>

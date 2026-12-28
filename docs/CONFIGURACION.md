@@ -222,7 +222,7 @@ No hay que configurar nada más:
   mes. No cambia el orden ni el filtro por nota, que siguen con la de IGDB: un 95 % de positivas no es un 9,5.
 
 La app lo pone al día sola en segundo plano, si tienes activada la sincronización automática, y también al pulsar
-**Actualizar todo** en una ficha o al buscar fichas en Ajustes.
+**Actualizar todo** en una ficha o al pulsar **Revisar todo** en Ajustes.
 
 ## 3c. Precios con gg.deals (opcional)
 
@@ -311,12 +311,17 @@ Excel ni en ninguna tienda; lo añadido a mano se puede quitar desde su ficha.
 
 - Series y películas: con TMDB conectado, pulsa **Buscar fichas de series** o **de películas** (también lo hace
   **Actualizar todo**). Se comparan el nombre en español, en inglés y el original. Las que no coinciden con ninguno
-  quedan en **Ajustes → TMDB → Pendientes de elegir ficha** y en la propia ficha («¿Es alguna de estas?») con las 3
-  fichas más parecidas: elige la buena con un clic o pulsa **No es ninguna** y no se vuelven a proponer.
-- Juegos: con IGDB conectado, pulsa **Buscar fichas de juegos que faltan**. Tarda unos minutos con 300 juegos (IGDB permite 4
-  consultas por segundo). Solo guarda coincidencias exactas de nombre, también con nombres en otros idiomas.
-- Para los que no encuentre, abre el juego en la biblioteca y pulsa **Buscar ficha y portada**: puedes cambiar el
-  texto de búsqueda (en inglés suele ir mejor) y elegir el resultado correcto.
+  quedan pendientes de elegir (ver abajo) con las 3 fichas más parecidas.
+- Juegos: con IGDB conectado, pulsa **Buscar fichas de juegos que faltan**. Los de Steam se buscan por su número y el
+  resto por su nombre, también en otros idiomas y sin la edición («Deluxe Edition», «GOTY»…) ni la plataforma.
+- **Todo de una vez**: **Ajustes → Revisar fichas y notas → Revisar todo** repasa juegos, series y películas, también los
+  deseados. Pone las fichas y las notas que faltan y señala las fichas que parecen de otro título. En juegos agrupa las
+  consultas (10 búsquedas, 100 números de Steam o 500 notas en cada una); TMDB obliga a ir de una en una. Lo ya revisado
+  no se repite y lo que no se encuentra se vuelve a probar pasado un mes.
+- **Pendientes de elegir ficha**, en esa misma sección y dentro de la ficha de cada título («¿Es alguna de estas?»):
+  elige la buena con un clic, o pulsa **No es ninguna** (o **La que tiene está bien**) y no se vuelve a proponer.
+- Si tampoco está ahí, abre el título en la biblioteca y pulsa **Elegir ficha a mano**: puedes cambiar el texto de
+  búsqueda (en inglés suele ir mejor) y elegir el resultado correcto.
 - Sin IGDB, **Buscar portadas en Steam** encuentra portadas solo de juegos que existen en PC.
 
 ## 6. Chat del backlog con Ollama

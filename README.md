@@ -36,9 +36,10 @@ No lanza ni instala juegos. Todo se guarda en local, en una base SQLite dentro d
   Terminada, En pausa, Abandonada) y películas por año, todo plegable. Lo de «Próximamente», lo que estás viendo
   y lo pendiente no salen aquí, sino en la Watchlist. Las series deseadas están en **Deseadas**.
   Las series no tienen estado «En emisión» (lo antiguo cuenta como Viendo).
-- Portadas y fichas de IGDB (juegos) y TMDB (series y películas), con dónde verlas en streaming. Las series y
-  películas cuyo nombre no coincide exactamente (por ejemplo, escrito en inglés) se proponen con las 3 fichas más
-  parecidas para elegir con un clic.
+- Portadas y fichas de IGDB (juegos) y TMDB (series y películas), con dónde verlas en streaming. Los títulos
+  cuya ficha no está clara se proponen con las 3 más parecidas para elegir con un clic.
+- **Revisar fichas y notas** (en Ajustes) repasa de una vez la biblioteca y los deseados: pone las notas y fichas que
+  faltan y señala las que parecen de otro título, con las mínimas consultas a IGDB y TMDB.
 - Tráileres de YouTube (primero el oficial de IGDB o TMDB; si se busca en la web, se comprueba que el vídeo sea de ese
   título) y fecha de salida; los early access cuentan como no salidos hasta la 1.0. En deseados, la fecha
   de salida y la de la 1.0 de los early access se rellenan solas al sincronizar; los juegos de tu biblioteca de Steam
@@ -192,8 +193,9 @@ Las portadas, el año, los géneros y las consolas salen de [IGDB](https://www.i
 2. Nombre cualquiera, URL de redirección `http://localhost`, categoría "Application Integration", tipo "Confidential".
 3. Copia el Client ID, genera un Client Secret y pégalos en **Ajustes** (icono ⚙ arriba a la derecha).
 
-"Buscar fichas que faltan" rellena las de todos los juegos cuyo nombre coincide exactamente (también con nombres
-alternativos, como los títulos en español). Para el resto, abre el juego y usa "Buscar ficha y portada". Cada juego
+"Buscar fichas de juegos que faltan" busca los de Steam por su número y el resto por su nombre (también con nombres
+alternativos, como los títulos en español, y sin «Deluxe Edition» y similares). Si no está claro, propone las 3 fichas
+más parecidas en **Ajustes → Revisar fichas y notas** y en la ficha del juego. Cada juego
 puede llevar su consola; si la ficha es de una sola consola se pone sola.
 
 ## Importar el Excel

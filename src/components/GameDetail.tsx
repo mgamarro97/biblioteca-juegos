@@ -32,7 +32,7 @@ import Rating from "./Rating";
 import { TrailerAction } from "./Trailer";
 import { NextSeasonEditor, ReleaseEditor } from "./ReleaseDate";
 import { installGame, playGame, useInstalled } from "../hooks/useInstalled";
-import { MetaChoiceList, useItemCandidates } from "./MetaCandidates";
+import { ItemCandidates, MetaChoiceList } from "./MetaCandidates";
 import { notify } from "./Notice";
 import RefreshButton, { RefreshIcon } from "./RefreshButton";
 import SeasonYears from "./SeasonYears";
@@ -88,7 +88,6 @@ export default function GameDetail({ kind, game, onClose, onChanged, onItemChang
   const [refreshing, setRefreshing] = useState(false);
   const [refreshMsg, setRefreshMsg] = useState<{ kind: "ok" | "warn" | "error"; text: string } | null>(null);
   const [suggested, setSuggested] = useState<string | null>(null);
-  const candidates = useItemCandidates(k, !game.meta && kind !== "juego");
 
   // La ficha se desmonta al cerrarla o al elegir otro elemento: entonces el resultado va al aviso flotante.
   const open = useRef(true);
@@ -427,6 +426,13 @@ export default function GameDetail({ kind, game, onClose, onChanged, onItemChang
         </DetailSection>
       )}
 
+      <ItemCandidates
+        k={k}
+        kind={kind}
+        version={`${game.title}/${game.meta?.igdbId ?? ""}/${refreshing}`}
+        onChanged={() => onItemChanged(k)}
+        onError={onError}
+      />
       {/* Series y películas con ficha no tienen nada más que mostrar aquí: sin la sección vacía. */}
       {(isGame || !game.meta) && (
       <DetailSection title={isGame ? "Sobre el juego" : kind === "serie" ? "Sobre la serie" : "Sobre la película"}>
@@ -443,19 +449,6 @@ export default function GameDetail({ kind, game, onClose, onChanged, onItemChang
           ))}
         </select>
       </label>
-      )}
-      {candidates.items.length > 0 && searchText == null && (
-        <div className="meta-candidates">
-          <p className="hint">
-            No encontramos {kind === "serie" ? "esta serie" : "esta película"} con el mismo nombre en TMDB. ¿Es alguna de estas?
-          </p>
-          <MetaChoiceList items={candidates.items} isGame={false} onChoose={choose} />
-          <div className="actions">
-            <button onClick={() => run(async () => (await api.dismissMetaCandidates(k), candidates.reload()))}>
-              No es ninguna
-            </button>
-          </div>
-        </div>
       )}
       <div className="meta-search">
         {searchText == null ? (

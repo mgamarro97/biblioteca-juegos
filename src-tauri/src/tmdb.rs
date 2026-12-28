@@ -133,20 +133,6 @@ pub fn merge_english(found: &mut Vec<GameMeta>, english: Vec<GameMeta>) {
     }
 }
 
-/// Las fichas que se proponen al usuario cuando ninguna coincide exactamente: las 3 de nombre más
-/// parecido y, a igual parecido, en el orden de TMDB (de más a menos relevante).
-pub fn candidates(found: &[GameMeta], title: &str) -> Vec<GameMeta> {
-    let score = |c: &GameMeta| {
-        std::iter::once(&c.name)
-            .chain(&c.aliases)
-            .map(|n| crate::assistant::similarity(title, n))
-            .fold(0.0, f64::max)
-    };
-    let mut scored: Vec<(f64, &GameMeta)> = found.iter().map(|c| (score(c), c)).collect();
-    scored.sort_by(|a, b| b.0.total_cmp(&a.0));
-    scored.into_iter().take(3).map(|(_, c)| c.clone()).collect()
-}
-
 /// Dónde ver un título en un país (datos de JustWatch servidos por TMDB).
 #[derive(Debug, Clone, Default, Serialize, Deserialize, PartialEq)]
 #[serde(rename_all = "camelCase")]
@@ -306,6 +292,11 @@ impl Tmdb {
     async fn send(&self, req: reqwest::RequestBuilder) -> reqwest::Result<reqwest::Response> {
         let _turn = self.throttle.wait().await;
         req.send().await
+    }
+
+    /// Peticiones hechas desde que se abrió la app.
+    pub fn sent(&self) -> usize {
+        self.throttle.sent()
     }
 
     async fn genres(
@@ -571,13 +562,14 @@ mod tests {
             &HashMap::new(),
         )
         .unwrap();
-        let ids: Vec<i64> = candidates(&found, "Daemons of the Shadow Realm")
-            .iter()
-            .map(|c| c.igdb_id)
-            .collect();
+        let ids: Vec<i64> =
+            crate::assistant::rank_meta_choices("Daemons of the Shadow Realm", found, 3)
+                .iter()
+                .map(|c| c.igdb_id)
+                .collect();
         // Los que contienen el nombre van primero (en el orden de TMDB); luego, el que comparte palabras.
         assert_eq!(ids, vec![3, 4, 2]);
-        assert!(candidates(&[], "Algo").is_empty());
+        assert!(crate::assistant::rank_meta_choices("Algo", vec![], 3).is_empty());
     }
 
     #[test]
