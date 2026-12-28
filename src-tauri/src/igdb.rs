@@ -25,8 +25,10 @@ pub const CONSOLES: &[(&str, &str, &str)] = &[
     ("GBA", "GBA", "Game Boy Advance"),
     ("NDS", "NDS", "Nintendo DS"),
     ("3DS", "3DS", "Nintendo 3DS"),
+    ("GameCube", "NGC", "Nintendo GameCube"),
     ("Wii", "Wii", "Wii"),
     ("Switch", "Switch", "Nintendo Switch"),
+    ("Android", "Android", "Android"),
 ];
 
 pub fn console_from_igdb(abbreviation: Option<&str>, name: Option<&str>) -> Option<&'static str> {
@@ -34,6 +36,17 @@ pub fn console_from_igdb(abbreviation: Option<&str>, name: Option<&str>) -> Opti
         .iter()
         .find(|(_, abbr, full)| abbreviation == Some(*abbr) || name == Some(*full))
         .map(|(app, _, _)| *app)
+}
+
+/// Consola que se da por hecha al enlazar un juego: la única en la que salió. Android no cuenta si
+/// hay otra, porque muchos juegos de PC o consola tienen además versión de móvil.
+pub fn only_console(platforms: &[String]) -> Option<&str> {
+    let mut main = platforms.iter().filter(|p| *p != "Android");
+    match (main.next(), main.next()) {
+        (Some(one), None) => Some(one),
+        (None, _) => platforms.first().map(String::as_str),
+        _ => None,
+    }
 }
 
 pub fn cover_url(image_id: &str) -> String {
@@ -1052,9 +1065,30 @@ mod tests {
         assert_eq!(console_from_igdb(None, Some("Nintendo 3DS")), Some("3DS"));
         assert_eq!(console_from_igdb(Some("Wii"), Some("Wii")), Some("Wii"));
         assert_eq!(
+            console_from_igdb(Some("NGC"), Some("Nintendo GameCube")),
+            Some("GameCube")
+        );
+        assert_eq!(
+            console_from_igdb(None, Some("Nintendo GameCube")),
+            Some("GameCube")
+        );
+        assert_eq!(
             console_from_igdb(Some("Switch 2"), Some("Nintendo Switch 2")),
             None
         );
+    }
+
+    #[test]
+    fn android_does_not_hide_the_only_console() {
+        let list = |names: &[&str]| names.iter().map(|n| n.to_string()).collect::<Vec<_>>();
+        assert_eq!(
+            console_from_igdb(Some("Android"), Some("Android")),
+            Some("Android")
+        );
+        assert_eq!(only_console(&list(&["PC", "Android"])), Some("PC"));
+        assert_eq!(only_console(&list(&["Android"])), Some("Android"));
+        assert_eq!(only_console(&list(&["PC", "Switch", "Android"])), None);
+        assert_eq!(only_console(&[]), None);
     }
 
     #[test]

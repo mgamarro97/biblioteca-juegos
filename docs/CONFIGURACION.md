@@ -196,7 +196,7 @@ sesión, la app te pide conectar de nuevo.
 ## 3. Conectar IGDB
 
 IGDB es la base de datos de juegos de Twitch. De ahí salen las portadas, el año, los géneros y las consolas, también de
-PS2, PS3, GBA, NDS, 3DS, Wii y Switch. Es gratis. También da la nota media de prensa y usuarios que sale en la ficha
+PS2, PS3, GBA, NDS, 3DS, GameCube, Wii, Switch y Android. Es gratis. También da la nota media de prensa y usuarios que sale en la ficha
 de cada juego y con la que el Copilot ordena sus recomendaciones. En las fichas guardadas antes de tener la nota,
 pulsa **Actualizar todo** en la ficha o **Buscar fichas** en Ajustes para traerla.
 

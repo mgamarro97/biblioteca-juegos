@@ -1018,7 +1018,7 @@ export default function SettingsView({ onChanged, onError, knownUpdate = null, f
       <Section id="igdb" title="Fichas y portadas de todas las consolas (IGDB)" ok={!!settings?.igdbConfigured} open={openSet.has("igdb")} onToggle={toggle}>
         <p className="hint">
           IGDB tiene portada, año, géneros y consolas de juegos de PC, PS2, PS3,
-          GBA, NDS, 3DS, Wii, Switch y muchas más. Es gratis pero pide una aplicación
+          GBA, NDS, 3DS, GameCube, Wii, Switch, Android y muchas más. Es gratis pero pide una aplicación
           de desarrollador de Twitch:{" "}
           <a
             href="#"
