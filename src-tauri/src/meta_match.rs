@@ -22,6 +22,9 @@ const MAX_EXTRA: usize = 3;
 /// Días hasta volver a preguntar por una ficha o una nota que no se encontró.
 const RETRY_DAYS: i64 = 30;
 
+/// Se sube al mejorar la búsqueda: lo que se quedó sin ficha se vuelve a probar sin esperar un mes.
+const SEARCH_VERSION: i64 = 2;
+
 /// Coletillas de las tiendas que no cambian de juego. «Remastered», «Definitive Edition» y parecidas
 /// no están: suelen tener ficha propia, así que solo sirven para proponer.
 const STORE_SUFFIXES: &[&str] = &[
@@ -252,6 +255,29 @@ async fn match_many(
         found[i].extend(list);
     }
 
+    // El buscador de IGDB no da algunos juegos que sí tiene (visto con «Pokémon Ópalo»): lo que falte se
+    // pide por su nombre exacto, muchos en cada petición.
+    if kind == kinds::GAME
+        && let Some((id, secret)) = igdb_credentials(&state.db)?
+    {
+        let open: Vec<usize> = (0..wanted.len())
+            .filter(|i| out[*i].best.is_none())
+            .collect();
+        let titles: Vec<String> = open
+            .iter()
+            .map(|i| clean_title(&wanted[*i].title))
+            .collect();
+        let named = state
+            .igdb
+            .by_names(&state.http, &id, &secret, &titles)
+            .await?;
+        for (i, title) in open.into_iter().zip(&titles) {
+            out[i].best = pick_only(&named, title, wanted[i].console.as_deref());
+            // Si hay varias con ese nombre, que se puedan elegir.
+            found[i].extend(named.iter().filter(|m| fits(m, title)).cloned());
+        }
+    }
+
     if wide {
         let mut extra: Vec<(usize, String)> = Vec::new();
         for (i, w) in wanted.iter().enumerate() {
@@ -458,6 +484,7 @@ pub async fn review(
             "Conecta TMDB en Ajustes para buscar fichas de series y películas".into()
         }));
     }
+    state.db.retry_missing_meta(SEARCH_VERSION)?;
     let sent = || state.igdb.sent() + state.tmdb.sent();
     let before = sent();
     let mut summary = Summary::default();

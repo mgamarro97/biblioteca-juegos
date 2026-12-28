@@ -11,6 +11,8 @@ use std::time::{Duration, Instant};
 
 use serde::Deserialize;
 
+use unicode_normalization::UnicodeNormalization;
+
 use crate::db::{GameMeta, Video};
 use crate::error::{AppError, AppResult};
 use crate::import_excel::normalize_title;
@@ -144,13 +146,63 @@ fn year_from_unix(ts: i64) -> i64 {
     1970 + (ts as f64 / 31_556_952.0).floor() as i64
 }
 
-/// Título listo para una búsqueda: sin comillas ni símbolos de marca, que despistan a IGDB.
-fn search_body(title: &str) -> String {
+/// Título sin comillas ni símbolos de marca, que despistan a IGDB.
+fn term(title: &str) -> String {
     let term: String = title
         .chars()
         .filter(|c| !matches!(c, '"' | '\\' | '™' | '®' | '©'))
         .collect();
-    format!("search \"{}\"; fields {FIELDS}; limit 20;", term.trim())
+    term.trim().to_owned()
+}
+
+fn search_body(title: &str) -> String {
+    format!("search \"{}\"; fields {FIELDS}; limit 20;", term(title))
+}
+
+/// Cómo escribe IGDB un título en la dirección de su página. A las mayúsculas con tilde a veces se las
+/// come («Pokémon Ópalo» es «pokemon-palo»), así que puede haber dos formas.
+fn slugs(title: &str) -> Vec<String> {
+    let slug = |drop_accented_capitals: bool| {
+        let mut out = String::new();
+        for c in title.nfc() {
+            if matches!(c, '\'' | '’' | '™' | '®' | '©')
+                || (drop_accented_capitals && !c.is_ascii() && c.is_uppercase())
+            {
+                continue;
+            }
+            for d in std::iter::once(c).nfkd() {
+                if d.is_ascii_alphanumeric() {
+                    out.push(d.to_ascii_lowercase());
+                } else if d.is_ascii() && !out.ends_with('-') {
+                    out.push('-');
+                }
+            }
+        }
+        out.trim_matches('-').to_owned()
+    };
+    let mut all = vec![slug(false), slug(true)];
+    all.dedup();
+    all.retain(|s| !s.is_empty());
+    all
+}
+
+/// Títulos que se piden por su nombre exacto en cada petición.
+const NAMES_MAX: usize = 50;
+
+fn names_body(titles: &[String]) -> String {
+    let mut any: Vec<String> = titles
+        .iter()
+        .map(|t| format!("name ~ \"{}\"", term(t)))
+        .collect();
+    let slugs: Vec<String> = titles
+        .iter()
+        .flat_map(|t| slugs(t))
+        .map(|s| format!("\"{s}\""))
+        .collect();
+    if !slugs.is_empty() {
+        any.push(format!("slug = ({})", slugs.join(",")));
+    }
+    format!("fields {FIELDS}; where {}; limit 500;", any.join(" | "))
 }
 
 /// IGDB admite 10 búsquedas por petición en `multiquery`.
@@ -553,6 +605,28 @@ impl Igdb {
         Ok(out)
     }
 
+    /// Fichas que se llaman justo así, sin pasar por el buscador de IGDB, que a veces no da juegos que
+    /// sí tiene. Las de todos los títulos, juntas y sin orden.
+    pub async fn by_names(
+        &self,
+        http: &reqwest::Client,
+        client_id: &str,
+        secret: &str,
+        titles: &[String],
+    ) -> AppResult<Vec<GameMeta>> {
+        let mut out = Vec::new();
+        for chunk in titles.chunks(NAMES_MAX) {
+            let (status, text) = self
+                .send(http, client_id, secret, "games", names_body(chunk))
+                .await?;
+            // Es un intento de más: si IGDB no acepta la consulta, vale lo que dio el buscador.
+            if status != 400 {
+                out.extend(parse_games(&self.checked(status, text)?)?);
+            }
+        }
+        Ok(out)
+    }
+
     /// Fichas de juegos de Steam por su número, sin depender del nombre. Un número puede dar varias.
     pub async fn by_steam_ids(
         &self,
@@ -857,6 +931,24 @@ mod tests {
         );
         // Sin vídeos en IGDB: leídos, pero vacíos.
         assert_eq!(games[1].videos, Some(vec![]));
+    }
+
+    #[test]
+    fn asks_for_exact_names_with_accents() {
+        assert_eq!(
+            slugs("Pokémon Ópalo"),
+            vec!["pokemon-opalo", "pokemon-palo"]
+        );
+        assert_eq!(slugs("Pokémon Añil"), vec!["pokemon-anil"]);
+        assert_eq!(slugs("Baldur's Gate 3"), vec!["baldurs-gate-3"]);
+        assert!(slugs("東京").is_empty());
+        let body = names_body(&["Pokémon Ópalo".to_owned(), "Pokémon \"Añil\"".to_owned()]);
+        assert!(
+            body.contains(
+                r#"where name ~ "Pokémon Ópalo" | name ~ "Pokémon Añil" | slug = ("pokemon-opalo","pokemon-palo","pokemon-anil"); limit 500;"#
+            ),
+            "{body}"
+        );
     }
 
     #[test]

@@ -2426,6 +2426,19 @@ impl Db {
         Ok(())
     }
 
+    /// Olvida qué títulos se quedaron sin ficha si se buscaron con una versión anterior de la búsqueda.
+    pub fn retry_missing_meta(&self, version: i64) -> AppResult<()> {
+        const KEY: &str = "meta.search_version";
+        let last = self.get_setting(KEY)?.and_then(|v| v.parse::<i64>().ok());
+        if last.is_some_and(|v| v >= version) {
+            return Ok(());
+        }
+        self.conn()
+            .execute("DELETE FROM meta_review WHERE meta_id = 0", [])?;
+        self.conn().execute("DELETE FROM meta_searched", [])?;
+        self.set_setting(KEY, &version.to_string())
+    }
+
     /// ¿Se repasó ya con este mismo nombre y ficha? Lo que se quedó sin ficha caduca a los `days` días.
     pub fn meta_reviewed(
         &self,
@@ -3448,7 +3461,14 @@ mod tests {
         // Sin ficha caduca; con otro nombre u otra ficha hay que mirarlo.
         assert!(!done("Hades", 0, -1));
         assert!(!done("Hades II", 0, 30) && !done("Hades", 9, 30));
+        // Con una búsqueda mejor se vuelve a probar, una sola vez.
+        db.retry_missing_meta(2).unwrap();
+        assert!(!done("Hades", 0, 30));
+        db.mark_meta_reviewed("steam", "1", "Hades", 0).unwrap();
+        db.retry_missing_meta(2).unwrap();
+        assert!(done("Hades", 0, 30));
         db.mark_meta_reviewed("steam", "1", "Hades", 9).unwrap();
+        db.retry_missing_meta(3).unwrap();
         assert!(done("Hades", 9, -1));
 
         assert!(!db.rating_checked("steam", "1", 9, 30).unwrap());
