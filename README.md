@@ -71,8 +71,8 @@ No lanza ni instala juegos. Todo se guarda en local, en una base SQLite dentro d
 - En las tarjetas de juegos ya no sale la medalla del estado: se ve en la ficha.
 - **Deseados** de Steam y propios, con los precios más bajos de **gg.deals** en tienda oficial y en keyshop, el mínimo histórico, y un **!** en los juegos de PC que no están en Steam. La portada avisa de los que siguen en early access y de los que aún no han salido (con su fecha), aquí y en las ofertas de Inicio.
 - Cada deseado tiene su **ficha** (tráileres, nota, descripción, tienda y precio, fecha de salida y
-  duración de HowLongToBeat) y la lista se ordena por prioridad, nota, precio, fecha de lanzamiento, nombre o última
-  modificación, en los dos sentidos.
+  duración de HowLongToBeat) y la lista se ordena por nota, precio, fecha de lanzamiento, nombre, última
+  modificación o como la tienes en Steam, en los dos sentidos.
 - El Copilot te ayuda a decidir qué comprar ("¿Cuál me pillo?") y apunta o quita deseados.
 
 **Copilot**
