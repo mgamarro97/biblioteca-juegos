@@ -135,7 +135,7 @@ const SAMPLE: State = {
     {
       ...serie("lost", "Lost", "abandonado", 3, 5, [25, 24, 23], true, null),
       completedYear: 2025,
-      seasonYears: seasonYears({ 2024: [1], 2025: [2] }),
+      seasonYears: seasonYears({ 2025: [1, 2] }),
     },
     // Abandonada justo al acabar la T2: en Overview, esa temporada sale como terminada.
     {
