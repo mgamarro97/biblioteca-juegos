@@ -346,7 +346,7 @@ export default function App() {
       <div className="workspace">
       <main>
         {home && <Dashboard games={games} wishes={wishes} onOpen={openFromHome} onItemChanged={reloadOne} onError={setError} />}
-        {overview && <Overview games={games} onChanged={reload} onItemChanged={reloadOne} onError={setError} />}
+        {overview && <Overview games={games} wishes={wishes} onChanged={reload} onItemChanged={reloadOne} onError={setError} />}
         {KINDS.map(({ id: k }) => {
           const here = inKind && kind === k;
           const own = byKind[k];
