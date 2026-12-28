@@ -37,6 +37,7 @@ Lo que ha ido cambiando en Media Tracker, de lo más nuevo a lo más antiguo.
 - Caja de **próximos lanzamientos**, ordenada por fecha, con las temporadas nuevas anunciadas de tus series.
 - Puedes **sumar tiempo** o **quitar elementos** desde el propio panel, y las ofertas abren gg.deals directamente.
 - Las ofertas muestran también el precio original para ver cuánto te ahorras.
+- En las ofertas se ve también, como en Deseados, si el juego sigue en **early access** o si **aún no ha salido**, con su fecha de lanzamiento.
 - Nuevo diseño en cuadrícula de 2×2 con cajas del mismo alto y barras de desplazamiento finas.
 - En **Próximos lanzamientos** puedes filtrar por **juegos, series o películas**, y cada tarjeta lleva su tipo bien visible con el color de su categoría.
 - Los estrenos con **solo mes o solo año** se ordenan como si salieran el último día de ese mes o año, detrás de los que seguro salen antes (también en «Próximamente» de la Biblioteca).
