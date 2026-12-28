@@ -354,6 +354,9 @@ en que los terminaste. No cambia estados, notas ni horas, y no añade títulos; 
 biblioteca, te lo dice. Puedes repetirlo cuando actualices el Excel: los años que hayas quitado a mano no vuelven.
 Importar el Excel entero también lo guarda, y ese sí pone de nuevo el último año terminado.
 
+Si marcas una serie como **abandonada**, sale así el año en que viste su última temporada. Los años anteriores se quedan
+como estaban.
+
 ## 5. Buscar fichas y portadas
 
 Arriba a la izquierda eliges la categoría: **Juegos**, **Series** o **Películas**. Cada una tiene su biblioteca y sus

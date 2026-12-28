@@ -57,6 +57,7 @@ Lo que ha ido cambiando en Media Tracker, de lo más nuevo a lo más antiguo.
 - Overview **ya no enseña horas**: solo los títulos de cada año, su estado y sus temporadas.
 - Un juego terminado que **vuelves a empezar** sale en curso este año y sigue como terminado en el año en que lo acabaste.
 - Lo que tienes **en pausa** sale en Overview como en curso.
+- Una serie **abandonada** sale como abandonada en Overview el año en que viste su última temporada; los años anteriores se quedan como estaban.
 
 ### Avisos
 - **Campana de avisos** 🔔 junto a Ajustes: estrenos de tus deseados, capítulos nuevos y bajadas de precio.
