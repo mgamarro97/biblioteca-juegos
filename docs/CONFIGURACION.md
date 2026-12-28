@@ -607,6 +607,11 @@ app no está delante, sale además una notificación de Windows (si son varios, 
 Al cerrar con la X la app **sigue en segundo plano** con su icono junto al reloj: clic para abrirla, clic derecho →
 **Salir** para cerrarla del todo. Consume muy poco: no hace nada entre comprobación y comprobación.
 
+Si vuelves **antes de 5 minutos**, la ventana está tal como la dejaste. Pasado ese tiempo se descarga de la memoria y,
+al abrirla otra vez, tarda un poco más y empieza en Inicio, con el mismo tamaño y en el mismo sitio. Los avisos y la
+sincronización siguen igual mientras tanto. Si el Copilot o una revisión están trabajando, o has dejado algo a medio
+escribir, espera a que termines. Al minimizarla también gasta menos, sin descargarse.
+
 - **Estrenos**: el día que sale un deseado (juego, serie o película) o algo que tienes sin empezar. Hace falta la fecha
   completa (día, mes y año); las fechas de los deseados de juegos se rellenan solas una vez al día. Las que pones a
   mano también avisan, incluidas las de temporadas nuevas.
