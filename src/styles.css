@@ -834,8 +834,6 @@ details.section { padding: 12px 16px; margin-bottom: 10px; }
 .dash-kinds .k-juego, .card-wrap.by-kind.k-juego { --kc: #2dd4bf; }
 .dash-kinds .k-serie, .card-wrap.by-kind.k-serie { --kc: #facc15; }
 .dash-kinds .k-pelicula, .card-wrap.by-kind.k-pelicula { --kc: #f472b6; }
-.card-wrap.by-kind .dash-card { box-shadow: inset 4px 0 0 var(--kc); }
-.card-wrap.by-kind .dash-card .cover { margin-left: 4px; }
 .card-wrap.by-kind .dash-card:hover:not(:disabled) { border-color: var(--kc); }
 .dash-where { font-size: 12px; font-weight: 600; color: var(--kc); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 .dash-where.unknown { color: var(--muted); font-weight: 400; font-style: italic; }
