@@ -116,3 +116,33 @@ más probable es que no salga tan pronto.
 La idea es aplicar el mismo criterio que ya se usa para ordenar: una fecha de solo mes cuenta como el **último
 día de ese mes** y una de solo año como el **31 de diciembre**. Si esa fecha queda fuera del rango, el estreno no
 aparece (`releasesWithin` en `src/components/Dashboard.tsx`).
+
+## 8. «Mi plan»: organizar en Overview lo que toca ver o jugar
+
+Elegir a mano los juegos, series y pelis que quieres empezar pronto y organizarlos visualmente dentro de
+Overview. Se llama «Mi plan» para no confundirlo con «Próximamente», que trata de estrenos.
+
+Diseño elegido (diciembre de 2026): **tablero por momentos**. Maqueta en los archivos del proyecto:
+`media-tracker/mi-plan-tablero-por-momentos.png`.
+
+- Una tarjeta «📌 Mi plan» encima del año más reciente, en la lista de la izquierda, con cuántos títulos hay de
+  cada categoría.
+- Al pulsarla, a la derecha salen tres columnas: **Lo siguiente** (lo próximo que vas a empezar), **Después**
+  (cuando acabes lo anterior) y **Más adelante** (para no olvidarte).
+- Todas las categorías van mezcladas: cada título es una portada con el color de su categoría y su duración
+  (horas en juegos y pelis; temporada y capítulos en series).
+- Se arrastra para ordenar y para pasar de una columna a otra, y hay un botón «Añadir» en cada una.
+- Lo planificado no cuenta en ningún año hasta que se empieza: Overview solo muestra en los años lo ya empezado.
+
+Por definir:
+
+- Qué se puede añadir: solo lo de la biblioteca o también los deseados.
+- Si al empezar un título sale solo del plan.
+- Si se puede añadir también desde la ficha y desde el Copilot.
+- Cómo se relaciona con los juegos marcados en «Pendientes» y con la Watchlist, para no tener dos listas de lo mismo.
+
+Técnica: el plan es dato del usuario, así que va en una tabla propia (columna y posición por título; migración
+solo aditiva), nunca en `games`.
+
+Descartadas: columnas por categoría (no dice qué va antes) y una tira de portadas siempre visible (quita sitio a
+los títulos del año).
