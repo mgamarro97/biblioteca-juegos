@@ -25,6 +25,7 @@ import {
   Wish,
   Key,
   watchEpisode,
+  ratingOf,
 } from "../api";
 import Cover, { CoverRating } from "./Cover";
 import { notify } from "./Notice";
@@ -266,20 +267,20 @@ export default function Dashboard({ games, wishes, onOpen, onItemChanged, onErro
     id: string;
     /** Temporada nueva de una serie que ya sigues. */
     season?: number;
-    rating?: number | null;
+    rating: ReturnType<typeof ratingOf>;
   };
   const upcomingAll: Upcoming[] = [
-    ...wishes.map((w) => ({ key: `estreno:${wishKey(w)}`, title: w.title, kind: w.kind, date: w.releaseDate ?? "", cover: w.coverUrl, wish: true, id: keyOf(w), rating: w.meta?.rating })),
+    ...wishes.map((w) => ({ key: `estreno:${wishKey(w)}`, title: w.title, kind: w.kind, date: w.releaseDate ?? "", cover: w.coverUrl, wish: true, id: keyOf(w), rating: ratingOf(w) })),
     ...games
       .filter((g) => g.status !== "completado" && g.status !== "completado_100" && g.status !== "abandonado")
-      .map((g) => ({ key: `estreno:${keyOf(g)}`, title: g.title, kind: g.kind, date: g.releaseDate ?? "", cover: g.coverUrl, wish: false, id: keyOf(g), rating: g.meta?.rating })),
+      .map((g) => ({ key: `estreno:${keyOf(g)}`, title: g.title, kind: g.kind, date: g.releaseDate ?? "", cover: g.coverUrl, wish: false, id: keyOf(g), rating: ratingOf(g) })),
     // Temporadas nuevas anunciadas (con fecha) de las series que sigues.
     ...games
       .filter((g) => g.kind === "serie")
       .flatMap((g) => {
         const up = announcedSeason(g);
         return up?.airDate
-          ? [{ key: `estreno:${keyOf(g)}:T${up.number}`, title: g.title, kind: g.kind, date: up.airDate, cover: g.coverUrl, wish: false, id: keyOf(g), season: up.number, rating: g.meta?.rating }]
+          ? [{ key: `estreno:${keyOf(g)}:T${up.number}`, title: g.title, kind: g.kind, date: up.airDate, cover: g.coverUrl, wish: false, id: keyOf(g), season: up.number, rating: ratingOf(g) }]
           : [];
       }),
   ]
@@ -401,7 +402,7 @@ export default function Dashboard({ games, wishes, onOpen, onItemChanged, onErro
                 <button className="dash-card" title="Abrir en gg.deals" onClick={() => openExternal(ggDealsUrl(w))}>
                   <span className="cover-box">
                     <Cover url={w.coverUrl} title={w.title} />
-                    <CoverRating rating={w.meta?.rating} source="IGDB" />
+                    <CoverRating {...ratingOf(w)} />
                   </span>
                   <div className="dash-body">
                     <span className="title" title={w.title}>{w.title}</span>
@@ -477,7 +478,7 @@ export default function Dashboard({ games, wishes, onOpen, onItemChanged, onErro
                 >
                   <span className="cover-box">
                     <Cover url={x.cover} title={x.title} />
-                    <CoverRating rating={x.rating} source={x.kind === "juego" ? "IGDB" : "TMDB"} />
+                    <CoverRating {...x.rating} />
                   </span>
                   {untilText(x.date) && <span className="dash-badge soon">{untilText(x.date)}</span>}
                   <div className="dash-body">
@@ -676,7 +677,7 @@ function PlayingCard({
       <button className="dash-card" onClick={onOpen}>
         <span className="cover-box">
           <Cover url={g.coverUrl} title={g.title} fallback={g.meta?.coverUrl} />
-          <CoverRating rating={g.meta?.rating} source="IGDB" />
+          <CoverRating {...ratingOf(g)} />
         </span>
         <div className="dash-body">
           <span className="title" title={g.title}>{g.title}</span>
@@ -757,7 +758,7 @@ function SeriesCard({
       <button className="dash-card" onClick={onOpen}>
         <span className="cover-box">
           <Cover url={g.coverUrl} title={g.title} fallback={g.meta?.coverUrl} />
-          <CoverRating rating={g.meta?.rating} source="TMDB" />
+          <CoverRating {...ratingOf(g)} />
         </span>
         <span className={`dash-badge ${pending ? "new" : "uptodate"}`}>
           {pending === 0 ? "Al día" : pending === 1 ? "1 capítulo" : `${pending} capítulos`}

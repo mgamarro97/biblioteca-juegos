@@ -208,6 +208,22 @@ todas las series salvo las abandonadas. Sin TMDB, lo intenta la búsqueda web al
 4. En la app, ve a **Ajustes (⚙) → Fichas y pósters de series y películas**, pégala y pulsa
    **Guardar y comprobar**.
 
+### Nota de IMDb y reseñas de Steam
+
+No hay que configurar nada más:
+
+- **Series y películas:** con TMDB conectado, la nota pasa a ser la de **IMDb**, que tiene más votos. Si un título no
+  está en IMDb, se queda la de TMDB. La app baja una vez por semana el
+  [fichero público de notas de IMDb](https://developer.imdb.com/non-commercial-datasets/) (un solo fichero para todos los
+  títulos) y busca los tuyos en tu PC: a IMDb no se le envía qué tienes. IMDb solo permite usarlo de forma **personal y
+  no comercial**. Information courtesy of IMDb (https://www.imdb.com). Used with permission.
+- **Juegos:** la ficha enseña, junto a la nota de IGDB, el **% de reseñas positivas de Steam** y cuántas hay. Sale en los
+  juegos de Steam y, con IGDB conectado, en los de otras tiendas y consolas que también estén en Steam. Se lee una vez al
+  mes. No cambia el orden ni el filtro por nota, que siguen con la de IGDB: un 95 % de positivas no es un 9,5.
+
+La app lo pone al día sola en segundo plano, si tienes activada la sincronización automática, y también al pulsar
+**Actualizar todo** en una ficha o al buscar fichas en Ajustes.
+
 ## 3c. Precios con gg.deals (opcional)
 
 1. Entra en [gg.deals](https://gg.deals/), inicia sesión y genera tu clave de API en **Ajustes** (https://gg.deals/settings/). Es gratis.

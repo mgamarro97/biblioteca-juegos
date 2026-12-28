@@ -1,6 +1,7 @@
 import { useEffect, useRef, useState } from "react";
-import { api, errorText, formatRating, isOwn, isPcWish, Key, Kind, openExternal, PLATFORM_LABELS, refreshText, Wish } from "../api";
+import { api, errorText, isOwn, isPcWish, Key, Kind, openExternal, PLATFORM_LABELS, ratingOf, refreshText, Wish } from "../api";
 import Cover from "./Cover";
+import Rating from "./Rating";
 import DealPrices from "./DealPrices";
 import { DetailSection, HltbBox } from "./GameDetail";
 import { TrailerAction } from "./Trailer";
@@ -70,8 +71,7 @@ export default function WishDetail({ kind, wish: w, onClose, onChanged, onError 
     }
   };
 
-  const rating = formatRating(w.meta?.rating);
-  const ratingSource = isGame ? "IGDB" : "TMDB";
+  const { rating, source: ratingSource } = ratingOf(w);
   const store = isOwn(w.platform) ? w.storeLabel : PLATFORM_LABELS[w.platform] ?? w.platform;
   const busy = loading || refreshing;
 
@@ -86,15 +86,8 @@ export default function WishDetail({ kind, wish: w, onClose, onChanged, onError 
         <Cover url={w.coverUrl} title={w.title} fallback={w.meta?.coverUrl} />
         <div className="detail-head-text">
           <h2>{w.title}</h2>
-          {rating ? (
-            <span
-              className="rating"
-              title={isGame ? "Nota media de la prensa y los usuarios de IGDB" : "Nota media de los usuarios de TMDB"}
-            >
-              <span aria-hidden="true">★</span> {rating}
-              <small> / 10 · {ratingSource}</small>
-            </span>
-          ) : (
+          <Rating item={w} />
+          {rating == null && (
             !loading && <span className="hint small">Sin nota de {ratingSource} todavía.</span>
           )}
           <ReleaseEditor item={w} onChanged={onChanged} onError={onError} />

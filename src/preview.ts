@@ -267,6 +267,16 @@ function ratedMeta(title: string, rating: number): Game["meta"] {
   return { igdbId: 0, name: title, coverUrl: null, releaseYear: null, genres: [], summary: null, platforms: [], rating, ratingRead: true };
 }
 
+/** Nota de IMDb y reseñas de Steam inventadas (en la app salen de sus datos públicos). Uno de cada
+ * seis se queda sin ellas, para ver también cómo queda. */
+function fakeScores(x: Pick<Game | Wish, "kind" | "title" | "meta">): Game["scores"] {
+  const h = [...x.title].reduce((a, c) => (a * 31 + c.charCodeAt(0)) >>> 0, 8);
+  if (!x.meta || h % 6 === 0) return null;
+  return x.kind === "juego"
+    ? { steamPositive: 70 + (h % 29), steamReviews: 900 + (h % 90000) }
+    : { imdbId: "tt0903747", imdbRating: 60 + (h % 35), imdbVotes: 4000 + (h % 900000) };
+}
+
 function daysAgo(n: number): number {
   return Math.floor(Date.now() / 1000) - n * 86400;
 }
@@ -382,6 +392,7 @@ async function load(): Promise<State> {
   state.games.filter((g) => g.kind !== "serie" && !g.years).forEach((g) => (g.years = g.completedYear ? [g.completedYear] : []));
   // Duración inventada de HowLongToBeat (en la app sale de su web).
   state.games.filter((g) => g.kind === "juego" && g.hltb === undefined).forEach((g) => (g.hltb = fakeHltb(g)));
+  [...state.games, ...state.wishes].filter((x) => x.scores === undefined).forEach((x) => (x.scores = fakeScores(x)));
   // Un par de juegos que también están en PlayStation o Switch, para ver la suma de horas.
   state.games
     .filter((g) => g.kind === "juego" && g.playtimeMinutes > 600 && !g.sources?.length)
@@ -765,6 +776,7 @@ export async function previewInvoke<T>(cmd: string, args: Args = {}): Promise<T>
       for (const w of s.wishes) {
         if (w.kind !== args.kind || w.meta) continue;
         w.meta = fakeWishMeta(w);
+        w.scores = fakeScores(w);
         found++;
       }
       save();
@@ -775,6 +787,7 @@ export async function previewInvoke<T>(cmd: string, args: Args = {}): Promise<T>
       const w = s.wishes.find((x) => x.platform === args.platform && x.externalId === args.externalId);
       if (w) {
         w.meta ??= fakeWishMeta(w);
+        w.scores ??= fakeScores(w);
         if (w.kind === "juego") w.hltb ??= fakeHltb({ title: w.title } as Game);
         save();
       }

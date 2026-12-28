@@ -238,6 +238,38 @@ pub fn parse_ratings_by_id(body: &str) -> AppResult<HashMap<i64, Option<f64>>> {
         .collect())
 }
 
+/// Código de Steam en `external_game_source`.
+const STEAM_SOURCE: i64 = 1;
+
+/// Número de Steam de cada ficha que lo tiene. Si trae varios (ediciones, demos), el más antiguo,
+/// que suele ser el juego en sí.
+fn parse_steam_ids(body: &str) -> AppResult<HashMap<i64, String>> {
+    #[derive(Deserialize)]
+    struct Game {
+        id: i64,
+        #[serde(default)]
+        external_games: Vec<External>,
+    }
+    #[derive(Deserialize)]
+    struct External {
+        uid: Option<String>,
+        external_game_source: Option<i64>,
+    }
+    let games: Vec<Game> = serde_json::from_str(body)?;
+    Ok(games
+        .into_iter()
+        .filter_map(|g| {
+            let oldest = g
+                .external_games
+                .into_iter()
+                .filter(|e| e.external_game_source == Some(STEAM_SOURCE))
+                .filter_map(|e| e.uid?.parse::<u32>().ok())
+                .min()?;
+            Some((g.id, oldest.to_string()))
+        })
+        .collect())
+}
+
 /// El juego que se llama así (o casi): ante la duda, ninguno antes que otro juego.
 pub fn pick_rated<'a>(games: &'a [Rated], title: &str) -> Option<&'a Rated> {
     let key = normalize_title(title);
@@ -426,6 +458,22 @@ impl Igdb {
         parse_ratings_by_id(&text)
     }
 
+    /// Qué juego de Steam es cada ficha (hasta 500 por petición). Las que no están en Steam, no salen.
+    pub async fn steam_ids(
+        &self,
+        http: &reqwest::Client,
+        client_id: &str,
+        secret: &str,
+        ids: &[i64],
+    ) -> AppResult<HashMap<i64, String>> {
+        let list: Vec<String> = ids.iter().map(i64::to_string).collect();
+        let body = format!(
+            "fields external_games.uid,external_games.external_game_source; where id = ({}); limit 500;",
+            list.join(",")
+        );
+        parse_steam_ids(&self.post(http, client_id, secret, body).await?)
+    }
+
     /// Nota media de prensa y usuarios (0-100), portada y tráiler de un juego recomendado, en una
     /// sola búsqueda. `None` si IGDB no lo encuentra.
     pub async fn recommended(
@@ -499,6 +547,19 @@ impl Igdb {
 
 #[cfg(test)]
 mod tests {
+    #[test]
+    fn steam_ids_of_metas() {
+        let body = r#"[{"id": 1, "external_games": [
+                {"id": 10, "uid": "1145360", "external_game_source": 1},
+                {"id": 11, "uid": "2000000", "external_game_source": 1},
+                {"id": 12, "uid": "15", "external_game_source": 5}]},
+            {"id": 2, "external_games": [{"id": 13, "uid": "abc", "external_game_source": 26}]},
+            {"id": 3}]"#;
+        let ids = super::parse_steam_ids(body).unwrap();
+        assert_eq!(ids.len(), 1);
+        assert_eq!(ids[&1], "1145360");
+    }
+
     #[test]
     fn ratings_by_id() {
         let body = r#"[{"id": 1, "aggregated_rating": 90.0, "rating": 86.0},

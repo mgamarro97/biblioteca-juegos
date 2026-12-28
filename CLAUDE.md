@@ -61,6 +61,7 @@ src-tauri/src/             Rust (Tauri 2, rusqlite, reqwest + rustls, tokio)
   steam.rs epic.rs psn.rs xbox.rs nintendo.rs   conectores de tiendas
   igdb.rs tmdb.rs          fichas y portadas
   ggdeals.rs               precios de deseados
+  scores.rs                nota de IMDb (fichero semanal en la caché) y % de reseñas de Steam (tabla scores); en la interfaz, ratingOf()
   hltb.rs                  duración de HowLongToBeat (API no oficial)
   episodes.rs              guía de temporadas y capítulos
   seasons.rs               año en que se vio cada temporada (tabla season_years; completed_year = el más reciente)

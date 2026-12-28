@@ -989,6 +989,12 @@ export default function SettingsView({ onChanged, onError, knownUpdate = null, f
           Access Token".
           {settings?.tmdbConfigured && " TMDB ya está conectado."}
         </p>
+        <p className="hint">
+          Con TMDB conectado, la nota es la de <strong>IMDb</strong>, que tiene más
+          votos; si un título no la tiene, se usa la de TMDB. Se pone al día
+          sola una vez por semana. Information courtesy of IMDb
+          (https://www.imdb.com). Used with permission.
+        </p>
         <label>
           Clave de TMDB
           <input

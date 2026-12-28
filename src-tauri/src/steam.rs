@@ -13,7 +13,7 @@ use serde_json::json;
 use crate::db::{SyncedGame, SyncedWish};
 use crate::error::{AppError, AppResult};
 
-const API: &str = "https://api.steampowered.com";
+pub const API: &str = "https://api.steampowered.com";
 pub const PLATFORM: &str = "steam";
 
 /// Dirección clásica de la cabecera. Steam ya no la sirve para los juegos que

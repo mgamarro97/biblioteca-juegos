@@ -196,6 +196,13 @@ CREATE TABLE IF NOT EXISTS hltb (
     data        TEXT NOT NULL,
     PRIMARY KEY (platform, external_id)
 );
+-- Nota de IMDb (series y películas) y reseñas de Steam (juegos), en JSON.
+CREATE TABLE IF NOT EXISTS scores (
+    platform    TEXT NOT NULL,
+    external_id TEXT NOT NULL,
+    data        TEXT NOT NULL,
+    PRIMARY KEY (platform, external_id)
+);
 -- Deseados a los que ya se buscó ficha sin encontrarla: no se repite en cada sincronización.
 CREATE TABLE IF NOT EXISTS meta_searched (
     platform    TEXT NOT NULL,
@@ -410,6 +417,9 @@ pub struct GameView {
     /// Duración según HowLongToBeat (solo juegos).
     #[serde(default)]
     pub hltb: Option<crate::hltb::Hltb>,
+    /// Nota de IMDb (series y películas) o reseñas de Steam (juegos).
+    #[serde(default)]
+    pub scores: Option<crate::scores::Scores>,
     /// Logros conseguidos y totales (juegos de Steam con logros).
     pub achievements: Option<Achievements>,
     /// El mismo juego en varias tiendas: desglose de horas (vacío si solo está en una).
@@ -447,7 +457,7 @@ pub struct GameMeta {
     #[serde(default)]
     pub videos: Option<Vec<Video>>,
     /// Nota media de 0 a 100: en juegos, la de la prensa y los usuarios de IGDB; en series y
-    /// películas, la de los usuarios de TMDB.
+    /// películas, la de los usuarios de TMDB (la de IMDb va en `scores`).
     #[serde(default)]
     pub rating: Option<f64>,
     /// Si ya se ha pedido la nota (las fichas guardadas antes de esta versión no la tienen).
@@ -513,6 +523,8 @@ pub struct WishView {
     pub meta: Option<GameMeta>,
     /// Duración según HowLongToBeat (juegos).
     pub hltb: Option<crate::hltb::Hltb>,
+    /// Nota de IMDb (series y películas) o reseñas de Steam (juegos).
+    pub scores: Option<crate::scores::Scores>,
 }
 
 /// Aviso de la campana tal como lo ve la interfaz.
@@ -541,6 +553,13 @@ pub struct TagView {
 
 pub struct Db {
     conn: Mutex<Connection>,
+}
+
+/// Las notas guardadas, si siguen siendo de la ficha elegida.
+fn parse_scores(json: Option<String>, meta_id: Option<i64>) -> Option<crate::scores::Scores> {
+    serde_json::from_str::<crate::scores::Scores>(&json?)
+        .ok()
+        .filter(|s| s.is_for(meta_id))
 }
 
 /// "0:2027-03,4:2027-05-01" → {temporada: fecha}.
@@ -1067,7 +1086,8 @@ impl Db {
                                                          'minutes', yl.minutes, 'seasons', json(yl.seasons)))
                        FROM year_log yl WHERE yl.platform = g.platform AND yl.external_id = g.external_id),
                     (SELECT group_concat(ty.year) FROM title_years ty
-                      WHERE ty.platform = g.platform AND ty.external_id = g.external_id)
+                      WHERE ty.platform = g.platform AND ty.external_id = g.external_id),
+                    (SELECT data FROM scores sc WHERE sc.platform = g.platform AND sc.external_id = g.external_id)
              FROM games g
              LEFT JOIN modified md ON md.platform = g.platform AND md.external_id = g.external_id
              LEFT JOIN achievements ach ON ach.platform = g.platform AND ach.external_id = g.external_id
@@ -1146,6 +1166,7 @@ impl Db {
                 years,
                 year_log: parse_year_log(r.get(39)?),
                 sources: Vec::new(),
+                scores: parse_scores(r.get(41)?, r.get(12)?),
                 hltb: r
                     .get::<_, Option<String>>(32)?
                     .and_then(|j| serde_json::from_str(&j).ok()),
@@ -1278,6 +1299,7 @@ impl Db {
             "trailer",
             "game_meta",
             "hltb",
+            "scores",
             "meta_searched",
             "manual_dates",
         ] {
@@ -1331,7 +1353,8 @@ impl Db {
                     m.igdb_id, m.name, m.cover_url, m.release_year, m.release_date, m.genres, m.summary, m.platforms,
                     m.videos, m.rating, m.rating_read,
                     (SELECT data FROM hltb h WHERE h.platform = wishlist.platform AND h.external_id = wishlist.external_id),
-                    (SELECT date FROM manual_dates mn WHERE mn.platform = wishlist.platform AND mn.external_id = wishlist.external_id AND mn.season = 0)
+                    (SELECT date FROM manual_dates mn WHERE mn.platform = wishlist.platform AND mn.external_id = wishlist.external_id AND mn.season = 0),
+                    (SELECT data FROM scores sc WHERE sc.platform = wishlist.platform AND sc.external_id = wishlist.external_id)
              FROM wishlist
              LEFT JOIN game_meta m ON m.platform = wishlist.platform AND m.external_id = wishlist.external_id
              LEFT JOIN modified md ON md.platform = wishlist.platform AND md.external_id = wishlist.external_id
@@ -1400,6 +1423,7 @@ impl Db {
                 hltb: r
                     .get::<_, Option<String>>(32)?
                     .and_then(|j| serde_json::from_str(&j).ok()),
+                scores: parse_scores(r.get(34)?, r.get(21)?),
             })
         })?;
         Ok(rows.collect::<Result<_, _>>()?)
@@ -1472,6 +1496,20 @@ impl Db {
             "INSERT INTO hltb (platform, external_id, data) VALUES (?1, ?2, ?3)
              ON CONFLICT(platform, external_id) DO UPDATE SET data = excluded.data",
             params![platform, external_id, serde_json::to_string(h)?],
+        )?;
+        Ok(())
+    }
+
+    pub fn set_scores(
+        &self,
+        platform: &str,
+        external_id: &str,
+        scores: &crate::scores::Scores,
+    ) -> AppResult<()> {
+        self.conn().execute(
+            "INSERT INTO scores (platform, external_id, data) VALUES (?1, ?2, ?3)
+             ON CONFLICT(platform, external_id) DO UPDATE SET data = excluded.data",
+            params![platform, external_id, serde_json::to_string(scores)?],
         )?;
         Ok(())
     }
@@ -1683,7 +1721,7 @@ impl Db {
              SELECT ?3, ?4, season, date FROM manual_dates WHERE platform = ?1 AND external_id = ?2",
             params![from.0, from.1, to.0, to.1],
         )?;
-        for table in ["watch", "trailer", "episodes", "hltb"] {
+        for table in ["watch", "trailer", "episodes", "hltb", "scores"] {
             tx.execute(
                 &format!(
                     "INSERT OR IGNORE INTO {table} (platform, external_id, {cols}) SELECT ?3, ?4, {cols} FROM {table} WHERE platform = ?1 AND external_id = ?2",
@@ -1814,6 +1852,7 @@ impl Db {
             "title_years",
             "year_log",
             "hltb",
+            "scores",
             "meta_searched",
             "modified",
             "alerts",
@@ -3368,6 +3407,34 @@ mod tests {
             .unwrap();
         assert_eq!(db.meta_searched_at(platform, &id).unwrap(), None);
         assert!(db.list_wishlist().unwrap()[0].meta.is_none());
+    }
+
+    #[test]
+    fn scores_follow_the_chosen_meta() {
+        let db = Db::open_in_memory().unwrap();
+        let id = db
+            .add_manual_wish("pelicula", "Dune", None, None, None, None)
+            .unwrap();
+        let platform = "propio_pelicula";
+        let mut meta: GameMeta = serde_json::from_value(serde_json::json!({
+            "igdbId": 438631, "name": "Dune", "coverUrl": null, "releaseYear": 2021,
+            "genres": [], "summary": null, "platforms": []
+        }))
+        .unwrap();
+        db.set_meta(platform, &id, &meta).unwrap();
+        let scores = crate::scores::Scores {
+            meta_id: Some(438631),
+            imdb_id: Some("tt1160419".into()),
+            imdb_rating: Some(80.0),
+            imdb_votes: Some(900_000),
+            ..Default::default()
+        };
+        db.set_scores(platform, &id, &scores).unwrap();
+        assert_eq!(db.list_wishlist().unwrap()[0].scores, Some(scores));
+        // Con otra ficha (la de 1984), la nota de la anterior no vale.
+        meta.igdb_id = 841;
+        db.set_meta(platform, &id, &meta).unwrap();
+        assert_eq!(db.list_wishlist().unwrap()[0].scores, None);
     }
 
     #[test]

@@ -152,6 +152,7 @@ export interface Game {
   achievements?: { unlocked: number; total: number } | null;
   /** Duración según HowLongToBeat (minutos). */
   hltb?: Hltb | null;
+  scores?: Scores | null;
   /** Tiendas de las que viene este juego cuando está en varias (horas sumadas). */
   sources?: GameSource[];
 }
@@ -379,6 +380,27 @@ export function formatRating(rating: number | null | undefined): string | null {
   return (rating / 10).toLocaleString("es-ES", { minimumFractionDigits: 1, maximumFractionDigits: 1 });
 }
 
+/** Nota de IMDb (series y películas) o reseñas de Steam (juegos). */
+export interface Scores {
+  imdbId?: string | null;
+  /** Nota de IMDb de 0 a 100. */
+  imdbRating?: number | null;
+  imdbVotes?: number | null;
+  /** Reseñas positivas de Steam (0-100). */
+  steamPositive?: number | null;
+  steamReviews?: number | null;
+}
+
+type Rated = { kind: Kind; meta?: GameMeta | null; scores?: Scores | null };
+
+/** La nota de un título (0-100) y de dónde sale: IGDB en juegos; en series y películas, IMDb y, si no
+ * la tiene, TMDB. Con ella se ordena y se filtra. */
+export function ratingOf(x: Rated): { rating: number | null; source: string; votes: number | null } {
+  if (x.kind === "juego") return { rating: x.meta?.rating ?? null, source: "IGDB", votes: null };
+  if (x.scores?.imdbRating != null) return { rating: x.scores.imdbRating, source: "IMDb", votes: x.scores.imdbVotes ?? null };
+  return { rating: x.meta?.rating ?? null, source: "TMDB", votes: null };
+}
+
 export interface Video {
   /** Identificador del vídeo en YouTube. */
   id: string;
@@ -429,6 +451,7 @@ export interface Wish {
   meta?: GameMeta | null;
   /** Duración según HowLongToBeat (juegos). */
   hltb?: Hltb | null;
+  scores?: Scores | null;
 }
 
 export interface Deal {

@@ -114,6 +114,8 @@ Lo que ha ido cambiando en Media Tracker, de lo más nuevo a lo más antiguo.
 - Las series ya no tienen la sección **Notas**. Lo que tuvieras escrito sigue guardado.
 - Los juegos y las pelis tampoco tienen ya la sección **Notas** en su ficha. Lo que tuvieras escrito no se borra.
 - En juegos y películas, el **estado y el año** van en la misma fila.
+- La nota de series y pelis es ahora la de **IMDb**, con muchos más votos (la de TMDB si IMDb no la tiene), y la ficha te dice cuánta gente ha votado.
+- En los juegos, la ficha enseña también el **% de reseñas positivas de Steam**, aunque lo tengas en consola. El orden y el filtro por nota siguen con la de IGDB.
 - **Ficha más compacta**: portada pequeña junto al título y la descripción justo debajo.
 - La portada de la ficha pasa a ser una **banda horizontal** arriba, de poco alto.
 - **Nota de IGDB o TMDB** en cada ficha («★ 8,8 / 10»). En las fichas que ya tenías aparece al pulsar Actualizar todo o «Buscar fichas» en Ajustes.

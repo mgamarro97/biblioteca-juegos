@@ -42,6 +42,7 @@ import {
   inWatchlist,
   announcedEpisode,
   Key,
+  ratingOf,
 } from "../api";
 import Cover, { CoverRating } from "./Cover";
 import { EarlyAccessBadge, hasReleaseBand, ReleaseBand, ReleaseLabel } from "./Trailer";
@@ -291,7 +292,7 @@ export default function Library({
         passes(status, g.status ? [g.status] : [], NONE) &&
         (availOnly.length === 0 || availOnly.includes(availability(g))) &&
         (!onlyInstalled || launchTarget(g, installed) != null) &&
-        (!minRating || (g.meta?.rating ?? -1) >= minRating * 10),
+        (!minRating || (ratingOf(g).rating ?? -1) >= minRating * 10),
     );
     const byTitle = (a: Game, b: Game) =>
       a.title.localeCompare(b.title, "es", { sensitivity: "base" });
@@ -320,7 +321,7 @@ export default function Library({
       case "reciente":
         return by(byNumber(lastPlayedKey, reversed));
       case "nota":
-        return by(byNumber((g) => g.meta?.rating, reversed));
+        return by(byNumber((g) => ratingOf(g).rating, reversed));
       default:
         return list.sort((a, b) => byTitle(a, b) * (reversed ? -1 : 1));
     }
@@ -987,7 +988,7 @@ const GameCard = memo(function GameCard({
           <Cover url={g.coverUrl} title={g.title} fallback={g.meta?.coverUrl} />
           {/* Sobre la portada, para que la tarjeta no crezca. */}
           <EarlyAccessBadge kind={kind} earlyAccess={g.earlyAccess} />
-          <CoverRating rating={g.meta?.rating} source={isGame ? "IGDB" : "TMDB"} empty={showRating} />
+          <CoverRating {...ratingOf(g)} empty={showRating} />
           {/* Si hay capítulo y temporada, primero llega el capítulo. */}
           {episodeDate ? (
             <span className="season-band" title={`Nuevo capítulo anunciado: ${shortDate(episodeDate)}`}>
