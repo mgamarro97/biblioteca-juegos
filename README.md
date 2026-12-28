@@ -96,6 +96,7 @@ No lanza ni instala juegos. Todo se guarda en local, en una base SQLite dentro d
   del precio normal; se cambia en Ajustes). Se mira al abrir la app y cada 6 horas, y si no la tienes delante sale una notificación de Windows.
 - Al cerrar con la X sigue en segundo plano con un icono junto al reloj (clic derecho → Salir para cerrarla).
   A los 5 minutos descarga la ventana para gastar mucha menos memoria; al volver a abrirla empieza en Inicio.
+  Con la app delante, al cambiar de pantalla suelta las portadas que ya no se ven.
   Todo se puede apagar en Ajustes → Avisos.
 - Solo puede haber una app abierta: si la vuelves a abrir, se muestra la que ya estaba (también desde el icono junto al reloj), y mientras se instala una actualización no se abre la versión vieja.
 - Mensajes que se cierran solos a los 5 segundos o con la X, también al terminar una sincronización.

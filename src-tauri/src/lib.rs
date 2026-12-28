@@ -4845,6 +4845,7 @@ pub fn run() {
             chat_delete,
             chat_save,
             main_window::unload_window,
+            main_window::trim_memory,
             get_settings,
             get_home_hidden,
             set_home_hidden,
