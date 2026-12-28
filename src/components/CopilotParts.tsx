@@ -6,6 +6,7 @@ const PATHS = {
   history: "M3.5 12a8.5 8.5 0 1 0 2.6-6.1L3.5 8.4M3.5 4v4.4h4.4M12 7.5V12l3 2",
   plus: "M12 5v14M5 12h14",
   minimize: "M6 9l6 6 6-6",
+  expand: "M6 15l6-6 6 6",
   send: "M12 19V5M6 11l6-6 6 6",
   check: "M5 12.5l4.5 4.5L19 7.5",
   cross: "M6 6l12 12M18 6L6 18",

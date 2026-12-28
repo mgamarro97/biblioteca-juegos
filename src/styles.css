@@ -322,13 +322,32 @@ button.danger { border-color: #7a3a3a; color: #f0a0a0; align-self: flex-start; }
 /* Copilot: una ventana flotante para toda la app, que sale de su botón redondo y lleva su mismo aro. */
 .copilot, .fab { --aro: #2dd4bf, #facc15, #f472b6, #a78bfa, #2dd4bf; }
 .chat {
-  position: fixed; right: 24px; bottom: 24px; z-index: 29; width: 420px; height: min(700px, calc(100vh - 100px));
+  position: fixed; z-index: 29; /* el sitio y el tamaño los pone useChatPlace */
   display: flex; flex-direction: column; overflow: hidden; border: 1.5px solid transparent; border-radius: 20px;
   background: linear-gradient(var(--panel), var(--panel)) padding-box, conic-gradient(from -60deg in oklab, var(--aro)) border-box;
   box-shadow: 0 18px 60px rgba(0, 0, 0, .65); transform-origin: calc(100% - 28px) calc(100% - 28px); animation: chat-in .16s ease-out;
 }
 @keyframes chat-in { from { opacity: 0; transform: scale(.9); } }
-.chat-head { display: flex; align-items: center; gap: 4px; padding: 12px 12px 10px 16px; }
+.chat-head { display: flex; align-items: center; gap: 4px; padding: 12px 12px 10px 16px; cursor: grab; touch-action: none; user-select: none; }
+.chat.dragging, .chat.dragging * { cursor: grabbing; }
+/* Bordes para cambiar el tamaño, por encima de la cabecera. */
+.chat-edge { position: absolute; z-index: 1; touch-action: none; }
+.chat-edge.left { left: 0; top: 0; bottom: 0; width: 6px; cursor: ew-resize; }
+.chat-edge.top { left: 0; right: 0; top: 0; height: 6px; cursor: ns-resize; }
+.chat-edge.corner { left: 0; top: 0; width: 16px; height: 16px; cursor: nwse-resize; }
+.chat-edge.corner::after { content: ""; position: absolute; left: 7px; top: 7px; width: 9px; height: 9px; border: solid #69717d; border-width: 2px 0 0 2px; border-radius: 6px 0 0 0; }
+/* Encogido: la última respuesta y el campo para escribir. El resto sigue ahí, escondido. */
+.chat.strip .chat-log, .chat.strip .chat-past, .chat.strip .chat-setup, .chat.strip .chat-privacy { display: none; }
+.chat.strip .chat-head { padding: 8px 8px 8px 12px; gap: 2px; }
+.chat.strip .chat-input { margin: 0 10px 10px; }
+.chat-head .strip-line { flex: 1; min-width: 0; display: block; place-items: normal; width: auto; height: auto; padding: 6px 8px; text-align: left; color: var(--text); cursor: pointer; }
+.chat-head .strip-line span { display: block; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.chat-head .strip-line.whole span { white-space: normal; overflow-wrap: anywhere; line-height: 1.3; }
+.chat-head .strip-line.quiet { color: var(--muted); }
+.strip-confirm { flex: none; display: flex; gap: 6px; }
+.chat-head .strip-confirm button { width: auto; height: auto; padding: 5px 10px; font-size: 13px; font-weight: 600; background: var(--panel-2); color: var(--text); }
+.chat-head .strip-confirm .primary { background: var(--accent); color: #14171b; }
+.chat-head .strip-confirm .destroy { background: #c2474b; color: #fff; }
 .chat-head strong { flex: 1; margin-left: 6px; font-size: 15px; }
 .chat-head button { width: 34px; height: 34px; padding: 0; display: grid; place-items: center; border: none; border-radius: 8px; background: none; color: var(--muted); }
 .chat-head button:hover:not(:disabled), .chat-head button.active { background: var(--panel-2); color: var(--text); }
@@ -383,8 +402,8 @@ button.danger { border-color: #7a3a3a; color: #f0a0a0; align-self: flex-start; }
 .player-head { display: flex; justify-content: space-between; align-items: center; padding: 10px 14px; }
 .player iframe { width: 100%; aspect-ratio: 16 / 9; border: 0; background: #000; }
 
-/* Los avisos, a la izquierda del chat: encima tapaban «Enviar». */
-.app:has(.chat) .toasts { right: 460px; }
+/* Los avisos, donde el chat no los tape: encima tapaban «Enviar» (toastsAt). */
+.app:has(.chat) .toasts { right: var(--toasts-right, 20px); bottom: var(--toasts-bottom, 20px); }
 /* Copilot minimizado: aro con los colores de las tres categorías, fundidos (el violeta evita el gris entre rosa y turquesa). */
 .copilot-fab { position: fixed; right: 24px; bottom: 24px; z-index: 40; display: flex; align-items: center; gap: 12px; pointer-events: none; }
 .copilot-fab button { pointer-events: auto; }
@@ -403,7 +422,6 @@ button.danger { border-color: #7a3a3a; color: #f0a0a0; align-self: flex-start; }
 @media (prefers-reduced-motion: reduce) { .fab::before, .fab.working::before, .copilot-ring.working::before, .chat { animation: none; } }
 /* No tapa la barra de «Seleccionar» ni los avisos, que salen en la misma esquina. */
 .app:has(.copilot-fab) .bulk-bar { padding-right: 96px; }
-.app:has(.chat) .bulk-bar { padding-right: 460px; }
 .app:has(.bulk-bar) .fab-peek { display: none; }
 .app:has(.copilot-fab) .toasts { bottom: 96px; }
 .app:has(.bulk-bar):has(.copilot-fab) .toasts { bottom: 156px; }

@@ -177,6 +177,22 @@ export function peek(t: Turn): { text: string; waiting: boolean } {
   return { text: replyText(t), waiting: false };
 }
 
+/**
+ * La línea de la tira. Un solo cambio se confirma desde ahí, diciendo entero cuál es; con varios hay que
+ * abrir la conversación y verlos.
+ */
+export function stripLine(t: Turn | undefined, working: boolean): { text: string; confirm: boolean; quiet: boolean } {
+  if (working) return { text: "Pensando…", confirm: false, quiet: true };
+  if (!t) return { text: "¿Qué hacemos hoy?", confirm: false, quiet: true };
+  const todo = (t.actions ?? []).filter(applicable);
+  if (t.pending && todo.length === 1) return { text: todo[0].confirm ?? `¿${todo[0].summary}?`, confirm: true, quiet: false };
+  // En una línea no cabe a qué se parecen: los títulos primero.
+  const recs = t.error ? [] : (t.actions?.find(recommending)?.recommendations ?? []);
+  if (recs.length > 0 && !peek(t).waiting && !t.results)
+    return { text: `Te recomiendo ${recs.map((r) => r.title).join(", ")}`, confirm: false, quiet: false };
+  return { text: peek(t).text, confirm: false, quiet: false };
+}
+
 export function history(turns: Turn[]): ChatMessage[] {
   return turns.flatMap((t): ChatMessage[] =>
     t.actions || t.error

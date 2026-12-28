@@ -34,6 +34,8 @@ Lo que ha ido cambiando en Media Tracker, de lo más nuevo a lo más antiguo.
 - El chat abierto es ahora una **ventana flotante** que sale de su botón redondo, con el mismo aro de colores: ya no encoge la pantalla. Las recomendaciones y los cambios salen en **tarjetas con su portada**, y las conversaciones anteriores y empezar de cero son iconos arriba.
 - En el Copilot, la **flecha arriba** recupera los mensajes que ya has escrito en esa conversación, para repetirlos o cambiarlos. Con la flecha abajo vuelves a lo que tenías a medias.
 - Si le dices al Copilot que un título **no es la peli, la serie o el juego correcto** («me refiero a…»), busca su ficha con el nombre que le das y te deja elegir la buena. Y ya no pone tráileres por su cuenta: solo el enlace que tú le pegues.
+- El chat ya no estorba: al pulsar en el resto de la app se encoge a una **tira** con la última respuesta y el campo para **seguir escribiendo**, sin tapar la ficha abierta. Desde ella también confirmas o cancelas un borrado, y con un clic vuelves a la conversación por donde ibas.
+- Puedes **mover el chat** arrastrándolo por arriba y **cambiarle el tamaño** por los bordes: recuerda cómo lo dejaste, y con doble clic en su cabecera vuelve a su sitio.
 
 ### Panel de inicio
 - **Nueva pantalla de inicio** con lo que tienes entre manos: juegos en curso, capítulos por ver, series «Al día» y deseados en su precio más bajo.
