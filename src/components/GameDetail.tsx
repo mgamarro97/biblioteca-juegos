@@ -333,6 +333,7 @@ export default function GameDetail({ kind, game, onClose, onChanged, onItemChang
           placeholder={game.platform === "manual" ? "Horas" : "Vacío = horas de la tienda"}
           value={hours}
           onChange={(e) => setHours(e.target.value)}
+          data-autosave
           onBlur={saveHours}
           onKeyDown={(e) => e.key === "Enter" && saveHours()}
         />
@@ -388,6 +389,7 @@ export default function GameDetail({ kind, game, onClose, onChanged, onItemChang
                   min={0}
                   value={season}
                   onChange={(e) => setSeason(e.target.value)}
+                  data-autosave
                   onBlur={() => saveProgress()}
                   onKeyDown={(e) => e.key === "Enter" && saveProgress()}
                 />
@@ -399,6 +401,7 @@ export default function GameDetail({ kind, game, onClose, onChanged, onItemChang
                   min={0}
                   value={episode}
                   onChange={(e) => setEpisode(e.target.value)}
+                  data-autosave
                   onBlur={() => saveProgress()}
                   onKeyDown={(e) => e.key === "Enter" && saveProgress()}
                 />

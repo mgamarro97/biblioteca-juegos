@@ -792,6 +792,8 @@ export async function previewInvoke<T>(cmd: string, args: Args = {}): Promise<T>
         appVersion: "vista previa",
         consoles: ["PC", "PS2", "PS3", "GBA", "NDS", "3DS", "GameCube", "Wii", "Switch", "Android"],
       } satisfies Settings);
+    case "unload_window":
+      return r(undefined);
     case "list_games":
       // Copias: si se devolvieran los mismos objetos (cambiados en el sitio), las tarjetas memorizadas no se repintarían.
       return r(withPc(s.games).sort((a, b) => a.title.localeCompare(b.title, "es", { sensitivity: "base" })));

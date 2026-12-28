@@ -58,6 +58,7 @@ src/                       React 19 + TypeScript + Vite
 src-tauri/src/             Rust (Tauri 2, rusqlite, reqwest + rustls, tokio)
   lib.rs                   todos los `#[tauri::command]`, claves de ajustes (KEY_*), refresh() = «Actualizar todo»
   db.rs                    SQLite: esquema, migraciones, GameView/WishView, triggers de «última modificación»
+  main_window.rs           esconder, descargar a los 5 minutos y volver a crear la ventana principal (src/unload.ts dice si hay algo a medias)
   kinds.rs                 tipos (juego/serie/pelicula) y plataformas locales (manual*, propio_*)
   meta_match.rs            empareja títulos con su ficha y repasa todas (fichas, dudosas y notas) con pocas peticiones
   sources.rs               junta un juego presente en varias tiendas (horas sumadas) al listar
