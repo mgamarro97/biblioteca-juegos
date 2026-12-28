@@ -41,6 +41,7 @@ Lo que ha ido cambiando en Media Tracker, de lo más nuevo a lo más antiguo.
 - Los estrenos con **solo mes o solo año** se ordenan como si salieran el último día de ese mes o año, detrás de los que seguro salen antes (también en «Próximamente» de la Biblioteca).
 - En **Próximos lanzamientos**, lo que solo tiene mes o año ya no aparece si el final de ese mes o año queda fuera del rango elegido: «2027» no sale en los próximos 30 días.
 - En **Jugando ahora**, los juegos instalados de Steam y Epic tienen su botón **▶ Jugar** al pasar el ratón.
+- **Jugando ahora** muestra también tus juegos marcados como **Pozo de horas** que tengas instalados (de Steam o Epic). Si los desinstalas, dejan de salir.
 
 ### Overview
 - Nueva pestaña **Overview** con **todos tus años de un vistazo**, como en tu Excel: a la izquierda, las horas y lo que jugaste y viste cada año; a la derecha, los títulos del año que elijas, con el color de su estado.
