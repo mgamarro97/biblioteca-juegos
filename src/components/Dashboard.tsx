@@ -231,8 +231,13 @@ export default function Dashboard({ games, wishes, onOpen, onItemChanged, onErro
     }
   };
 
+  // Los pozos de horas no se terminan nunca: tenerlos instalados es la señal de que se siguen jugando.
   const playingAll = games
-    .filter((g) => g.kind === "juego" && g.status === "jugando")
+    .filter(
+      (g) =>
+        g.kind === "juego" &&
+        (g.status === "jugando" || (g.status === "live_service" && launchTarget(g, installed) != null)),
+    )
     .sort((a, b) => lastPlayedKey(b) - lastPlayedKey(a));
   const playing = playingAll.filter((g) => !hidden.has(keyOf(g)));
 

@@ -30,6 +30,7 @@ Lo que ha ido cambiando en Media Tracker, de lo más nuevo a lo más antiguo.
 - Para **añadir un juego**, díselo al Copilot («añade Celeste»): sustituye al botón «Añadir juego». Si la IA no contesta, también puede añadirlo por su nombre.
 - El chat ya no enseña el nombre del modelo de IA.
 - Con el chat **minimizado** queda un botón redondo abajo a la derecha: su aro gira mientras piensa y te enseña la respuesta al lado, sin abrirlo.
+- El chat abierto es ahora una **ventana flotante** que sale de su botón redondo, con el mismo aro de colores: ya no encoge la pantalla. Las recomendaciones y los cambios salen en **tarjetas con su portada**, y las conversaciones anteriores y empezar de cero son iconos arriba.
 
 ### Panel de inicio
 - **Nueva pantalla de inicio** con lo que tienes entre manos: juegos en curso, capítulos por ver, series «Al día» y deseados en su precio más bajo.
@@ -41,6 +42,7 @@ Lo que ha ido cambiando en Media Tracker, de lo más nuevo a lo más antiguo.
 - Los estrenos con **solo mes o solo año** se ordenan como si salieran el último día de ese mes o año, detrás de los que seguro salen antes (también en «Próximamente» de la Biblioteca).
 - En **Próximos lanzamientos**, lo que solo tiene mes o año ya no aparece si el final de ese mes o año queda fuera del rango elegido: «2027» no sale en los próximos 30 días.
 - En **Jugando ahora**, los juegos instalados de Steam y Epic tienen su botón **▶ Jugar** al pasar el ratón.
+- **Jugando ahora** muestra también tus juegos marcados como **Pozo de horas** que tengas instalados (de Steam o Epic). Si los desinstalas, dejan de salir.
 - En **Próximos lanzamientos**, las series dicen **en qué plataforma** salen y las películas si tienen **estreno en cines en España**, con su fecha si es otra.
 
 ### Overview

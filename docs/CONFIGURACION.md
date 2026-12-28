@@ -404,11 +404,12 @@ de juegos, series y películas. El tráiler se elige en este orden:
 
 ### Qué puede hacer el Copilot
 
-A la derecha de cualquier pantalla está el panel **✨ Copilot**; **Ctrl+K** lo abre y lo cierra y **Esc** lo oculta.
-Minimizado es un botón redondo abajo a la derecha: su aro gira mientras piensa y al lado sale la respuesta. Es el
+El **Copilot** es una ventana que flota abajo a la derecha, sobre cualquier pantalla; **Ctrl+K** la abre y la cierra y
+**Esc** la minimiza. Arriba, el reloj abre las conversaciones anteriores y el **+** empieza de cero.
+Minimizado es un botón redondo en la misma esquina: su aro gira mientras piensa y al lado sale la respuesta. Es el
 mismo en toda la app: puedes hablarle de una serie mientras miras juegos, o de varias cosas a la vez («he visto Dune y me
 he pasado Celeste»). La categoría la saca de lo que escribes; si no queda claro (un título que es juego y serie), se fija
-en la pantalla en la que estás. Un icono (🎮 📺 🎬) te dice dónde ha hecho cada cambio. Guarda la conversación, así que
+en la pantalla en la que estás. Cada cambio sale en una tarjeta con su portada y su categoría. Guarda la conversación, así que
 puedes seguir el hilo: «recomiéndame algo como Hades» y luego «apunta el segundo». Escribe lo que quieras y él lo convierte en
 acciones o te contesta:
 
@@ -427,7 +428,7 @@ acciones o te contesta:
   temporadas en su año y adelanta tu progreso si ibas por detrás, sin reabrir una serie ya terminada.
 - **Cambiar:** "pon Hades II en pausa", "voy por el capítulo 5 de Severance", "añade la etiqueta roguelike a Balatro".
 - **Borrar y fusionar**, solo si lo pides expresamente: "borra Tetris", "fusiona Silksong con Hollow Knight:
-  Silksong". Antes de hacerlo enseña qué va a pasar y espera a que pulses **Sí, hazlo**. Solo se borran títulos
+  Silksong". Antes de hacerlo enseña qué va a pasar y espera a que pulses **Borrar** o **Fusionar** (**Sí, hazlo** si son varios cambios). Solo se borran títulos
   añadidos a mano o del Excel; los de una tienda volverían al sincronizar. Al fusionar se queda el de la tienda y
   recibe estado, año, notas, horas y etiquetas del otro.
 
@@ -519,6 +520,7 @@ las bibliotecas de Steam (`steamapps`, en todos los discos que tengas añadidos)
 
 - En los instalados aparece **▶ Jugar** al pasar el ratón por la tarjeta (en la Biblioteca y en «Jugando ahora» del
   inicio) y en la ficha. Abre el juego con su launcher, que se encarga de actualizarlo y de la nube de partidas.
+- Los juegos marcados como **Pozo de horas** salen en «Jugando ahora» mientras estén instalados.
 - Si un juego de Steam no está instalado, la ficha muestra **Instalar con Steam**, que abre el diálogo de instalación.
 - Hace falta tener el juego sincronizado desde esa tienda (un juego solo del Excel no sabe qué id tiene en Steam).
 
