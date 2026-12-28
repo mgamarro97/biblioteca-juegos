@@ -60,7 +60,6 @@ export default function GameDetail({ kind, game, onClose, onChanged, onItemChang
   const [hours, setHours] = useState(
     game.playtimeOverrideMinutes != null ? String(Math.round((game.playtimeOverrideMinutes / 60) * 100) / 100) : "",
   );
-  const [notes, setNotes] = useState(game.notes ?? "");
   const [season, setSeason] = useState(game.season?.toString() ?? "");
   const [episode, setEpisode] = useState(game.episode?.toString() ?? "");
   const num = (v: string) => (v.trim() ? Math.max(0, Math.floor(Number(v))) : null);
@@ -161,7 +160,6 @@ export default function GameDetail({ kind, game, onClose, onChanged, onItemChang
   const saveHours = () =>
     run(() => api.setManualHours(k, hours.trim() ? Number(hours.replace(",", ".")) : null));
 
-  const saveNotes = () => run(() => api.setNotes(k, notes.trim() || null));
 
   const rating = formatRating(game.meta?.rating);
   const ratingSource = isGame ? "IGDB" : "TMDB";
@@ -498,16 +496,6 @@ export default function GameDetail({ kind, game, onClose, onChanged, onItemChang
       </DetailSection>
       )}
 
-      {/* En series, lo que se apuntaba en las notas (qué temporadas y cuándo) está en la línea de tiempo. */}
-      {kind !== "serie" && (
-      <DetailSection title="Notas">
-      <label>
-        Tus notas
-        <textarea rows={3} value={notes} onChange={(e) => setNotes(e.target.value)} onBlur={saveNotes} />
-      </label>
-      </DetailSection>
-      )}
-
       <div className="detail-footer">
       <p className="modified hint small" title="Se actualiza sola cuando cambias algo o la tienda trae horas o nombre nuevos">
         Última modificación: {modifiedText(game.modifiedAt) ?? "sin datos todavía"}
@@ -516,7 +504,7 @@ export default function GameDetail({ kind, game, onClose, onChanged, onItemChang
         <div className="confirm-remove">
           <span>
             {isOwn(game.platform)
-              ? "Se borrará con su estado y tus notas."
+              ? "Se borrará con su estado y todo lo que le hayas puesto."
               : "Se ocultará y no volverá al sincronizar. Puedes recuperarlo en Ajustes."}
           </span>
           <button

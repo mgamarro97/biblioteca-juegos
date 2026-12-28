@@ -1,7 +1,7 @@
 # Media Tracker
 
 App de escritorio para Windows que junta en un solo sitio tus juegos (de tus tiendas, con sus horas), tus series y
-tus películas. Encima de lo que traen las tiendas puedes poner tu propio estado, año de completado, notas y
+tus películas. Encima de lo que traen las tiendas puedes poner tu propio estado, año de completado y
 etiquetas, y llevar una lista de deseados por categoría.
 No lanza ni instala juegos. Todo se guarda en local, en una base SQLite dentro de `%APPDATA%\com.mgamarro.bibliotecajuegos`.
 
@@ -17,7 +17,7 @@ No lanza ni instala juegos. Todo se guarda en local, en una base SQLite dentro d
 **Biblioteca**
 - Juegos, series y películas en una sola app, con un selector para cambiar de categoría.
 - Juegos de **Steam**, **Epic Games**, **PlayStation**, **Xbox**, **Nintendo Switch**, **EA App** y **Ubisoft Connect** con sus horas (un decimal). Si un juego está en varias tiendas sale una vez, con las horas sumadas y el desglose en la ficha, más los de tu **Excel** de seguimiento y los que añadas a mano con el botón **+**.
-- Estado, notas (salvo en series), consola y horas manuales en cada ficha, con
+- Estado, consola y horas manuales en cada ficha, con
   la nota media de IGDB (juegos) o TMDB (series y películas) junto al título.
 - Series con temporada y capítulo (selectores con solo los valores válidos) y un botón **+1** en la tarjeta que salta de temporada, avisa cuando vas al día y da la serie por terminada en el último capítulo. Los capítulos de cada temporada salen de TMDB o de una búsqueda web. Si hay una **temporada nueva anunciada**, la tarjeta lo dice en una franja sobre la portada («Nueva temporada · ✦ T4 · 5 mar 2027»), también en series terminadas o pendientes (no en las abandonadas); con TMDB se revisa una vez por semana. Las que llevas al día o terminaste con un **capítulo nuevo anunciado** usan la misma franja («Nuevo capítulo · ✦ T2 E11 · 15 ene 2027»), igual que el panel de inicio y la campana. La fecha de estreno de las series ya estrenadas solo sale en la ficha.
 - **Año de cada temporada** en la ficha de las series: una línea de tiempo con lo que viste cada año, también si la has

@@ -1007,7 +1007,6 @@ export const api = {
   setManualHours: (k: Key, hours: number | null) => invoke<void>("set_manual_hours", { ...k, hours }),
   getHomeHidden: () => invoke<string[]>("get_home_hidden"),
   setHomeHidden: (keys: string[]) => invoke<void>("set_home_hidden", { keys }),
-  setNotes: (k: Key, notes: string | null) => invoke<void>("set_notes", { ...k, notes }),
   addTag: (k: Key, tag: string) => invoke<void>("add_tag", { ...k, tag }),
   removeTag: (k: Key, tag: string) => invoke<void>("remove_tag", { ...k, tag }),
   previewExcelImport: (path: string) => invoke<ImportPreview>("preview_excel_import", { path }),

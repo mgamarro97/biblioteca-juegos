@@ -845,7 +845,7 @@ export default function Library({
               <>
                 <span className="bulk-warn">
                   {willHide && "Los de tiendas o del Excel se ocultan y puedes recuperarlos en Ajustes. "}
-                  {willDelete && "Los añadidos a mano se borran con su estado, notas y etiquetas."}
+                  {willDelete && "Los añadidos a mano se borran con su estado, etiquetas y todo lo que les hayas puesto."}
                 </span>
                 <button className="danger" onClick={removePicked} disabled={removing}>
                   {removing ? "Quitando…" : `Sí, quitar ${pickedShown.length}`}

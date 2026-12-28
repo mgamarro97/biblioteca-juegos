@@ -1153,18 +1153,6 @@ fn set_home_hidden(state: State<'_, AppState>, keys: Vec<String>) -> AppResult<(
 }
 
 #[tauri::command(async)]
-fn set_notes(
-    state: State<'_, AppState>,
-    platform: String,
-    external_id: String,
-    notes: Option<String>,
-) -> AppResult<()> {
-    state
-        .db
-        .set_notes(&platform, &external_id, notes.as_deref())
-}
-
-#[tauri::command(async)]
 fn add_tag(
     state: State<'_, AppState>,
     platform: String,
@@ -3987,9 +3975,6 @@ fn apply_fields(
     for t in &f.tags_remove {
         db.remove_tag(platform, external_id, t)?;
     }
-    if let Some(n) = &f.notes {
-        db.set_notes(platform, external_id, Some(n))?;
-    }
     if let Some(t) = &f.new_title {
         db.rename(platform, external_id, t)?;
     }
@@ -4470,7 +4455,6 @@ pub fn run() {
             set_season_years,
             set_title_years,
             set_manual_hours,
-            set_notes,
             add_tag,
             remove_tag,
             preview_excel_import,
