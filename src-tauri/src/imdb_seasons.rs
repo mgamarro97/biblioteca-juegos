@@ -45,6 +45,17 @@ pub struct Marks {
     pub dates: BTreeMap<i64, String>,
 }
 
+impl Marks {
+    fn of(g: &GameView, dates: &BTreeMap<i64, String>) -> Self {
+        Self {
+            season: g.season,
+            episode: g.episode,
+            season_years: g.season_years.clone(),
+            dates: dates.clone(),
+        }
+    }
+}
+
 /// Lo que se guarda de cada serie (tabla `season_sources`).
 #[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase", default)]
@@ -149,15 +160,9 @@ pub async fn update(state: &AppState, only_chosen: bool) -> AppResult<bool> {
         let Some(imdb_id) = g.scores.and_then(|s| s.imdb_id) else {
             continue;
         };
-        let saved = state
-            .db
-            .season_source(&g.platform, &g.external_id)?
-            .filter(|s| s.meta_id == meta_id && s.imdb_id == imdb_id)
-            .unwrap_or_else(|| SeasonSource {
-                meta_id,
-                imdb_id,
-                ..Default::default()
-            });
+        leave_other_meta(&state.db, &g.platform, &g.external_id, Some(meta_id))?;
+        let saved = state.db.season_source(&g.platform, &g.external_id)?;
+        let saved = linked(saved, meta_id, imdb_id);
         all.push((g.platform, g.external_id, saved));
     }
     if all.is_empty() || (only_chosen && !all.iter().any(|(_, _, s)| s.uses_imdb())) {
@@ -193,6 +198,18 @@ pub async fn update(state: &AppState, only_chosen: bool) -> AppResult<bool> {
         }
     }
     Ok(true)
+}
+
+/// Lo guardado de una serie, para su ficha y su título de IMDb de ahora. Si solo cambia el de IMDb hay
+/// que volver a leerlo, pero lo elegido sigue: lo apuntado ya va con esa numeración.
+fn linked(saved: Option<SeasonSource>, meta_id: i64, imdb_id: String) -> SeasonSource {
+    let mut saved = saved.filter(|s| s.meta_id == meta_id).unwrap_or_default();
+    if saved.imdb_id != imdb_id {
+        saved.read_at = 0;
+    }
+    saved.meta_id = meta_id;
+    saved.imdb_id = imdb_id;
+    saved
 }
 
 fn read_files(
@@ -359,6 +376,40 @@ pub fn in_use(db: &Db, platform: &str, external_id: &str, meta_id: Option<i64>) 
         .is_some_and(|s| Some(s.meta_id) == meta_id && s.uses_imdb()))
 }
 
+/// Si la serie usa IMDb pero ahora tiene otra ficha, vuelve a TMDB con lo apuntado: lo elegido era
+/// para la ficha anterior y la guía nueva llegará con la numeración de TMDB.
+pub fn leave_other_meta(
+    db: &Db,
+    platform: &str,
+    external_id: &str,
+    meta_id: Option<i64>,
+) -> AppResult<()> {
+    let Some(saved) = db
+        .season_source(platform, external_id)?
+        .filter(|s| Some(s.meta_id) != meta_id && s.uses_imdb())
+    else {
+        return Ok(());
+    };
+    let key = (platform.to_owned(), external_id.to_owned());
+    let (Some(g), Some(imdb), Some(tmdb)) = (
+        db.list_games_by_keys(std::slice::from_ref(&key))?.pop(),
+        db.stored_episodes(platform, external_id)?,
+        saved.tmdb.clone(),
+    ) else {
+        return Ok(());
+    };
+    let dates = manual_dates(db)?.remove(&key).unwrap_or_default();
+    let next = other_marks(&saved, &Marks::of(&g, &dates), &imdb, &tmdb, &g.year_log);
+    switch(
+        db,
+        platform,
+        external_id,
+        &tmdb,
+        &next,
+        &SeasonSource::default(),
+    )
+}
+
 /// Guarda la guía recién leída de TMDB o, si el usuario eligió IMDb, la misma con sus temporadas.
 pub fn store_guide(
     db: &Db,
@@ -367,6 +418,7 @@ pub fn store_guide(
     meta_id: i64,
     guide: EpisodeGuide,
 ) -> AppResult<()> {
+    leave_other_meta(db, platform, external_id, Some(meta_id))?;
     if let Some(mut saved) = db
         .season_source(platform, external_id)?
         .filter(|s| s.meta_id == meta_id && s.uses_imdb())
@@ -536,18 +588,27 @@ impl Both {
 
     /// Lo apuntado, con las temporadas de la fuente que no se está usando.
     fn other(&self, log: &[YearLog]) -> Marks {
-        // Si no se ha tocado nada desde el último cambio, se vuelve justo a lo de antes.
-        if let (Some(before), Some(after)) = (&self.saved.before, &self.saved.after)
-            && *after == self.now
-        {
-            return before.clone();
-        }
         let (from, to) = if self.saved.uses_imdb() {
             (&self.imdb, &self.tmdb)
         } else {
             (&self.tmdb, &self.imdb)
         };
-        convert(&self.now, from, to, log)
+        other_marks(&self.saved, &self.now, from, to, log)
+    }
+}
+
+/// Lo apuntado al pasar a la otra fuente. Si no se ha tocado nada desde el último cambio, se vuelve
+/// justo a lo de antes.
+fn other_marks(
+    saved: &SeasonSource,
+    now: &Marks,
+    from: &EpisodeGuide,
+    to: &EpisodeGuide,
+    log: &[YearLog],
+) -> Marks {
+    match (&saved.before, &saved.after) {
+        (Some(before), Some(after)) if after == now => before.clone(),
+        _ => convert(now, from, to, log),
     }
 }
 
@@ -579,12 +640,7 @@ fn both(
         saved,
         tmdb,
         imdb,
-        now: Marks {
-            season: g.season,
-            episode: g.episode,
-            season_years: g.season_years.clone(),
-            dates: dates.clone(),
-        },
+        now: Marks::of(g, dates),
     }))
 }
 
@@ -639,6 +695,35 @@ pub fn list(db: &Db, today: &str) -> AppResult<Vec<SeasonDiff>> {
     Ok(out)
 }
 
+/// Cambia la guía de una serie junto con lo apuntado y lo ya avisado.
+fn switch(
+    db: &Db,
+    platform: &str,
+    external_id: &str,
+    guide: &EpisodeGuide,
+    marks: &Marks,
+    saved: &SeasonSource,
+) -> AppResult<()> {
+    db.switch_seasons(platform, external_id, guide, marks, saved)?;
+    // Lo que ya se había avisado se renumera también: si no, saldría como temporada nueva.
+    let mark = alerts::last_aired(guide);
+    let known = guide.upcoming.as_ref().map(|u| u.number);
+    for (what, value) in [
+        (alerts::EPISODE, mark.map(alerts::episode_value)),
+        (
+            alerts::ANNOUNCED,
+            known.or(mark.map(|m| m.0)).map(|n| n.to_string()),
+        ),
+    ] {
+        if let Some(value) = value
+            && db.alert_seen(platform, external_id, what)?.is_some()
+        {
+            db.set_alert_seen(platform, external_id, what, &value)?;
+        }
+    }
+    Ok(())
+}
+
 /// Guarda lo elegido en cada serie y pasa lo apuntado a esa numeración. Devuelve en cuántas cambia.
 pub fn apply(db: &Db, choices: &[SeasonChoice], today: &str) -> AppResult<usize> {
     let dates = manual_dates(db)?;
@@ -674,23 +759,7 @@ pub fn apply(db: &Db, choices: &[SeasonChoice], today: &str) -> AppResult<usize>
             after: Some(next.clone()),
             ..b.saved
         };
-        db.switch_seasons(&c.platform, &c.external_id, &guide, &next, &saved)?;
-        // Lo que ya se había avisado se renumera también: si no, saldría como temporada nueva.
-        let mark = alerts::last_aired(&guide);
-        let known = guide.upcoming.as_ref().map(|u| u.number);
-        for (what, value) in [
-            (alerts::EPISODE, mark.map(alerts::episode_value)),
-            (
-                alerts::ANNOUNCED,
-                known.or(mark.map(|m| m.0)).map(|n| n.to_string()),
-            ),
-        ] {
-            if let Some(value) = value
-                && db.alert_seen(&c.platform, &c.external_id, what)?.is_some()
-            {
-                db.set_alert_seen(&c.platform, &c.external_id, what, &value)?;
-            }
-        }
+        switch(db, &c.platform, &c.external_id, &guide, &next, &saved)?;
         changed += 1;
     }
     Ok(changed)
@@ -970,6 +1039,40 @@ mod tests {
         assert_eq!(g.season_years, before.season_years);
         assert_eq!(g.episodes, before.episodes);
         assert_eq!(list(&db, TODAY).unwrap()[0].choice.as_deref(), Some(TMDB));
+
+        // Otro título de IMDb con la misma ficha: se relee, pero lo elegido sigue.
+        assert_eq!(choose(IMDB), 1);
+        let chosen = db.season_source(&p, &id).unwrap();
+        let relinked = linked(chosen.clone(), 95479, "tt1".into());
+        assert_eq!(relinked.read_at, 0);
+        let same = SeasonSource {
+            imdb_id: "tt12343534".into(),
+            read_at: 1,
+            ..relinked
+        };
+        assert_eq!(Some(same), chosen);
+
+        // Otra ficha sin haber tocado nada: vuelve justo a lo de antes, con la guía nueva de TMDB.
+        store_guide(&db, &p, &id, 7, guide(&[(61, 61)], false, None)).unwrap();
+        let g = get();
+        assert_eq!((g.season, g.episode), (Some(1), Some(59)));
+        assert_eq!(g.season_years, before.season_years);
+        assert_eq!(shape(&g.episodes.unwrap()), [(61, 61)]);
+        let left = db.season_source(&p, &id).unwrap().unwrap();
+        assert!(!left.uses_imdb());
+
+        // Y si había seguido viéndola con IMDb, se convierte lo de ahora.
+        db.set_episodes(&p, &id, &guide(&[(59, 59)], false, None))
+            .unwrap();
+        db.set_season_source(&p, &id, &source).unwrap();
+        assert_eq!(choose(IMDB), 1);
+        db.set_progress(&p, &id, Some(2), Some(6)).unwrap();
+        leave_other_meta(&db, &p, &id, None).unwrap();
+        let g = get();
+        assert_eq!((g.season, g.episode), (Some(1), Some(30)));
+        assert_eq!(shape(&g.episodes.unwrap()), [(59, 59)]);
+        let seen = db.alert_seen(&p, &id, alerts::EPISODE).unwrap();
+        assert_eq!(seen.as_deref(), Some("1:59"));
 
         db.delete_game(&p, &id).unwrap();
         assert_eq!(db.season_source(&p, &id).unwrap(), None);

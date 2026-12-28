@@ -2073,6 +2073,7 @@ async fn update_episodes(
         imdb_seasons::store_guide(&state.db, platform, external_id, id, guide)?;
         return Ok(true);
     }
+    imdb_seasons::leave_other_meta(&state.db, platform, external_id, tmdb_id)?;
     // Con las temporadas de IMDb no se busca en la web: podría numerarlas de otra forma.
     if imdb_seasons::in_use(&state.db, platform, external_id, tmdb_id)? {
         return Ok(false);
