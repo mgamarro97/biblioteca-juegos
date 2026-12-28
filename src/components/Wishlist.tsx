@@ -3,7 +3,7 @@ import { api, availability, compareRelease, compareSteam, isPcWish, modifiedText
 import Cover, { CoverRating, CoverSteam } from "./Cover";
 import DealPrices from "./DealPrices";
 import WishDetail from "./WishDetail";
-import { EarlyAccessBadge, hasReleaseBand, ReleaseBand, ReleaseLabel, TrailerPlayer } from "./Trailer";
+import { EarlyAccessBadge, hasReleaseBand, ReleaseBand, ReleaseLabel } from "./Trailer";
 import { InTopbar, PlusButton } from "./Topbar";
 import MultiFilter, { CheckFilter, passes, SortMenu, type SortOption } from "./MultiFilter";
 import { SearchBox } from "./SearchBox";
@@ -125,7 +125,6 @@ export default function Wishlist({ kind, wishes, games, onChanged, onError }: Pr
   const [busy, setBusy] = useState(false);
   const empty = { title: "", console: "", storeLabel: "", url: "", notes: "" };
   const [form, setForm] = useState(empty);
-  const [playing, setPlaying] = useState<Wish | null>(null);
 
   const platforms = useMemo(() => [...new Set(wishes.map((w) => source(w.platform)))].sort(), [wishes]);
   // Lo que solo está en el Excel es un registro de lo jugado, no prueba de que lo tengas.
@@ -369,19 +368,11 @@ export default function Wishlist({ kind, wishes, games, onChanged, onError }: Pr
               )}
               {inLibrary(owned, w) && <span className="status s-completado">Ya en tu biblioteca</span>}
               {w.notes && <span className="note">{w.notes}</span>}
-              {w.trailerUrl && (
-                <span className="card-actions">
-                  <button onClick={(e) => (e.stopPropagation(), setPlaying(w))} title="Ver el tráiler">
-                    ▶ Tráiler
-                  </button>
-                </span>
-              )}
             </div>
           </div>
         ))}
       </div>
       <div ref={sentinel} className="grid-sentinel" />
-      {playing?.trailerUrl && <TrailerPlayer url={playing.trailerUrl} title={playing.title} onClose={() => setPlaying(null)} />}
     </section>
     {current && (
       <WishDetail key={selected} kind={kind} wish={current} onClose={() => setSelected(null)} onChanged={onChanged} onError={onError} />

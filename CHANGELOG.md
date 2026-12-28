@@ -164,6 +164,7 @@ Lo que ha ido cambiando en Media Tracker, de lo más nuevo a lo más antiguo.
 - Al pulsar un deseado se abre su **ficha**: tráileres, nota, descripción, tienda y precio (o dónde verla), fecha de salida y duración de HowLongToBeat. La flecha ↗ de la tarjeta sigue abriendo la tienda.
 - Los deseados se pueden **ordenar por nota** (los que no tienen, al final), **precio**, **fecha de lanzamiento** y **nombre**, en los dos sentidos.
 - El orden «Tu prioridad» pasa a llamarse **«Lista de Steam»**: sigue el orden de tu lista de deseados de Steam, y los añadidos a mano van detrás.
+- Las tarjetas de Deseados ya no llevan el botón **▶ Tráiler**: los tráileres se ven en la ficha.
 
 ### Asistente y chat
 - La barra ✨ es ahora un botón flotante abajo a la izquierda (también con Ctrl+K).
