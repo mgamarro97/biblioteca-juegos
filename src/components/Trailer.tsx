@@ -12,7 +12,7 @@ interface PlayerProps {
   onNext?: () => void;
 }
 
-export function TrailerPlayer({ url, title, onClose, onPrev, onNext }: PlayerProps) {
+function TrailerPlayer({ url, title, onClose, onPrev, onNext }: PlayerProps) {
   const id = youtubeId(url);
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => {

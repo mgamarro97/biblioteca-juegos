@@ -212,8 +212,6 @@ input[type="checkbox"] { -webkit-appearance: auto; appearance: auto; }
 .add-wish label { display: flex; flex-direction: column; gap: 4px; color: var(--muted); }
 .add-wish label > input { color: var(--text); }
 .note { color: var(--muted); font-size: 12px; }
-.card-actions { display: flex; gap: 6px; margin-top: 4px; flex-wrap: wrap; }
-.card-actions button { padding: 2px 10px; font-size: 12px; }
 .add-wish label > select { color: var(--text); }
 .meta-info p { margin: 0 0 4px; }
 .summary-text { color: var(--muted); font-size: 13px; max-height: 120px; overflow-y: auto; }
