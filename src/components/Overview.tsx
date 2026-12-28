@@ -11,7 +11,7 @@ const COLUMNS: { id: Column; icon: string; label: string }[] = [
   { id: "juego", icon: "🎮", label: "Juegos" },
   { id: "pelicula", icon: "🎬", label: "Pelis" },
   { id: "serie", icon: "📺", label: "Series" },
-  { id: "anime", icon: "🌸", label: "Anime y dibujos" },
+  { id: "anime", icon: "🌸", label: "Series animadas" },
 ];
 
 /** Los mismos colores que el Excel. «Al día» va con lo que está en curso: aún le quedan capítulos. */
