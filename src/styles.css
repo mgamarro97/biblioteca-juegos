@@ -798,6 +798,8 @@ details.section { padding: 12px 16px; margin-bottom: 10px; }
 .card-wrap.by-kind .dash-card { box-shadow: inset 4px 0 0 var(--kc); }
 .card-wrap.by-kind .dash-card .cover { margin-left: 4px; }
 .card-wrap.by-kind .dash-card:hover:not(:disabled) { border-color: var(--kc); }
+.dash-where { font-size: 12px; font-weight: 600; color: var(--kc); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.dash-where.unknown { color: var(--muted); font-weight: 400; font-style: italic; }
 .dash-kind { align-self: flex-start; padding: 0 6px; border-radius: 4px; font-size: 11px; font-weight: 700; line-height: 16px; color: var(--kc); border: 1px solid color-mix(in srgb, var(--kc) 55%, transparent); background: color-mix(in srgb, var(--kc) 14%, transparent); }
 
 /* Orden con flecha de sentido y nota en la tarjeta cuando se filtra u ordena por ella */

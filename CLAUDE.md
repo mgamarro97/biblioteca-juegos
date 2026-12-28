@@ -66,6 +66,7 @@ src-tauri/src/             Rust (Tauri 2, rusqlite, reqwest + rustls, tokio)
   ggdeals.rs               precios de deseados
   scores.rs                nota de IMDb (fichero semanal en la caché) y % de reseñas de Steam (tabla scores); en la interfaz, ratingOf()
   hltb.rs                  duración de HowLongToBeat (API no oficial)
+  premiere.rs              dónde se estrena lo que está por salir: plataforma (series) y cines (películas), tabla premiere
   episodes.rs              guía de temporadas y capítulos
   seasons.rs               año en que se vio cada temporada (tabla season_years; completed_year = el más reciente)
   year_log.rs              lo que dice el Excel de cada título en cada año (tabla year_log), para Overview

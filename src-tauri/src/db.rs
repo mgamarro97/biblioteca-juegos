@@ -165,6 +165,13 @@ CREATE TABLE IF NOT EXISTS watch (
     data        TEXT NOT NULL,
     PRIMARY KEY (platform, external_id)
 );
+-- Dónde se estrena lo que está por salir: plataforma de las series y cines de las películas (TMDB).
+CREATE TABLE IF NOT EXISTS premiere (
+    platform    TEXT NOT NULL,
+    external_id TEXT NOT NULL,
+    data        TEXT NOT NULL,
+    PRIMARY KEY (platform, external_id)
+);
 -- Logros de los juegos (Steam): conseguidos y totales.
 CREATE TABLE IF NOT EXISTS achievements (
     platform    TEXT NOT NULL,
@@ -438,6 +445,9 @@ pub struct GameView {
     /// Nota de IMDb (series y películas) o reseñas de Steam (juegos).
     #[serde(default)]
     pub scores: Option<crate::scores::Scores>,
+    /// Dónde se estrena, si aún no ha salido (series y películas).
+    #[serde(default)]
+    pub premiere: Option<crate::premiere::Premiere>,
     /// Logros conseguidos y totales (juegos de Steam con logros).
     pub achievements: Option<Achievements>,
     /// El mismo juego en varias tiendas: desglose de horas (vacío si solo está en una).
@@ -543,6 +553,8 @@ pub struct WishView {
     pub hltb: Option<crate::hltb::Hltb>,
     /// Nota de IMDb (series y películas) o reseñas de Steam (juegos).
     pub scores: Option<crate::scores::Scores>,
+    /// Dónde se estrena, si aún no ha salido (series y películas).
+    pub premiere: Option<crate::premiere::Premiere>,
 }
 
 /// Aviso de la campana tal como lo ve la interfaz.
@@ -578,6 +590,13 @@ fn parse_scores(json: Option<String>, meta_id: Option<i64>) -> Option<crate::sco
     serde_json::from_str::<crate::scores::Scores>(&json?)
         .ok()
         .filter(|s| s.is_for(meta_id))
+}
+
+/// Dónde se estrena, salvo que después se haya elegido otra ficha.
+fn parse_premiere(json: Option<String>, meta_id: Option<i64>) -> Option<crate::premiere::Premiere> {
+    serde_json::from_str::<crate::premiere::Premiere>(&json?)
+        .ok()
+        .filter(|p| meta_id.is_none_or(|id| id == p.tmdb_id))
 }
 
 /// "0:2027-03,4:2027-05-01" → {temporada: fecha}.
@@ -1203,7 +1222,8 @@ impl Db {
                        FROM year_log yl WHERE yl.platform = g.platform AND yl.external_id = g.external_id),
                     (SELECT group_concat(ty.year) FROM title_years ty
                       WHERE ty.platform = g.platform AND ty.external_id = g.external_id),
-                    (SELECT data FROM scores sc WHERE sc.platform = g.platform AND sc.external_id = g.external_id)
+                    (SELECT data FROM scores sc WHERE sc.platform = g.platform AND sc.external_id = g.external_id),
+                    (SELECT data FROM premiere pr WHERE pr.platform = g.platform AND pr.external_id = g.external_id)
              FROM games g
              LEFT JOIN modified md ON md.platform = g.platform AND md.external_id = g.external_id
              LEFT JOIN achievements ach ON ach.platform = g.platform AND ach.external_id = g.external_id
@@ -1283,6 +1303,7 @@ impl Db {
                 year_log: parse_year_log(r.get(39)?),
                 sources: Vec::new(),
                 scores: parse_scores(r.get(41)?, r.get(12)?),
+                premiere: parse_premiere(r.get(42)?, r.get(12)?),
                 hltb: r
                     .get::<_, Option<String>>(32)?
                     .and_then(|j| serde_json::from_str(&j).ok()),
@@ -1416,6 +1437,7 @@ impl Db {
             "game_meta",
             "hltb",
             "scores",
+            "premiere",
             "meta_searched",
             "manual_dates",
         ] {
@@ -1471,7 +1493,8 @@ impl Db {
                     m.videos, m.rating, m.rating_read,
                     (SELECT data FROM hltb h WHERE h.platform = wishlist.platform AND h.external_id = wishlist.external_id),
                     (SELECT date FROM manual_dates mn WHERE mn.platform = wishlist.platform AND mn.external_id = wishlist.external_id AND mn.season = 0),
-                    (SELECT data FROM scores sc WHERE sc.platform = wishlist.platform AND sc.external_id = wishlist.external_id)
+                    (SELECT data FROM scores sc WHERE sc.platform = wishlist.platform AND sc.external_id = wishlist.external_id),
+                    (SELECT data FROM premiere pr WHERE pr.platform = wishlist.platform AND pr.external_id = wishlist.external_id)
              FROM wishlist
              LEFT JOIN game_meta m ON m.platform = wishlist.platform AND m.external_id = wishlist.external_id
              LEFT JOIN modified md ON md.platform = wishlist.platform AND md.external_id = wishlist.external_id
@@ -1542,6 +1565,7 @@ impl Db {
                     .get::<_, Option<String>>(32)?
                     .and_then(|j| serde_json::from_str(&j).ok()),
                 scores: parse_scores(r.get(34)?, r.get(21)?),
+                premiere: parse_premiere(r.get(35)?, r.get(21)?),
             })
         })?;
         Ok(rows.collect::<Result<_, _>>()?)
@@ -1845,6 +1869,7 @@ impl Db {
             "episodes",
             "hltb",
             "scores",
+            "premiere",
             "meta_review",
             "rating_checked",
         ] {
@@ -1984,6 +2009,7 @@ impl Db {
             "year_log",
             "hltb",
             "scores",
+            "premiere",
             "meta_searched",
             "modified",
             "alerts",
@@ -2290,6 +2316,19 @@ impl Db {
         )?;
         let rows = stmt.query_map(params![platform], |r| Ok((r.get(0)?, r.get(1)?)))?;
         Ok(rows.collect::<Result<_, _>>()?)
+    }
+
+    pub fn set_premiere(
+        &self,
+        platform: &str,
+        external_id: &str,
+        info: &crate::premiere::Premiere,
+    ) -> AppResult<()> {
+        self.conn().execute(
+            "INSERT OR REPLACE INTO premiere (platform, external_id, data) VALUES (?1, ?2, ?3)",
+            params![platform, external_id, serde_json::to_string(info)?],
+        )?;
+        Ok(())
     }
 
     pub fn set_watch(&self, platform: &str, external_id: &str, info: &WatchInfo) -> AppResult<()> {

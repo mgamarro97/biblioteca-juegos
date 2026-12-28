@@ -201,6 +201,11 @@ Con TMDB también se sabe si una serie tiene una **temporada nueva anunciada** (
 ficha). Se mira al pulsar Actualizar dónde verlo, al actualizar la ficha y, en segundo plano, una vez por semana en
 todas las series salvo las abandonadas. Sin TMDB, lo intenta la búsqueda web al actualizar la ficha.
 
+De lo que está por estrenarse, «Próximos lanzamientos» del panel de inicio dice **en qué plataforma** sale cada serie y si
+cada película tiene **estreno en cines en España**. Se mira solo en segundo plano, como mucho una vez al día por título, y
+al actualizar la ficha. Si nadie la ofrece todavía en España, sale quién produce la serie («Original de HBO»). Las fechas de
+cine las ponen los usuarios de TMDB: hasta que alguien añade la de España, sale «sin confirmar».
+
 1. Crea una cuenta gratuita en <https://www.themoviedb.org/signup>.
 2. Ve a <https://www.themoviedb.org/settings/api> y pide una clave de tipo **Developer** (uso personal). Te pedirá una
    descripción corta y una web: vale cualquier texto y `http://localhost`.

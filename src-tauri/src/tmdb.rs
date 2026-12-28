@@ -359,6 +359,40 @@ impl Tmdb {
         )
     }
 
+    /// Dónde se estrena: plataforma de una serie o estreno en cines de una película. Una sola petición.
+    pub async fn premiere(
+        &self,
+        http: &reqwest::Client,
+        key: &str,
+        kind: &str,
+        tmdb_id: i64,
+        country: &str,
+    ) -> AppResult<crate::premiere::Premiere> {
+        let series = path_for(kind)? == "tv";
+        let req = if series {
+            with_auth(http.get(format!("{API}/tv/{tmdb_id}")), key)
+                .query(&[("append_to_response", "watch/providers")])
+        } else {
+            with_auth(
+                http.get(format!("{API}/movie/{tmdb_id}/release_dates")),
+                key,
+            )
+        };
+        let res = self.send(req).await?;
+        if res.status().as_u16() == 401 {
+            return Err(AppError::Invalid(
+                "TMDB rechazó la clave. Revísala en Ajustes.".into(),
+            ));
+        }
+        let body = res.error_for_status()?.text().await?;
+        let now = crate::db::now();
+        if series {
+            crate::premiere::parse_series(&body, tmdb_id, country, now)
+        } else {
+            crate::premiere::parse_movie(&body, tmdb_id, country, now)
+        }
+    }
+
     /// Tráiler oficial de una serie o película, si TMDB tiene alguno en YouTube.
     pub async fn trailer(
         &self,
