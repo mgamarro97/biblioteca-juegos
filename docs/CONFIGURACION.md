@@ -219,7 +219,9 @@ No hay que configurar nada más:
   no comercial**. Information courtesy of IMDb (https://www.imdb.com). Used with permission.
 - **Juegos:** la ficha enseña, junto a la nota de IGDB, el **% de reseñas positivas de Steam** y cuántas hay. Sale en los
   juegos de Steam y, con IGDB conectado, en los de otras tiendas y consolas que también estén en Steam. Se lee una vez al
-  mes. No cambia el orden ni el filtro por nota, que siguen con la de IGDB: un 95 % de positivas no es un 9,5.
+  mes. El orden y el filtro por nota siguen con la de IGDB (un 95 % de positivas no es un 9,5), y para ordenar por
+  Steam está **Orden → Valoración en Steam**: a igual porcentaje va antes el que tiene más reseñas, y los juegos que no
+  están en Steam quedan al final.
 
 La app lo pone al día sola en segundo plano, si tienes activada la sincronización automática, y también al pulsar
 **Actualizar todo** en una ficha o al pulsar **Revisar todo** en Ajustes.

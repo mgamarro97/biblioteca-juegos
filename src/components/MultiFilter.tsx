@@ -202,7 +202,7 @@ export function SortMenu<T extends string>({ options, value, reversed, onChange 
   return (
     <div className="multi-filter sort-menu" ref={box}>
       <div className="sort-trigger">
-        <Trigger label={`Orden: ${current.label.toLowerCase()}`} on={false} open={open} onClick={() => setOpen((o) => !o)} />
+        <Trigger label={`Orden: ${current.label[0].toLowerCase()}${current.label.slice(1)}`} on={false} open={open} onClick={() => setOpen((o) => !o)} />
         <button
           type="button"
           className="sort-dir"
