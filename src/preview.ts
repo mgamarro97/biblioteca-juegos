@@ -220,13 +220,14 @@ const SAMPLE: State = {
       earlyAccess: true,
       deal: { url: null, retail: "14.99", keyshop: null, histRetail: "14.99", histKeyshop: null, currency: "EUR" },
     },
-    // Deseados que salen pronto, para ver «Próximos lanzamientos» del panel de inicio.
-    futureWish("juego", "demo-fable", "Aventura de ejemplo", 6),
     // Aún no ha salido y ya está rebajado: franja con la fecha también en las ofertas del inicio.
     {
-      ...futureWish("juego", "demo-orbit", "Órbita Lejana", 23),
+      ...futureWish("juego", "demo-reserva", "Reserva Estelar", 45),
       deal: { url: null, retail: "35.99", keyshop: null, histRetail: "35.99", histKeyshop: null, currency: "EUR" },
     },
+    // Deseados que salen pronto, para ver «Próximos lanzamientos» del panel de inicio.
+    futureWish("juego", "demo-fable", "Aventura de ejemplo", 6),
+    futureWish("juego", "demo-orbit", "Órbita Lejana", 23),
     futureWish("serie", "demo-serie", "Serie de estreno", 12),
     futureWish("pelicula", "demo-peli", "Película de estreno", 17),
     futureWish("juego", "demo-lejos", "Secuela muy esperada", 140),
