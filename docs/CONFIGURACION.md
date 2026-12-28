@@ -438,6 +438,8 @@ de juegos, series y películas. El tráiler se elige en este orden:
 
 El **Copilot** es una ventana que flota abajo a la derecha, sobre cualquier pantalla; **Ctrl+K** la abre y la cierra y
 **Esc** la minimiza. Arriba, el reloj abre las conversaciones anteriores y el **+** empieza de cero.
+Con la **flecha arriba** recuperas tus mensajes de esa conversación para repetirlos o cambiarlos, y con la **flecha abajo**
+vuelves a lo que estabas escribiendo.
 Minimizado es un botón redondo en la misma esquina: su aro gira mientras piensa y al lado sale la respuesta. Es el
 mismo en toda la app: puedes hablarle de una serie mientras miras juegos, o de varias cosas a la vez («he visto Dune y me
 he pasado Celeste»). La categoría la saca de lo que escribes; si no queda claro (un título que es juego y serie), se fija

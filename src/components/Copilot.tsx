@@ -1,4 +1,4 @@
-import { FormEvent, useEffect, useRef, useState } from "react";
+import { FormEvent, KeyboardEvent as ReactKeyboardEvent, useEffect, useRef, useState } from "react";
 import {
   api,
   AssistantAction,
@@ -29,6 +29,7 @@ import {
   Turn,
 } from "../copilot";
 import { useConversation } from "../hooks/useConversation";
+import { Recall, recallable, recalled, step } from "../recall";
 import ChatPast from "./ChatPast";
 import CopilotAction from "./CopilotAction";
 import CopilotButton from "./CopilotButton";
@@ -75,6 +76,7 @@ export default function Copilot({ view, inSettings, games, wishes, onChanged }: 
   const [pulling, setPulling] = useState(false);
   const field = useRef<HTMLTextAreaElement>(null);
   const end = useRef<HTMLDivElement>(null);
+  const recall = useRef<Recall | null>(null);
   // Solo coge el foco al abrirlo tú: ni al arrancar la app ni al llegar una respuesta mientras escribes en otro sitio.
   const wantsFocus = useRef(false);
   // Con algo en marcha no se cambia de conversación: el resultado acabaría en la que no es.
@@ -179,6 +181,23 @@ export default function Copilot({ view, inSettings, games, wishes, onChanged }: 
   const submit = (e: FormEvent) => {
     e.preventDefault();
     void send(input);
+  };
+
+  /** Flechas arriba y abajo: tus mensajes de esta conversación. True si han cambiado el texto. */
+  const recallWith = (e: ReactKeyboardEvent<HTMLTextAreaElement>): boolean => {
+    if (e.key !== "ArrowUp" && e.key !== "ArrowDown") return false;
+    if (e.shiftKey || e.ctrlKey || e.altKey || e.metaKey || e.nativeEvent.isComposing) return false;
+    const el = e.currentTarget;
+    if (el.selectionStart !== el.selectionEnd) return false;
+    const sent = recallable(turns.map((t) => t.message));
+    // En un texto de varias líneas las flechas mueven el cursor, salvo recién recuperado (cursor al final).
+    const oneLine = el.scrollHeight < 2 * parseFloat(getComputedStyle(el).lineHeight);
+    if (!oneLine && !(recalled(sent, recall.current, input) && el.selectionEnd === input.length)) return false;
+    const next = step(sent, recall.current, input, e.key === "ArrowUp" ? -1 : 1);
+    if (!next) return false;
+    recall.current = next.now;
+    setInput(next.text);
+    return true;
   };
 
   /** Con todo decidido: añadir y cambiar se aplican directamente; borrar y fusionar esperan confirmación. */
@@ -472,6 +491,8 @@ export default function Copilot({ view, inSettings, games, wishes, onChanged }: 
               void send(input);
             } else if (e.key === "Escape") {
               setOpen(false);
+            } else if (recallWith(e)) {
+              e.preventDefault();
             }
           }}
         />

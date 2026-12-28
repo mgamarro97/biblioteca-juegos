@@ -31,6 +31,7 @@ Lo que ha ido cambiando en Media Tracker, de lo más nuevo a lo más antiguo.
 - El chat ya no enseña el nombre del modelo de IA.
 - Con el chat **minimizado** queda un botón redondo abajo a la derecha: su aro gira mientras piensa y te enseña la respuesta al lado, sin abrirlo.
 - El chat abierto es ahora una **ventana flotante** que sale de su botón redondo, con el mismo aro de colores: ya no encoge la pantalla. Las recomendaciones y los cambios salen en **tarjetas con su portada**, y las conversaciones anteriores y empezar de cero son iconos arriba.
+- En el Copilot, la **flecha arriba** recupera los mensajes que ya has escrito en esa conversación, para repetirlos o cambiarlos. Con la flecha abajo vuelves a lo que tenías a medias.
 
 ### Panel de inicio
 - **Nueva pantalla de inicio** con lo que tienes entre manos: juegos en curso, capítulos por ver, series «Al día» y deseados en su precio más bajo.
