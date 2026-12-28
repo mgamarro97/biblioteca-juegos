@@ -458,7 +458,7 @@ fn prompt(
          Campos (deja 0, -1 o \"\" en lo que no diga):\n\
          - title: el título tal cual está en la lista si ya existe; si es nuevo, su nombre oficial completo.\n\
          - status: uno de estos valores, o \"\". Dedúcelo también de cómo lo cuenta aunque no diga el estado \
-         («me lo pasé», «lo terminé», «lo vi» = completado; «voy por», «estoy con» = jugando; «lo dejé» = abandonado; \
+         («me lo pasé», «lo terminé», «lo vi», «he jugado a X» = completado; «voy por», «estoy con» = jugando; «lo dejé» = abandonado; \
          «quiero jugar», «quiero ver», «apunta» = sin_empezar):\n",
     );
     for k in kinds::ALL {
@@ -468,8 +468,11 @@ fn prompt(
         }
     }
     p.push_str(
-        "- Si cuenta que ha visto o terminado algo («he visto X», «anoche vi X», «acabé X»), pon siempre status \
-         completado, aunque ya esté en la lista como pendiente o en curso: con update si está y con add si no. \
+        "- Si cuenta que ha jugado, visto o terminado algo («he jugado a X», «he visto X», «anoche vi X», «acabé X»), \
+         pon siempre status completado, nunca sin_empezar, aunque ya esté en la lista como pendiente o en curso: con \
+         update si está y con add si no. Guarda también el año y la consola si los dice: «he jugado a Okami en PS2 en \
+         2008» = completado, completed_year 2008, console PS2. Si solo dice cuántas horas lleva («he jugado 3 horas a \
+         X»), es jugando. \
          Si solo ha visto un capítulo suelto, es jugando con su season / episode; si ha visto temporadas enteras \
          pero no toda la serie, es jugando con seasons_seen.\n\
          - completed_year: año en que lo vio o terminó, calculado desde la fecha de hoy («hoy», «anoche», «acabo de», \
@@ -613,9 +616,10 @@ pub async fn interpret(
             schema,
         )
         .await?;
-    let raw: RawPlan = serde_json::from_str(text.trim()).unwrap_or(RawPlan {
+    let mut raw: RawPlan = serde_json::from_str(text.trim()).unwrap_or(RawPlan {
         actions: Vec::new(),
     });
+    keep_what_was_told(message, &mut raw.actions, this_year);
     let mut out = Vec::new();
     for a in raw.actions {
         let request = a.request.trim().to_owned();
@@ -1620,6 +1624,162 @@ fn text(s: &str) -> Option<String> {
     Some(s.trim().to_owned()).filter(|s| !s.is_empty())
 }
 
+/// Formas de llamar a cada consola, con el nombre que usa la app. Las más largas van antes, para que
+/// «switch 2» no se quede en «switch».
+const CONSOLE_NAMES: &[(&str, &str)] = &[
+    ("nintendo switch 2", "Switch 2"),
+    ("switch 2", "Switch 2"),
+    ("nintendo switch", "Switch"),
+    ("switch", "Switch"),
+    ("playstation 5", "PS5"),
+    ("play 5", "PS5"),
+    ("ps5", "PS5"),
+    ("playstation 4", "PS4"),
+    ("play 4", "PS4"),
+    ("ps4", "PS4"),
+    ("playstation 3", "PS3"),
+    ("play 3", "PS3"),
+    ("ps3", "PS3"),
+    ("playstation 2", "PS2"),
+    ("play 2", "PS2"),
+    ("ps2", "PS2"),
+    ("playstation 1", "PS1"),
+    ("play 1", "PS1"),
+    ("ps1", "PS1"),
+    ("psx", "PS1"),
+    ("psp", "PSP"),
+    ("ps vita", "PS Vita"),
+    ("vita", "PS Vita"),
+    ("xbox 360", "Xbox 360"),
+    ("xbox one", "Xbox One"),
+    ("xbox series x", "Xbox Series"),
+    ("xbox series s", "Xbox Series"),
+    ("xbox series", "Xbox Series"),
+    ("xbox", "Xbox"),
+    ("game boy advance", "GBA"),
+    ("gameboy advance", "GBA"),
+    ("gba", "GBA"),
+    ("nintendo 3ds", "3DS"),
+    ("3ds", "3DS"),
+    ("nintendo ds", "NDS"),
+    ("nds", "NDS"),
+    ("ds", "NDS"),
+    ("nintendo gamecube", "GameCube"),
+    ("gamecube", "GameCube"),
+    ("game cube", "GameCube"),
+    ("wii u", "Wii U"),
+    ("wii", "Wii"),
+    ("android", "Android"),
+    ("ordenador", "PC"),
+    ("steam", "PC"),
+    ("epic", "PC"),
+    ("pc", "PC"),
+];
+
+/// Nombre de la app para una consola escrita de cualquier forma («la play 5» es PS5).
+fn console_name(said: &str) -> Option<&'static str> {
+    let said = plain_words(said);
+    CONSOLE_NAMES
+        .iter()
+        .find(|(n, _)| *n == said)
+        .map(|(_, app)| *app)
+}
+
+/// Texto en minúsculas, sin acentos ni signos y con un solo espacio entre palabras.
+fn plain_words(s: &str) -> String {
+    use unicode_normalization::UnicodeNormalization;
+    s.nfd()
+        .filter(|c| !unicode_normalization::char::is_combining_mark(*c))
+        .map(|c| if c.is_alphanumeric() { c } else { ' ' })
+        .collect::<String>()
+        .to_lowercase()
+        .split_whitespace()
+        .collect::<Vec<_>>()
+        .join(" ")
+}
+
+/// «He jugado a X», «he visto X»… sin nada que lo matice («no lo he visto», «quiero», «sigo»…). Ante
+/// la duda, false: manda lo que haya entendido el modelo.
+fn told_as_done(message: &str, actions: &[RawAction]) -> bool {
+    // Sin los títulos: «No Man's Sky» o «Sin City» no niegan nada.
+    let mut msg = plain_words(message);
+    for a in actions {
+        let title = plain_words(&a.title);
+        if !title.is_empty() {
+            msg = msg.replace(&title, " ");
+        }
+    }
+    let has = |re: &str| regex_lite::Regex::new(re).expect("regex").is_match(&msg);
+    !message.contains('?')
+        && has(
+            r"\b(he|hemos) (vuelto a )?(jugado|jugar|visto|ver|terminado|acabado|completado|pasado|pasarme)\b|\b(vi|jugue|termine|acabe|me pase)\b",
+        )
+        && !has(
+            r"\b(no|nunca|sin|quiero|quisiera|pendientes?|apunta|deseados|comprar|oferta|recomienda|recomiendame|trailer|portada|ficha|sigo|estoy|voy|empezado|empece|deje|dejado|abandone|abandonado|pausa|medias|visto que|vi que|poco|capitulos?|temporadas?|episodios?)\b",
+        )
+}
+
+/// Los modelos pequeños a veces apuntan como pendiente algo que se cuenta como ya jugado o visto, o se
+/// dejan el año o la consola. Lo que el mensaje dice con todas las letras no se puede perder.
+fn keep_what_was_told(message: &str, actions: &mut [RawAction], this_year: i64) {
+    if !told_as_done(message, actions) {
+        return;
+    }
+    let msg = plain_words(message);
+    // Con varios títulos no se sabe de cuál es cada dato: ahí solo cuenta lo que diga el modelo.
+    if let [a] = actions
+        && matches!(a.action.as_str(), "add" | "update")
+    {
+        let title = plain_words(&a.title);
+        let rest = if title.is_empty() {
+            msg
+        } else {
+            msg.replacen(&title, " ", 1)
+        };
+        if a.completed_year == 0 {
+            a.completed_year =
+                regex_lite::Regex::new(r"\b(?:en|en el|en el ano|el ano|del) (\d{4})\b")
+                    .expect("regex")
+                    .captures(&rest)
+                    .and_then(|c| c[1].parse().ok())
+                    .filter(|y| (1970..=this_year).contains(y))
+                    .unwrap_or(0);
+        }
+        if a.console.trim().is_empty() && a.kind == kinds::GAME {
+            let said = format!(" {rest} ");
+            if let Some((_, app)) = CONSOLE_NAMES.iter().find(|(n, _)| {
+                ["en", "en la", "en el", "en mi", "para", "de", "de la"]
+                    .iter()
+                    .any(|before| said.contains(&format!(" {before} {n} ")))
+            }) {
+                a.console = (*app).to_owned();
+            }
+        }
+    }
+    for a in actions {
+        // Corregir la ficha no es contar que se ha visto.
+        let fixing = a.refetch
+            || a.early_access >= 0
+            || [&a.new_title, &a.release_date, &a.trailer_url]
+                .iter()
+                .any(|s| !s.trim().is_empty());
+        if !matches!(a.action.as_str(), "add" | "update") || fixing || !a.seasons_seen.is_empty() {
+            continue;
+        }
+        let year = a.completed_year;
+        let unfinished = a.season > 0 || a.episode > 0 || (a.hours > 0.0 && year == 0);
+        match a.status.as_str() {
+            "" | "sin_empezar" if unfinished => a.status = "jugando".into(),
+            "" | "sin_empezar" => a.status = "completado".into(),
+            // «He jugado a X en 2019»: aquello ya acabó, no está en curso ahora.
+            "jugando" if !unfinished && (1970..this_year).contains(&year) => {
+                a.status = "completado".into()
+            }
+            _ => {}
+        }
+    }
+}
+
 fn fields_of(a: &RawAction, kind: &str) -> Fields {
     let valid_status = statuses(kind).iter().any(|(s, _)| *s == a.status);
     Fields {
@@ -1629,7 +1789,7 @@ fn fields_of(a: &RawAction, kind: &str) -> Fields {
             .then_some(a.completed_year),
         year_guessed: false,
         hours: (a.hours >= 0.0 && kind == kinds::GAME).then_some(a.hours),
-        console: text(&a.console),
+        console: text(&a.console).map(|c| console_name(&c).map(str::to_owned).unwrap_or(c)),
         season: (a.season > 0 && kind == kinds::SERIES).then_some(a.season),
         episode: (a.episode > 0 && kind == kinds::SERIES).then_some(a.episode),
         seasons_seen: if kind == kinds::SERIES {
@@ -1846,8 +2006,11 @@ fn resolve(kind: &str, mut a: RawAction, library: &[GameView], this_year: i64) -
     // «He visto X» sin tener X: se añade como vista en lugar de fallar por no encontrarla.
     if a.action == "update"
         && current.is_none()
-        && kind != kinds::GAME
         && finished(fields.status.as_deref())
+        // Si está en otra categoría, `resolve_any` dice en cuál en vez de duplicarla.
+        && !library
+            .iter()
+            .any(|g| g.kind != kind && normalize_title(&g.title) == normalize_title(&title))
     {
         a.action = "add".into();
     }
@@ -2863,6 +3026,120 @@ mod tests {
         assert_eq!(year("jugando"), Some(2026));
         // Ya terminado: repetir que lo está no le cambia el año.
         assert_eq!(year("completado"), None);
+    }
+
+    #[test]
+    fn played_or_watched_is_never_pending() {
+        // (estado, año, consola) que quedan cuando el modelo se equivoca y dice `status`.
+        let told = |kind: &str, message: &str, title: &str, status: &str| {
+            let mut a = raw_of(kind, "add", title);
+            a.status = status.into();
+            let mut actions = vec![a];
+            keep_what_was_told(message, &mut actions, 2026);
+            let r = resolve_any(actions.remove(0), &View::default(), &lib(), &[], 2026);
+            (
+                r.fields.status.unwrap_or_default(),
+                r.fields.completed_year,
+                r.fields.console,
+            )
+        };
+        let is = |s: &str, y: Option<i64>, c: Option<&str>| (s.to_owned(), y, c.map(String::from));
+        for status in ["sin_empezar", "", "jugando"] {
+            assert_eq!(
+                told(
+                    "juego",
+                    "He jugado a Okami en 2008 en la PS2",
+                    "Okami",
+                    status
+                ),
+                is("completado", Some(2008), Some("PS2"))
+            );
+        }
+        assert_eq!(
+            told(
+                "juego",
+                "he jugado a Astro Bot en la play 5",
+                "Astro Bot",
+                "sin_empezar"
+            ),
+            is("completado", Some(2026), Some("PS5"))
+        );
+        assert_eq!(
+            told(
+                "pelicula",
+                "He visto Blade Runner 2049 en 2017",
+                "Blade Runner 2049",
+                ""
+            ),
+            is("completado", Some(2017), None)
+        );
+        // El número del título no es el año en que la vio.
+        assert_eq!(
+            told(
+                "pelicula",
+                "He visto Blade Runner 2049",
+                "Blade Runner 2049",
+                ""
+            ),
+            is("completado", Some(2026), None)
+        );
+        assert_eq!(
+            told(
+                "juego",
+                "he jugado a Mario Kart Wii en 2010",
+                "Mario Kart Wii",
+                ""
+            ),
+            is("completado", Some(2010), None)
+        );
+        // Un «no» que es del título no niega nada.
+        assert_eq!(
+            told(
+                "juego",
+                "he jugado a No Man's Sky en 2020 en PC",
+                "No Man's Sky",
+                ""
+            ),
+            is("completado", Some(2020), Some("PC"))
+        );
+        // Lo que no está contado como hecho se queda como lo entienda el modelo.
+        for message in [
+            "aún no he visto Akira, apúntala",
+            "quiero ver Akira, he visto el tráiler",
+            "añade Akira",
+        ] {
+            assert_eq!(
+                told("pelicula", message, "Akira", "sin_empezar"),
+                is("sin_empezar", None, None),
+                "{message}"
+            );
+        }
+        // Solo horas: está en ello.
+        let mut a = raw_of("juego", "add", "Okami");
+        a.hours = 3.0;
+        let mut actions = vec![a];
+        keep_what_was_told("he jugado 3 horas a Okami", &mut actions, 2026);
+        assert_eq!(actions[0].status, "jugando");
+        // Corregir la ficha no la da por vista.
+        let mut a = raw_of("juego", "update", "Tetris");
+        a.refetch = true;
+        let mut actions = vec![a];
+        keep_what_was_told("he visto Tetris con otra imagen", &mut actions, 2026);
+        assert_eq!(actions[0].status, "");
+    }
+
+    #[test]
+    fn played_but_missing_is_added_with_its_console() {
+        let mut a = raw_of("juego", "update", "Okami");
+        a.status = "completado".into();
+        a.completed_year = 2008;
+        a.console = "PlayStation 2".into();
+        let r = resolve_any(a, &View::default(), &lib(), &[], 2026);
+        assert_eq!(r.action, "add");
+        assert_eq!(
+            r.summary,
+            "Añadir «Okami»: completado · terminado en 2008 · PS2"
+        );
     }
 
     #[test]
