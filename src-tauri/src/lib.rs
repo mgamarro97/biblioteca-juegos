@@ -3206,7 +3206,7 @@ async fn run_alert_check(state: &AppState) -> AppResult<Vec<alerts::NewAlert>> {
         due.sort_by_key(|(at, _)| *at);
         for (_, g) in due.into_iter().take(2) {
             let year = g.meta.as_ref().and_then(|m| m.release_year);
-            let _ = update_announced(
+            let failed = update_announced(
                 state,
                 &g.platform,
                 &g.external_id,
@@ -3214,7 +3214,20 @@ async fn run_alert_check(state: &AppState) -> AppResult<Vec<alerts::NewAlert>> {
                 year,
                 episodes::ANNOUNCE_SEARCH_SECS,
             )
-            .await;
+            .await
+            .is_err();
+            // Si falla (cuota de Gemini, sin red…) se reintenta en un día, no en cada comprobación.
+            // Se conserva lo encontrado antes.
+            if failed {
+                let mut retry = state
+                    .db
+                    .announce_search(&g.platform, &g.external_id)?
+                    .unwrap_or_default();
+                retry.checked_at = now - episodes::ANNOUNCE_SEARCH_SECS + 86_400;
+                let _ = state
+                    .db
+                    .set_announce_search(&g.platform, &g.external_id, &retry);
+            }
         }
     }
     // Guías sacadas de una búsqueda web cuyo capítulo o temporada anunciada ya debería haber salido:
