@@ -126,6 +126,19 @@ function isOnlyPlanned(g: Game, log: YearLog[], s: SeasonYear): boolean {
   return !!otherYear || !reached;
 }
 
+/** Una serie abandonada se dejó el último año en que se vio algo de ella; los anteriores se quedan como estaban. */
+function markDropped(entries: YearEntry[], top: Map<YearEntry, number>) {
+  // Las hojas del Excel de años que no han llegado no cuentan como vistas.
+  const seen = entries.filter((e) => e.year <= new Date().getFullYear());
+  const year = Math.max(...seen.map((e) => e.year));
+  const last = seen.filter((e) => e.year === year);
+  if (!last.length || last.some((e) => e.status === "abandonado")) return;
+  // Con varias filas ese año, la que quedó a medias o, si no hay, la de la temporada más alta.
+  const open = last.filter((e) => !isDone(e.status));
+  const rows = open.length ? open : last;
+  rows.reduce((a, b) => (top.get(b)! > top.get(a)! ? b : a)).status = "abandonado";
+}
+
 function seriesEntries(g: Game, log: YearLog[], entry: MakeEntry): YearEntry[] {
   const seen = new Map<number, Set<number>>();
   const years = g.seasonYears ?? [];
@@ -134,6 +147,13 @@ function seriesEntries(g: Game, log: YearLog[], entry: MakeEntry): YearEntry[] {
     seen.set(s.year, (seen.get(s.year) ?? new Set()).add(s.season));
   }
   const out: YearEntry[] = [];
+  /** Última temporada de cada fila, para saber en cuál se dejó. */
+  const top = new Map<YearEntry, number>();
+  const add = (year: number, status: Status, list: number[], extra: Partial<YearEntry> = {}) => {
+    const e = entry(year, status, { seasons: seasonNames(list), ...extra });
+    top.set(e, Math.max(0, ...list));
+    out.push(e);
+  };
   for (const l of log.filter((x) => isShown(x.status))) {
     const own = seen.get(l.year) ?? new Set<number>();
     let { seasons, status } = l;
@@ -151,11 +171,12 @@ function seriesEntries(g: Game, log: YearLog[], entry: MakeEntry): YearEntry[] {
       status = "completado";
     }
     seasons.forEach((s) => own.delete(s));
-    out.push(entry(l.year, status, { seasons: seasonNames(seasons), pos: l.pos }));
+    add(l.year, status, seasons, { pos: l.pos });
   }
   for (const [year, rest] of seen) {
-    if (rest.size) out.push(entry(year, "completado", { seasons: seasonNames([...rest]) }));
+    if (rest.size) add(year, "completado", [...rest]);
   }
+  if (g.status === "abandonado") markDropped(out, top);
   return out;
 }
 
