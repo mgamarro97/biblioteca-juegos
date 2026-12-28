@@ -31,34 +31,39 @@ function Estado($n) {
 function Ventana { $a=(Apps)[0]; [W]::Find($a.Id,'Media Tracker') }
 function Tapar { Start-Process notepad; Start-Sleep 3 }
 
-gh release download "v$Vieja" -p '*-setup.exe' -O vieja-setup.exe
-Start-Process .\vieja-setup.exe '/S' -Wait
-Get-ChildItem "$env:LOCALAPPDATA\Media Tracker" | Out-String
-$env:WEBVIEW2_ADDITIONAL_BROWSER_ARGUMENTS = '--remote-debugging-port=9222'
-1..4 | ForEach-Object { Start-Process $exe }; Start-Sleep 12; Estado '08-cuatro-a-la-vez'
 
-# Actualización de verdad: el mismo comando que lanza el botón «Instalar y reiniciar».
-Add-Type -AssemblyName UIAutomationClient, UIAutomationTypes
-$raiz=[Windows.Automation.AutomationElement]::FromHandle((Ventana))
-$tipo=New-Object Windows.Automation.PropertyCondition ([Windows.Automation.AutomationElement]::ControlTypeProperty),([Windows.Automation.ControlType]::Button)
-$boton=$null
-foreach ($k in 1..12) {
-  $todos=@($raiz.FindAll('Descendants',$tipo))
-  $boton=$todos | Where-Object { $_.Current.Name -match 'Instalar|Actualizar ahora|reiniciar' } | Select-Object -First 1
-  if ($boton) { break }; Start-Sleep 2
+# Espera al instalador que compila el otro flujo para este mismo commit.
+$run=$null
+foreach ($k in 1..120) {
+  $run=gh api "repos/$env:GITHUB_REPOSITORY/actions/runs?head_sha=$env:GITHUB_SHA" --jq '.workflow_runs[]|select(.path|endswith("windows.yml"))|"\(.id) \(.status) \(.conclusion)"'
+  if ($run -match 'completed') { break }; Start-Sleep 15
 }
-"botones: $(($todos | ForEach-Object { $_.Current.Name }) -join ' | ')"
-if (-not $boton) { throw 'No encuentro el boton de actualizar' }
-"pulso: $($boton.Current.Name)"
-$t0=Get-Date
-$boton.GetCurrentPattern([Windows.Automation.InvokePattern]::Pattern).Invoke()
-$ant=''; $reintento=$false
-while (((Get-Date)-$t0).TotalSeconds -lt 45) {
-  $i=@(Get-Process | Where-Object Name -like 'media-tracker-*setup*')
-  $f=[W]::GetForegroundWindow()
-  $s="app=[$((Apps | ForEach-Object { "$($_.Id) v$($_.FileVersion)" }) -join ', ')] instalador=$($i.Count) delante='$([W]::T($f))'"
-  if ($s -ne $ant) { "{0,6:n1}s {1}" -f ((Get-Date)-$t0).TotalSeconds,$s; $ant=$s; Foto ("act-{0:000.0}" -f ((Get-Date)-$t0).TotalSeconds) }
-  Start-Sleep -Milliseconds 100
+"compilacion: $run"
+if ($run -notmatch 'success') { throw 'La compilacion ha fallado' }
+gh run download ($run -split ' ')[0] -n instalador-windows -D nuevo
+$nuevo=(Get-ChildItem nuevo -Recurse -Filter '*-setup.exe')[0]
+$vNueva=[regex]::Match($nuevo.Name,'\d+\.\d+\.\d+').Value
+gh release download "v$Vieja" -p '*-setup.exe' -O vieja-setup.exe
+gh release download v0.3.341 -p '*-setup.exe' -O "$env:TEMP\media-tracker-0.3.341-1-setup.exe"
+Copy-Item $nuevo.FullName "$env:TEMP\media-tracker-$vNueva-1-setup.exe"
+function Actualiza($v, $extra) {
+  (Apps) | Stop-Process; Start-Sleep 2
+  Start-Process .\vieja-setup.exe '/S' -Wait
+  Start-Process $exe; Start-Sleep 8; Tapar; Estado "$v-antes"
+  $t0=Get-Date; $ant=''; $abierta=$false
+  Start-Process "$env:TEMP\media-tracker-$v-1-setup.exe" '/P','/UPDATE','/ABRIR'
+  (Apps) | Stop-Process
+  while (((Get-Date)-$t0).TotalSeconds -lt 15) {
+    $i=@(Get-Process | Where-Object Name -like 'media-tracker-*setup*')
+    $a=Apps; $vis=@($a | Where-Object { $h=[W]::Find($_.Id,'Media Tracker'); $h -ne 0 -and [W]::IsWindowVisible($h) }).Count
+    if ($extra -and -not $abierta -and $a.Count) { Start-Process $exe; $abierta=$true }
+    $s="procesos=$($a.Count) ventanas=$vis instalador=$($i.Count) delante='$([W]::T([W]::GetForegroundWindow()))'"
+    if ($s -ne $ant) { "{0,6:n1}s {1}" -f ((Get-Date)-$t0).TotalSeconds,$s; $ant=$s }
+    Start-Sleep -Milliseconds 50
+  }
+  Estado "$v-despues"
 }
-Estado '09-actualizada'
-Start-Process $exe; Start-Sleep 4; Estado '10-reabierta-tras-actualizar'
+"--- Como estaba"; Actualiza '0.3.341' $false
+"--- Con el arreglo"; Actualiza $vNueva $false
+"--- Con el arreglo y abriendola a la vez"; Actualiza $vNueva $true
+Start-Process $exe; Start-Sleep 3; Estado 'reabierta'
