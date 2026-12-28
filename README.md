@@ -16,7 +16,7 @@ No lanza ni instala juegos. Todo se guarda en local, en una base SQLite dentro d
 
 **Biblioteca**
 - Juegos, series y películas en una sola app, con un selector para cambiar de categoría.
-- Juegos de **Steam**, **Epic Games**, **PlayStation**, **Xbox**, **Nintendo Switch**, **EA App** y **Ubisoft Connect** con sus horas (un decimal). Si un juego está en varias tiendas sale una vez, con las horas sumadas y el desglose en la ficha, más los de tu **Excel** de seguimiento y los que añadas a mano con el botón **+**.
+- Juegos de **Steam**, **Epic Games**, **PlayStation**, **Xbox**, **Nintendo Switch**, **EA App**, **Ubisoft Connect**, **GOG** y **Battle.net** con sus horas (Battle.net no las da) (un decimal). Si un juego está en varias tiendas sale una vez, con las horas sumadas y el desglose en la ficha, más los de tu **Excel** de seguimiento y los que añadas a mano con el botón **+**.
 - Estado, consola y horas manuales en cada ficha, con
   la nota junto al título: la media de IGDB y el **% de reseñas positivas de Steam** en juegos; la de **IMDb** en series
   y películas (la de TMDB si IMDb no la tiene), con cuánta gente ha votado.
@@ -110,12 +110,12 @@ No lanza ni instala juegos. Todo se guarda en local, en una base SQLite dentro d
 | Nintendo Switch | ✅ | ✅ | — |
 | EA App | ✅ | ✅ | — |
 | Ubisoft Connect | ✅ (juegos de PC) | solo en los juegos que las guardan | — |
+| GOG | ✅ | ✅ (las que apunta GOG Galaxy) | — |
+| Battle.net | ✅ | — (Blizzard no las da) | — |
 | Excel de seguimiento | ✅ | ✅ | — |
 | Deseados propios | — | — | ✅ (cualquier consola) |
 | Series y películas | ✅ (Excel o a mano) | — | ✅ (a mano) |
 | Precios de gg.deals | — | — | ✅ (juegos de PC) |
-| GOG | pendiente | pendiente (vía GOG Galaxy) | pendiente |
-| EA App | pendiente | por confirmar | por confirmar |
 
 ## Configuración
 
@@ -181,6 +181,14 @@ página, inicias sesión y se cierra sola. Pasos en la
 - **Ubisoft Connect**: juegos de PC de la cuenta. Las horas solo llegan en los juegos que las guardan en sus
   estadísticas; en el resto se pueden poner a mano.
 
+## GOG y Battle.net
+
+Se conectan igual, en **Ajustes → Integraciones** con **Conectar con GOG** o **Conectar con Battle.net**, y tampoco
+usan una API pública. Pasos en la [guía de configuración](docs/CONFIGURACION.md#2e-gog-y-battlenet).
+
+- **GOG**: juegos de la cuenta, portadas y las horas que apunta GOG Galaxy.
+- **Battle.net**: juegos de la cuenta de Blizzard, también los clásicos. Blizzard no da las horas: se ponen a mano.
+
 Cuando el mismo juego está en varias tiendas (sin contar el Excel), la biblioteca lo muestra una sola vez con la
 suma de horas, la última vez jugado más reciente y el desglose por tienda en la ficha.
 
@@ -235,7 +243,8 @@ src-tauri/src/
   psn.rs, xbox.rs,   conectores de PlayStation, Xbox y Nintendo Switch
   nintendo.rs
   ea.rs, ubisoft.rs  conectores de EA App y Ubisoft Connect
-  login_window.rs    ventana de inicio de sesión de EA y Ubisoft
+  gog.rs, battlenet.rs  conectores de GOG y Battle.net
+  login_window.rs    ventana de inicio de sesión de EA, Ubisoft, GOG y Battle.net
   seasons.rs         en qué año se vio cada temporada de una serie
   sources.rs         junta un juego que está en varias tiendas y suma sus horas
   igdb.rs, tmdb.rs   fichas y portadas de juegos, series y películas

@@ -3,6 +3,7 @@ mod alerts;
 mod assistant;
 mod autosync;
 mod backup;
+mod battlenet;
 mod covers;
 mod db;
 mod ea;
@@ -13,6 +14,7 @@ mod game_import;
 mod gemini;
 mod gemini_quota;
 mod ggdeals;
+mod gog;
 mod hltb;
 mod igdb;
 mod import_excel;
@@ -97,6 +99,13 @@ const KEY_UBISOFT_NAME: &str = "ubisoft.name";
 const KEY_UBISOFT_SYNC: &str = "ubisoft.last_sync";
 /// Juegos de Ubisoft sin estadística de tiempo y cuándo se vio (se vuelven a consultar cada semana).
 const KEY_UBISOFT_NO_STATS: &str = "ubisoft.no_stats";
+/// Token de renovación de GOG: cambia en cada sincronización.
+const KEY_GOG_REFRESH: &str = "gog.refresh_token";
+const KEY_GOG_NAME: &str = "gog.username";
+const KEY_GOG_SYNC: &str = "gog.last_sync";
+/// Battle.net conectado. La sesión no se guarda aquí: está en las cookies de su ventana.
+const KEY_BATTLENET_CONNECTED: &str = "battlenet.connected";
+const KEY_BATTLENET_SYNC: &str = "battlenet.last_sync";
 const KEY_IGDB_ID: &str = "igdb.client_id";
 const KEY_RECO_LANGUAGE: &str = "recommend.language";
 const KEY_IGDB_SECRET: &str = "igdb.client_secret";
@@ -138,6 +147,11 @@ struct Settings {
     /// Nombre de la cuenta de Ubisoft conectada.
     ubisoft_account: Option<String>,
     ubisoft_last_sync: Option<i64>,
+    /// Nombre de la cuenta de GOG conectada.
+    gog_account: Option<String>,
+    gog_last_sync: Option<i64>,
+    battlenet_connected: bool,
+    battlenet_last_sync: Option<i64>,
     igdb_configured: bool,
     tmdb_configured: bool,
     /// El modelo puede buscar en la web: dónde ver y tráileres.
@@ -224,6 +238,24 @@ fn get_settings(app: tauri::AppHandle, state: State<'_, AppState>) -> AppResult<
             .db
             .get_setting(KEY_UBISOFT_SYNC)?
             .and_then(|v| v.parse().ok()),
+        gog_account: match state.db.get_setting(KEY_GOG_REFRESH)? {
+            Some(_) => Some(
+                state
+                    .db
+                    .get_setting(KEY_GOG_NAME)?
+                    .unwrap_or_else(|| "GOG".into()),
+            ),
+            None => None,
+        },
+        gog_last_sync: state
+            .db
+            .get_setting(KEY_GOG_SYNC)?
+            .and_then(|v| v.parse().ok()),
+        battlenet_connected: state.db.get_setting(KEY_BATTLENET_CONNECTED)?.is_some(),
+        battlenet_last_sync: state
+            .db
+            .get_setting(KEY_BATTLENET_SYNC)?
+            .and_then(|v| v.parse().ok()),
         igdb_configured: igdb_credentials(&state.db)?.is_some(),
         tmdb_configured: state.db.get_setting(KEY_TMDB)?.is_some(),
         watch_search_configured: search_available(&state.db)?,
@@ -277,6 +309,8 @@ struct SyncResult {
     linked: usize,
     /// No se pudieron leer los logros (por ejemplo, perfil privado).
     achievements_error: Option<String>,
+    /// No se pudieron leer las horas (los juegos sí): se quedan las que había.
+    hours_error: Option<String>,
     /// Juegos marcados como «Completado al 100%» por tener todos los logros.
     completed100: usize,
 }
@@ -321,6 +355,7 @@ async fn sync_steam_now(state: &AppState) -> AppResult<SyncResult> {
         wishlist_error,
         linked,
         achievements_error,
+        hours_error: None,
         completed100,
     })
 }
@@ -493,6 +528,7 @@ async fn sync_epic_now(state: &AppState) -> AppResult<SyncResult> {
         wishlist_error: None,
         linked,
         achievements_error: None,
+        hours_error: None,
         completed100: 0,
     })
 }
@@ -638,6 +674,7 @@ async fn sync_psn_now(state: &AppState) -> AppResult<SyncResult> {
         wishlist_error: None,
         linked,
         achievements_error,
+        hours_error: None,
         completed100,
     })
 }
@@ -711,6 +748,7 @@ async fn sync_nintendo_now(state: &AppState) -> AppResult<SyncResult> {
         wishlist_error: None,
         linked,
         achievements_error: None,
+        hours_error: None,
         completed100: 0,
     })
 }
@@ -830,6 +868,7 @@ async fn sync_xbox_now(state: &AppState) -> AppResult<SyncResult> {
         wishlist_error: None,
         linked,
         achievements_error: None,
+        hours_error: None,
         completed100,
     })
 }
@@ -859,6 +898,7 @@ async fn connect_ea(app: tauri::AppHandle, state: State<'_, AppState>) -> AppRes
                     && ea::token_from_url(u.as_str()).is_some()
             },
             ready: None,
+            silent: false,
         },
     )
     .await?;
@@ -959,6 +999,7 @@ async fn sync_ea_now(state: &AppState) -> AppResult<SyncResult> {
         wishlist_error: None,
         linked,
         achievements_error: None,
+        hours_error: None,
         completed100: 0,
     })
 }
@@ -981,6 +1022,7 @@ async fn connect_ubisoft(app: tauri::AppHandle, state: State<'_, AppState>) -> A
                 ubisoft::is_ready,
                 ubisoft::capture_js(login_window::CAPTURE),
             )),
+            silent: false,
         },
     )
     .await?;
@@ -1065,8 +1107,210 @@ async fn sync_ubisoft_now(state: &AppState) -> AppResult<SyncResult> {
         wishlist_error: None,
         linked,
         achievements_error: None,
+        hours_error: None,
         completed100: 0,
     })
+}
+
+// ---------- GOG ----------
+
+/// Abre la ventana de GOG, espera al inicio de sesión y guarda el token de renovación.
+/// Devuelve el nombre de la cuenta.
+#[tauri::command]
+async fn connect_gog(app: tauri::AppHandle, state: State<'_, AppState>) -> AppResult<String> {
+    let (window, url) = login_window::open(
+        &app,
+        login_window::Login {
+            label: "login-gog",
+            title: "Iniciar sesión en GOG",
+            url: gog::login_url(),
+            scripts: Vec::new(),
+            done: |u| gog::code_from_url(u).is_some(),
+            ready: None,
+            silent: false,
+        },
+    )
+    .await?;
+    let _ = window.destroy();
+    let code = tauri::Url::parse(&url)
+        .ok()
+        .and_then(|u| gog::code_from_url(&u))
+        .ok_or_else(|| AppError::Invalid("GOG no devolvió la sesión".into()))?;
+    let session = gog::login(&state.http, gog::Grant::Code(&code)).await?;
+    state
+        .db
+        .set_setting(KEY_GOG_REFRESH, &session.refresh_token)?;
+    // Si falla el nombre, la sesión ya vale: se vuelve a pedir al sincronizar.
+    match gog::fetch_name(&state.http, &session.access_token).await {
+        Ok(name) => {
+            state.db.set_setting(KEY_GOG_NAME, &name)?;
+            Ok(name)
+        }
+        Err(_) => {
+            state.db.delete_setting(KEY_GOG_NAME)?;
+            Ok("GOG".into())
+        }
+    }
+}
+
+/// Olvida la sesión de GOG. Los juegos ya sincronizados se quedan.
+#[tauri::command]
+async fn disconnect_gog(app: tauri::AppHandle, state: State<'_, AppState>) -> AppResult<()> {
+    for key in [KEY_GOG_REFRESH, KEY_GOG_NAME] {
+        state.db.delete_setting(key)?;
+    }
+    login_window::forget_cookies(&app, "gog.com")
+}
+
+#[tauri::command]
+async fn sync_gog(state: State<'_, AppState>) -> AppResult<SyncResult> {
+    let _sync = state.sync_lock.lock().await;
+    sync_gog_now(&state).await
+}
+
+async fn sync_gog_now(state: &AppState) -> AppResult<SyncResult> {
+    let refresh = state
+        .db
+        .get_setting(KEY_GOG_REFRESH)?
+        .ok_or_else(|| AppError::Invalid("Conecta tu cuenta de GOG en Ajustes".into()))?;
+    let session = forget_on_auth_error(
+        &state.db,
+        KEY_GOG_REFRESH,
+        gog::login(&state.http, gog::Grant::Refresh(&refresh)).await,
+    )?;
+    state
+        .db
+        .set_setting(KEY_GOG_REFRESH, &session.refresh_token)?;
+    let name = gog::fetch_name(&state.http, &session.access_token).await;
+    if let Ok(name) = &name {
+        state.db.set_setting(KEY_GOG_NAME, name)?;
+    }
+    let previous: gog::Playtime = state
+        .db
+        .list_games()?
+        .into_iter()
+        .filter(|g| g.platform == gog::PLATFORM)
+        .map(|g| (g.external_id, (g.playtime_minutes, g.last_played)))
+        .collect();
+    let lib = gog::fetch_games(&state.http, &session, name, &previous).await?;
+    let games = state.db.replace_games(gog::PLATFORM, &lib.games)?;
+    state.db.set_setting(KEY_GOG_SYNC, &db::now().to_string())?;
+    let linked = import_excel::reconcile(&state.db)?;
+    Ok(SyncResult {
+        games,
+        wishlist: 0,
+        wishlist_error: None,
+        linked,
+        achievements_error: None,
+        hours_error: lib.hours_error,
+        completed100: 0,
+    })
+}
+
+// ---------- Battle.net ----------
+
+/// Abre la página de la cuenta de Battle.net (oculta si `silent`) y devuelve lo que manda.
+async fn read_battlenet(app: &tauri::AppHandle, silent: bool) -> AppResult<String> {
+    let js = battlenet::capture_js(login_window::CAPTURE, silent);
+    let (window, url) = login_window::open(
+        app,
+        login_window::Login {
+            label: if silent {
+                "sync-battlenet"
+            } else {
+                "login-battlenet"
+            },
+            title: "Iniciar sesión en Battle.net",
+            url: battlenet::login_url(),
+            scripts: battlenet::pages()
+                .into_iter()
+                .map(|p| (p, js.clone()))
+                .collect(),
+            done: login_window::is_capture,
+            ready: None,
+            silent,
+        },
+    )
+    .await?;
+    let _ = window.destroy();
+    Ok(tauri::Url::parse(&url)
+        .ok()
+        .and_then(|u| {
+            u.query_pairs()
+                .find(|(k, _)| k == "d")
+                .map(|(_, v)| v.into_owned())
+        })
+        .unwrap_or_default())
+}
+
+fn save_battlenet(db: &Db, data: &str) -> AppResult<SyncResult> {
+    let previous: Vec<db::SyncedGame> = db
+        .list_games()?
+        .into_iter()
+        .filter(|g| g.platform == battlenet::PLATFORM)
+        .map(|g| db::SyncedGame {
+            external_id: g.external_id,
+            title: g.title,
+            playtime_minutes: g.playtime_minutes,
+            last_played: g.last_played,
+            cover_url: None,
+        })
+        .collect();
+    let list = battlenet::parse_capture(data, &previous)?;
+    let games = db.replace_games(battlenet::PLATFORM, &list)?;
+    db.set_setting(KEY_BATTLENET_CONNECTED, "1")?;
+    db.set_setting(KEY_BATTLENET_SYNC, &db::now().to_string())?;
+    let linked = import_excel::reconcile(db)?;
+    Ok(SyncResult {
+        games,
+        wishlist: 0,
+        wishlist_error: None,
+        linked,
+        achievements_error: None,
+        hours_error: None,
+        completed100: 0,
+    })
+}
+
+/// Abre la ventana de Battle.net y espera al inicio de sesión. Los juegos llegan en el mismo paso.
+#[tauri::command]
+async fn connect_battlenet(
+    app: tauri::AppHandle,
+    state: State<'_, AppState>,
+) -> AppResult<SyncResult> {
+    let data = read_battlenet(&app, false).await?;
+    let _sync = state.sync_lock.lock().await;
+    save_battlenet(&state.db, &data)
+}
+
+/// Cierra la sesión de Battle.net (sus cookies). Los juegos ya sincronizados se quedan.
+#[tauri::command]
+async fn disconnect_battlenet(app: tauri::AppHandle, state: State<'_, AppState>) -> AppResult<()> {
+    state.db.delete_setting(KEY_BATTLENET_CONNECTED)?;
+    login_window::forget_cookies(&app, battlenet::DOMAIN)
+}
+
+#[tauri::command]
+async fn sync_battlenet(
+    app: tauri::AppHandle,
+    state: State<'_, AppState>,
+) -> AppResult<SyncResult> {
+    let _sync = state.sync_lock.lock().await;
+    sync_battlenet_now(&app, &state).await
+}
+
+async fn sync_battlenet_now(app: &tauri::AppHandle, state: &AppState) -> AppResult<SyncResult> {
+    if state.db.get_setting(KEY_BATTLENET_CONNECTED)?.is_none() {
+        return Err(AppError::Invalid(
+            "Conecta tu cuenta de Battle.net en Ajustes".into(),
+        ));
+    }
+    let data = read_battlenet(app, true).await?;
+    forget_on_auth_error(
+        &state.db,
+        KEY_BATTLENET_CONNECTED,
+        save_battlenet(&state.db, &data),
+    )
 }
 
 #[tauri::command(async)]
@@ -4345,6 +4589,12 @@ pub fn run() {
             connect_ubisoft,
             disconnect_ubisoft,
             sync_ubisoft,
+            connect_gog,
+            disconnect_gog,
+            sync_gog,
+            connect_battlenet,
+            disconnect_battlenet,
+            sync_battlenet,
             set_ai_provider,
             save_gemini_settings,
             list_gemini_models,

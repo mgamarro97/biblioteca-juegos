@@ -63,6 +63,7 @@ export const PLATFORM_LABELS: Record<string, string> = {
   nintendo: "Nintendo",
   ea: "EA",
   ubisoft: "Ubisoft",
+  battlenet: "Battle.net",
   manual: "Excel",
   manual_serie: "Excel",
   manual_pelicula: "Excel",
@@ -625,6 +626,10 @@ export interface Settings {
   eaLastSync: number | null;
   ubisoftAccount: string | null;
   ubisoftLastSync: number | null;
+  gogAccount: string | null;
+  gogLastSync: number | null;
+  battlenetConnected: boolean;
+  battlenetLastSync: number | null;
   igdbConfigured: boolean;
   tmdbConfigured: boolean;
   watchSearchConfigured: boolean;
@@ -907,6 +912,8 @@ export interface SyncResult {
   wishlist: number;
   wishlistError: string | null;
   achievementsError?: string | null;
+  /** No se pudieron leer las horas (los juegos sí). */
+  hoursError?: string | null;
   linked: number;
   /** Juegos marcados como «Completado al 100%» por tener todos los logros o trofeos. */
   completed100?: number;
@@ -1046,6 +1053,14 @@ export const api = {
   connectUbisoft: () => invoke<string>("connect_ubisoft"),
   disconnectUbisoft: () => invoke<void>("disconnect_ubisoft"),
   syncUbisoft: () => invoke<SyncResult>("sync_ubisoft"),
+  /** Abre la ventana de GOG y espera a que inicies sesión. Devuelve el nombre de la cuenta. */
+  connectGog: () => invoke<string>("connect_gog"),
+  disconnectGog: () => invoke<void>("disconnect_gog"),
+  syncGog: () => invoke<SyncResult>("sync_gog"),
+  /** Abre la ventana de Battle.net y espera a que inicies sesión. Los juegos llegan en el mismo paso. */
+  connectBattlenet: () => invoke<SyncResult>("connect_battlenet"),
+  disconnectBattlenet: () => invoke<void>("disconnect_battlenet"),
+  syncBattlenet: () => invoke<SyncResult>("sync_battlenet"),
   listGames: () => invoke<Game[]>("list_games"),
   listGamesAround: (k: Key) => invoke<GamesPatch>("list_games_around", { ...k }),
   listWishlist: () => invoke<Wish[]>("list_wishlist"),

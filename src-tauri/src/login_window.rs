@@ -1,4 +1,4 @@
-//! Ventana de inicio de sesión para tiendas sin código que copiar (EA y Ubisoft).
+//! Ventana de inicio de sesión para tiendas sin código que copiar (EA, Ubisoft, GOG y Battle.net).
 //!
 //! La app abre la página de la tienda en una ventana propia; el usuario inicia sesión ahí y, al
 //! volver a la página final, la app recoge lo que necesita de la dirección. Esas páginas no tienen
@@ -17,6 +17,8 @@ pub const CAPTURE: &str = "https://media-tracker.invalid/captura";
 
 /// Cuánto se espera a que el usuario termine de iniciar sesión.
 const WAIT: Duration = Duration::from_secs(15 * 60);
+/// Lo mismo con la ventana oculta, donde no hay que escribir nada.
+const WAIT_SILENT: Duration = Duration::from_secs(60);
 
 /// Decide si una dirección es la que se espera.
 pub type UrlCheck = fn(&Url) -> bool;
@@ -32,6 +34,8 @@ pub struct Login<'a> {
     /// Dirección que indica que ya se ha iniciado sesión: se corta esa navegación y se ejecuta
     /// `ready_js` en la página que sigue abierta (para sitios cuya página final no existe).
     pub ready: Option<(UrlCheck, String)>,
+    /// Ventana oculta: para volver a leer algo con la sesión que ya está abierta.
+    pub silent: bool,
 }
 
 enum Msg {
@@ -61,12 +65,15 @@ pub async fn open(app: &AppHandle, login: Login<'_>) -> AppResult<(WebviewWindow
         Some((f, js)) => (Some(f), js),
         None => (None, String::new()),
     };
+    let silent = login.silent;
     let nav_tx = tx.clone();
     let scripts = login.scripts;
     let window = WebviewWindowBuilder::new(app, login.label, WebviewUrl::External(url))
         .title(login.title)
         .inner_size(500.0, 760.0)
         .center()
+        .visible(!silent)
+        .skip_taskbar(silent)
         .on_navigation(move |u| {
             if done(u) {
                 let _ = nav_tx.send(Msg::Done(u.to_string()));
@@ -97,7 +104,7 @@ pub async fn open(app: &AppHandle, login: Login<'_>) -> AppResult<(WebviewWindow
             let _ = close_tx.send(Msg::Closed);
         }
     });
-    let deadline = tokio::time::Instant::now() + WAIT;
+    let deadline = tokio::time::Instant::now() + if silent { WAIT_SILENT } else { WAIT };
     loop {
         match tokio::time::timeout_at(deadline, rx.recv()).await {
             Ok(Some(Msg::Done(u))) => return Ok((window, u)),
@@ -112,6 +119,11 @@ pub async fn open(app: &AppHandle, login: Login<'_>) -> AppResult<(WebviewWindow
             }
             Err(_) => {
                 let _ = window.destroy();
+                if silent {
+                    return Err(AppError::Service(
+                        "La página tardó demasiado en contestar. Prueba más tarde".into(),
+                    ));
+                }
                 return Err(AppError::Invalid(
                     "Se acabó el tiempo para iniciar sesión: vuelve a intentarlo".into(),
                 ));
@@ -134,4 +146,40 @@ pub fn cookies(window: &WebviewWindow, url: &str) -> AppResult<String> {
         .map(|c| format!("{}={}", c.name(), c.value()))
         .collect::<Vec<_>>()
         .join("; "))
+}
+
+/// Borra las cookies de un dominio y sus subdominios, para que «Desconectar» cierre la sesión de
+/// verdad y se pueda entrar luego con otra cuenta. Fuera del hilo principal, como `cookies`.
+pub fn forget_cookies(app: &AppHandle, domain: &str) -> AppResult<()> {
+    use tauri::Manager;
+    let Some(main) = app.get_webview_window("main") else {
+        return Ok(());
+    };
+    let fail = |e: tauri::Error| AppError::Invalid(format!("No se pudo cerrar la sesión: {e}"));
+    for c in main.cookies().map_err(fail)? {
+        if c.domain().is_some_and(|d| in_domain(d, domain)) {
+            main.delete_cookie(c).map_err(fail)?;
+        }
+    }
+    Ok(())
+}
+
+fn in_domain(cookie: &str, domain: &str) -> bool {
+    let c = cookie.trim_start_matches('.');
+    c == domain
+        || c.strip_suffix(domain)
+            .is_some_and(|rest| rest.ends_with('.'))
+}
+
+#[cfg(test)]
+mod tests {
+    use super::in_domain;
+
+    #[test]
+    fn matches_only_that_domain() {
+        assert!(in_domain(".battle.net", "battle.net"));
+        assert!(in_domain("account.battle.net", "battle.net"));
+        assert!(!in_domain("otrobattle.net", "battle.net"));
+        assert!(!in_domain("gog.com", "battle.net"));
+    }
 }

@@ -695,6 +695,10 @@ export async function previewInvoke<T>(cmd: string, args: Args = {}): Promise<T>
         eaLastSync: null,
         ubisoftAccount: null,
         ubisoftLastSync: null,
+        gogAccount: null,
+        gogLastSync: null,
+        battlenetConnected: false,
+        battlenetLastSync: null,
         igdbConfigured: false,
         tmdbConfigured: true,
         watchSearchConfigured: false,
@@ -840,6 +844,14 @@ export async function previewInvoke<T>(cmd: string, args: Args = {}): Promise<T>
     case "sync_ea":
     case "sync_ubisoft":
       return onlyInApp("Sincronizar EA y Ubisoft");
+    case "connect_gog":
+    case "connect_battlenet":
+      return onlyInApp("Conectar GOG y Battle.net");
+    case "disconnect_gog":
+    case "disconnect_battlenet":
+    case "sync_gog":
+    case "sync_battlenet":
+      return onlyInApp("Sincronizar GOG y Battle.net");
     case "disconnect_psn":
     case "disconnect_nintendo":
     case "disconnect_xbox":

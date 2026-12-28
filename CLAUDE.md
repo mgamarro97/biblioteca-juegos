@@ -63,6 +63,7 @@ src-tauri/src/             Rust (Tauri 2, rusqlite, reqwest + rustls, tokio)
   game_import.rs           juegos de golpe desde el Excel, a partir de year_log (qué cambia: src/excelGames.ts)
   season_import.rs         temporadas vistas de golpe desde el Excel (solo filas con color)
   steam.rs epic.rs psn.rs xbox.rs nintendo.rs   conectores de tiendas
+  ea.rs ubisoft.rs gog.rs battlenet.rs   tiendas que se conectan con una ventana (login_window.rs); Battle.net se relee en una oculta
   igdb.rs tmdb.rs          fichas y portadas
   ggdeals.rs               precios de deseados
   scores.rs                nota de IMDb (fichero semanal en la caché) y % de reseñas de Steam (tabla scores); en la interfaz, ratingOf()

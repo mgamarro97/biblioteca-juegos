@@ -317,13 +317,19 @@ export default function SettingsView({ onChanged, onError, knownUpdate = null, f
       return "Epic desconectado. Los juegos que ya tenías se quedan en la biblioteca.";
     });
 
-  const storeSync = (label: string, store: string, run: () => Promise<import("../api").SyncResult>) =>
+  const storeSync = (
+    label: string,
+    store: string,
+    run: () => Promise<import("../api").SyncResult>,
+    done = "sincronizado",
+  ) =>
     task(label, async () => {
       const r = await run();
-      let msg = `${store} sincronizado: ${r.games} juegos.`;
+      let msg = `${store} ${done}: ${r.games} juegos.`;
       if (r.linked) msg += ` ${r.linked} juegos del Excel enlazados con ${store}.`;
       msg += completedText(r);
       if (r.achievementsError) msg += ` ${r.achievementsError}`;
+      if (r.hoursError) msg += ` ${r.hoursError}`;
       return msg;
     });
   const disconnected = (store: string) => `${store} desconectado. Los juegos que ya tenías se quedan en la biblioteca.`;
@@ -382,6 +388,16 @@ export default function SettingsView({ onChanged, onError, knownUpdate = null, f
   const syncUbisoft = () => storeSync("ubisoft-sync", "Ubisoft", api.syncUbisoft);
   const disconnectUbisoft = () =>
     task("ubisoft-disconnect", async () => (await api.disconnectUbisoft(), disconnected("Ubisoft")));
+
+  const connectGog = () =>
+    task("gog-connect", async () => `GOG conectado como ${await api.connectGog()}. Ya puedes sincronizar tu biblioteca.`);
+  const syncGog = () => storeSync("gog-sync", "GOG", api.syncGog);
+  const disconnectGog = () => task("gog-disconnect", async () => (await api.disconnectGog(), disconnected("GOG")));
+
+  const connectBattlenet = () => storeSync("battlenet-connect", "Battle.net", api.connectBattlenet, "conectado");
+  const syncBattlenet = () => storeSync("battlenet-sync", "Battle.net", api.syncBattlenet);
+  const disconnectBattlenet = () =>
+    task("battlenet-disconnect", async () => (await api.disconnectBattlenet(), disconnected("Battle.net")));
 
   const pickExcel = async () => {
     if (isPreview) {
@@ -497,6 +513,8 @@ export default function SettingsView({ onChanged, onError, knownUpdate = null, f
         ["xbox", "Xbox", !!settings?.xboxAccount],
         ["ea", "EA App", !!settings?.eaAccount],
         ["ubisoft", "Ubisoft Connect", !!settings?.ubisoftAccount],
+        ["gog", "GOG", !!settings?.gogAccount],
+        ["battlenet", "Battle.net", !!settings?.battlenetConnected],
         ["nintendo", "Nintendo Switch", !!settings?.nintendoConnected],
         ["igdb", "IGDB", !!settings?.igdbConfigured],
         ["tmdb", "TMDB", !!settings?.tmdbConfigured],
@@ -862,6 +880,84 @@ export default function SettingsView({ onChanged, onError, knownUpdate = null, f
         {settings?.ubisoftLastSync && (
           <p className="hint">
             Última sincronización: {new Date(settings.ubisoftLastSync * 1000).toLocaleString("es-ES")}
+          </p>
+        )}
+      </Section>
+
+      <Section id="gog" title="GOG" ok={!!settings?.gogAccount} open={openSet.has("gog")} onToggle={toggle}>
+        <p className="hint">
+          Trae tus juegos de GOG con sus portadas y las horas que apunta GOG Galaxy (lo que juegues sin
+          Galaxy abierto no cuenta). No es una API pública oficial, así que podría fallar algún día.
+        </p>
+        {settings?.gogAccount ? (
+          <>
+            <p className="hint">
+              Conectado como <strong>{settings.gogAccount}</strong>.
+            </p>
+            <div className="actions">
+              <button className="primary" onClick={syncGog} disabled={!!busy}>
+                {busy === "gog-sync" ? "Sincronizando…" : "Sincronizar biblioteca"}
+              </button>
+              <button onClick={disconnectGog} disabled={!!busy}>
+                Desconectar
+              </button>
+            </div>
+          </>
+        ) : (
+          <>
+            <p className="hint">
+              Se abre una ventana con la página de GOG: inicia sesión ahí y la ventana se cierra sola.
+              Solo se guarda la sesión, y solo en este ordenador.
+            </p>
+            <div className="actions">
+              <button className="primary" onClick={connectGog} disabled={!!busy}>
+                {busy === "gog-connect" ? "Esperando a que inicies sesión…" : "Conectar con GOG"}
+              </button>
+            </div>
+          </>
+        )}
+        {settings?.gogLastSync && (
+          <p className="hint">
+            Última sincronización: {new Date(settings.gogLastSync * 1000).toLocaleString("es-ES")}
+          </p>
+        )}
+      </Section>
+
+      <Section id="battlenet" title="Battle.net" ok={!!settings?.battlenetConnected} open={openSet.has("battlenet")} onToggle={toggle}>
+        <p className="hint">
+          Trae los juegos de tu cuenta de Blizzard, también los clásicos. Blizzard no da las horas
+          jugadas: puedes ponerlas a mano en cada ficha. No es una API pública oficial, así que podría
+          fallar algún día.
+        </p>
+        {settings?.battlenetConnected ? (
+          <>
+            <p className="hint">Battle.net está conectado.</p>
+            <div className="actions">
+              <button className="primary" onClick={syncBattlenet} disabled={!!busy}>
+                {busy === "battlenet-sync" ? "Sincronizando…" : "Sincronizar biblioteca"}
+              </button>
+              <button onClick={disconnectBattlenet} disabled={!!busy}>
+                Desconectar
+              </button>
+            </div>
+          </>
+        ) : (
+          <>
+            <p className="hint">
+              Se abre una ventana con la página de Battle.net: inicia sesión ahí (marca la casilla para
+              seguir conectado) y la ventana se cierra sola con tus juegos ya leídos. La sesión se queda
+              solo en este ordenador.
+            </p>
+            <div className="actions">
+              <button className="primary" onClick={connectBattlenet} disabled={!!busy}>
+                {busy === "battlenet-connect" ? "Esperando a que inicies sesión…" : "Conectar con Battle.net"}
+              </button>
+            </div>
+          </>
+        )}
+        {settings?.battlenetLastSync && (
+          <p className="hint">
+            Última sincronización: {new Date(settings.battlenetLastSync * 1000).toLocaleString("es-ES")}
           </p>
         )}
       </Section>
@@ -1421,7 +1517,7 @@ export default function SettingsView({ onChanged, onError, knownUpdate = null, f
             </label>
             <p className="hint">
               La tienda tarda un poco en apuntar la partida: las horas nuevas llegan entre 1 y 15 minutos después de
-              cerrar el juego. Las de PlayStation, Xbox, Nintendo, EA y Ubisoft llegan con la sincronización de cada 6 horas.
+              cerrar el juego. Las de PlayStation, Xbox, Nintendo, EA, Ubisoft y GOG llegan con la sincronización de cada 6 horas.
             </p>
           </>
         )}
