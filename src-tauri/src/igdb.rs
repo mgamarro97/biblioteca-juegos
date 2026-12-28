@@ -184,6 +184,15 @@ pub fn parse_multiquery(body: &str, len: usize) -> AppResult<Vec<Vec<GameMeta>>>
     Ok(out)
 }
 
+/// Resultados de una búsqueda agrupada, o nada si IGDB no la ha aceptado o no le ha hecho caso.
+fn grouped_results(status: u16, text: &str, len: usize) -> Option<Vec<Vec<GameMeta>>> {
+    (200..300)
+        .contains(&status)
+        .then(|| parse_multiquery(text, len).ok())
+        .flatten()
+        .filter(|found| !same_for_all(found))
+}
+
 /// Títulos distintos con justo los mismos resultados: IGDB no ha hecho caso a la búsqueda.
 fn same_for_all(found: &[Vec<GameMeta>]) -> bool {
     let ids = |l: &Vec<GameMeta>| l.iter().map(|m| m.igdb_id).collect::<Vec<_>>();
@@ -485,22 +494,27 @@ impl Igdb {
         let mut out = Vec::with_capacity(titles.len());
         for chunk in titles.chunks(MULTIQUERY_MAX) {
             if chunk.len() > 1 && !self.one_by_one.load(Ordering::Relaxed) {
-                let sent = self
-                    .post(
+                let (status, text) = self
+                    .send(
                         http,
                         client_id,
                         secret,
                         "multiquery",
                         multiquery_body(chunk),
                     )
-                    .await
-                    .and_then(|text| parse_multiquery(&text, chunk.len()));
-                match sent {
-                    Ok(found) if !same_for_all(&found) => {
+                    .await?;
+                match grouped_results(status, &text, chunk.len()) {
+                    Some(found) => {
                         out.extend(found);
                         continue;
                     }
-                    _ => self.one_by_one.store(true, Ordering::Relaxed),
+                    // Un límite o un corte pasajero no cuenta: se avisa y la próxima vez se agrupa igual.
+                    None if status == 400 || (200..300).contains(&status) => {
+                        self.one_by_one.store(true, Ordering::Relaxed)
+                    }
+                    None => {
+                        self.checked(status, text)?;
+                    }
                 }
             }
             for title in chunk {
@@ -627,6 +641,19 @@ impl Igdb {
         endpoint: &str,
         body: String,
     ) -> AppResult<String> {
+        let (status, text) = self.send(http, client_id, secret, endpoint, body).await?;
+        self.checked(status, text)
+    }
+
+    /// Hace la petición y devuelve el código de respuesta y el texto, sin juzgarlos.
+    async fn send(
+        &self,
+        http: &reqwest::Client,
+        client_id: &str,
+        secret: &str,
+        endpoint: &str,
+        body: String,
+    ) -> AppResult<(u16, String)> {
         let token = self.token(http, client_id, secret).await?;
         let send = || async {
             let _turn = self.throttle.wait().await;
@@ -645,6 +672,11 @@ impl Igdb {
             tokio::time::sleep(Duration::from_secs(1)).await;
             (status, text) = send().await?;
         }
+        Ok((status, text))
+    }
+
+    /// El texto si la petición fue bien; si no, el error explicado.
+    fn checked(&self, status: u16, text: String) -> AppResult<String> {
         match status {
             401 | 403 => {
                 self.forget_token();
@@ -786,6 +818,11 @@ mod tests {
         let same = vec![found[1].clone(), found[1].clone(), found[1].clone()];
         assert!(same_for_all(&same));
         assert!(!same_for_all(&found));
+        let ok = r#"[{"name":"0","result":[]}]"#;
+        assert!(grouped_results(200, ok, 1).is_some());
+        assert!(grouped_results(429, ok, 1).is_none());
+        assert!(grouped_results(400, "[]", 1).is_none());
+        assert!(grouped_results(200, "{}", 1).is_none());
     }
 
     #[test]
