@@ -47,6 +47,7 @@ src/                       React 19 + TypeScript + Vite
     CopilotButton.tsx      el Copilot minimizado: botón redondo que avisa de lo que termina
     CopilotRecs.tsx, ChatPast.tsx   tarjetas de recomendaciones y lista de «Anteriores»
   copilot.ts               turnos del Copilot: qué se aplica, qué se confirma, sugerencias y lectura de lo guardado
+  review.ts                «Revisar todo»: estado y progreso, fuera de los componentes (sigue al cerrar Ajustes)
   hooks/useConversation.ts conversación del Copilot, guardada en la base (chats/chat_messages, un «turn» JSON por vuelta)
   hooks/useIncremental.ts  pinta listas largas por tandas
   hooks/useRemembered.ts   filtros/orden/scroll recordados por categoría y vista
