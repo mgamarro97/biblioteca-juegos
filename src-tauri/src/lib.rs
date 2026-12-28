@@ -2283,7 +2283,21 @@ async fn search_any(
 ) -> AppResult<Vec<GameMeta>> {
     if kind == kinds::GAME {
         match igdb_credentials(&state.db)? {
-            Some((id, secret)) => state.igdb.search(&state.http, &id, &secret, title).await,
+            Some((id, secret)) => {
+                let found = state.igdb.search(&state.http, &id, &secret, title).await?;
+                if igdb::pick_best(&found, title, None).is_some() {
+                    return Ok(found);
+                }
+                // El buscador de IGDB no da algunos juegos que sí tiene: por su nombre exacto, delante.
+                let mut named = state
+                    .igdb
+                    .by_names(&state.http, &id, &secret, &[title.to_owned()])
+                    .await?;
+                named.extend(found);
+                let mut seen = std::collections::HashSet::new();
+                named.retain(|m| seen.insert(m.igdb_id));
+                Ok(named)
+            }
             None if required => Err(AppError::Invalid(
                 "Conecta IGDB en Ajustes para buscar fichas de juegos".into(),
             )),

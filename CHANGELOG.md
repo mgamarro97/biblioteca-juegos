@@ -136,6 +136,7 @@ Lo que ha ido cambiando en Media Tracker, de lo más nuevo a lo más antiguo.
 - **Actualizar todo** ya no te propone cambiar el nombre si el tuyo es otro de los nombres de la ficha, como el inglés.
 - Portadas de Steam más fiables, con IGDB como respaldo.
 - **Revisar fichas y notas**, en Ajustes: con un botón repasa toda tu biblioteca y tus deseados, pone las notas y las fichas que faltan y te señala las que parecen de otro título. Agrupa las consultas y no repite lo ya revisado.
+- Se encuentran juegos que IGDB tiene pero **su buscador no daba**, como Pokémon Ópalo o Pokémon Añil. Lo que se quedó sin ficha se vuelve a probar al pulsar «Revisar todo».
 - Mientras se revisan las fichas y notas ves **por dónde va**: categoría, paso y cuántos títulos quedan. Si cambias de pantalla, el progreso sigue arriba, junto a la campana.
 - La app **acierta más con las fichas a la primera**: busca los juegos de Steam por su número y prueba el nombre sin «Deluxe Edition» y similares.
 - Si no encuentra la ficha de un **juego** o de un **deseado**, también te propone las más parecidas para elegir, como en series y pelis.

@@ -320,7 +320,7 @@ Excel ni en ninguna tienda; lo añadido a mano se puede quitar desde su ficha.
   **Actualizar todo**). Se comparan el nombre en español, en inglés y el original. Las que no coinciden con ninguno
   quedan pendientes de elegir (ver abajo) con las 3 fichas más parecidas.
 - Juegos: con IGDB conectado, pulsa **Buscar fichas de juegos que faltan**. Los de Steam se buscan por su número y el
-  resto por su nombre, también en otros idiomas y sin la edición («Deluxe Edition», «GOTY»…) ni la plataforma.
+  resto por su nombre (con el buscador de IGDB y, si no sale, por su nombre exacto), también en otros idiomas y sin la edición («Deluxe Edition», «GOTY»…) ni la plataforma.
 - **Todo de una vez**: **Ajustes → Revisar fichas y notas → Revisar todo** repasa juegos, series y películas, también los
   deseados. Pone las fichas y las notas que faltan y señala las fichas que parecen de otro título. En juegos agrupa las
   consultas (10 búsquedas, 100 números de Steam o 500 notas en cada una); TMDB obliga a ir de una en una. Lo ya revisado
