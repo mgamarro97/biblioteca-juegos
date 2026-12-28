@@ -476,7 +476,8 @@ Al pulsar **Actualizar todo** en un juego, la app comprueba si sigue en early ac
 Steam lo mira en la tienda; para el resto, lo busca el modelo. Un juego en early access cuenta como **no salido**
 hasta su versión 1.0. En las tarjetas, los juegos que ya salieron no muestran la fecha, y los que siguen en early
 access llevan la etiqueta **Early access** sobre la portada (con la fecha de la 1.0 debajo, si se sabe).
-También la llevan los deseados en oferta del panel de Inicio.
+También la llevan los deseados en oferta del panel de Inicio,
+y los que aún no han salido llevan ahí la misma franja con su fecha de lanzamiento que en Deseados.
 
 Los juegos de tu **biblioteca de Steam** se miran solos al sincronizar Steam, como mucho 120 cada vez y primero los
 que nunca se han mirado. Los que siguen en early access se vuelven a mirar una vez al día (por si ya salió la 1.0), los

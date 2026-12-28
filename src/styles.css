@@ -823,6 +823,9 @@ details.section { padding: 12px 16px; margin-bottom: 10px; }
 .dash-card .cover-box { flex: none; align-self: center; display: block; }
 .dash-card .cover-rating { top: 3px; right: 3px; padding: 0 5px; font-size: 10px; line-height: 15px; }
 .dash-card .early-badge { left: 3px; bottom: 3px; padding: 0 6px; font-size: 10px; line-height: 15px; }
+/* Franja de «aún no ha salido» en las ofertas: solo juegos, con su color. */
+.dash-card .season-band { --kind: #2dd4bf; gap: 0; padding: 14px 6px 3px; font-size: 11px; line-height: 14px; }
+.dash-card .season-band small { font-size: 8px; line-height: 10px; }
 .dash-row.tall .cover-rating { top: 2px; right: 2px; padding: 0 3px; font-size: 9px; line-height: 13px; }
 
 /* «Favoritos» de Pendientes: marcador en la esquina de la portada; los marcados lo enseñan siempre. */
