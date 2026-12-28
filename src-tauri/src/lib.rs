@@ -2034,8 +2034,11 @@ fn save_meta(
 ) -> AppResult<()> {
     db.set_meta(platform, external_id, meta)?;
     let local_game = kinds::kind_of(platform) == kinds::GAME && kinds::is_local_platform(platform);
-    if console.is_none() && local_game && meta.platforms.len() == 1 {
-        db.set_console(platform, external_id, Some(&meta.platforms[0]))?;
+    if console.is_none()
+        && local_game
+        && let Some(only) = igdb::only_console(&meta.platforms)
+    {
+        db.set_console(platform, external_id, Some(only))?;
     }
     Ok(())
 }

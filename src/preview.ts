@@ -727,7 +727,7 @@ export async function previewInvoke<T>(cmd: string, args: Args = {}): Promise<T>
         ggdealsLastSync: previewGg,
         recommendLanguage: previewReco.language,
         appVersion: "vista previa",
-        consoles: ["PC", "PS2", "PS3", "GBA", "NDS", "3DS", "GameCube", "Wii", "Switch"],
+        consoles: ["PC", "PS2", "PS3", "GBA", "NDS", "3DS", "GameCube", "Wii", "Switch", "Android"],
       } satisfies Settings);
     case "list_games":
       // Copias: si se devolvieran los mismos objetos (cambiados en el sitio), las tarjetas memorizadas no se repintarían.
