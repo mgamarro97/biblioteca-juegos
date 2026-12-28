@@ -1,5 +1,6 @@
 import { useEffect, useState } from "react";
 import { peek, Turn } from "../copilot";
+import { Star } from "./CopilotParts";
 
 /** Lo que se queda a la vista la respuesta junto al botón; después, solo el punto. */
 const PEEK_MS = 8000;
@@ -45,9 +46,7 @@ export default function CopilotButton({ working, unread, last, onOpen }: Props) 
         title="Abrir el Copilot (Ctrl+K)"
         aria-label={unread ? "Abrir el Copilot: hay una respuesta sin leer" : "Abrir el Copilot"}
       >
-        <svg viewBox="0 0 24 24" aria-hidden>
-          <path d="M12 3c.9 5.2 3.8 8.1 9 9-5.2.9-8.1 3.8-9 9-.9-5.2-3.8-8.1-9-9 5.2-.9 8.1-3.8 9-9z" />
-        </svg>
+        <Star />
         {unread && !working && <i className="fab-dot" />}
       </button>
     </div>

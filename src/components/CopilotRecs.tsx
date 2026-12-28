@@ -1,5 +1,6 @@
 import { AssistantRecommendation, openExternal } from "../api";
 import { WORDS } from "../copilot";
+import { Icon, Thumb } from "./CopilotParts";
 
 interface Props {
   recs: AssistantRecommendation[];
@@ -7,63 +8,53 @@ interface Props {
   onNote: (r: AssistantRecommendation) => void;
 }
 
-/** Tarjetas de recomendaciones (de «recomiéndame…» o de una respuesta del chat), con «＋ Apuntar». */
+/** Tarjetas de recomendaciones (de «recomiéndame…» o de una respuesta del chat), con «Apuntar». */
 export default function CopilotRecs({ recs, noted, onNote }: Props) {
   return (
     <ul className="assistant-recs">
       {recs.map((rec) => {
         const state = noted?.[rec.title];
-          const words = WORDS[rec.kind];
+        const words = WORDS[rec.kind];
+        const details = rec.owned ? [] : [rec.platforms, rec.status, rec.language].filter(Boolean);
         return (
-          <li key={`${rec.kind}:${rec.title}`}>
-            {rec.coverUrl ? (
-              <img className="rec-cover" src={rec.coverUrl} alt="" loading="lazy" />
-            ) : (
-              <span className="rec-cover none" aria-hidden>
-                {words.icon}
-              </span>
-            )}
-            <span className="rec-text">
+          <li key={`${rec.kind}:${rec.title}`} data-kind={rec.kind}>
+            <Thumb url={rec.coverUrl} kind={rec.kind} />
+            <div className="rec-text">
+              <div className="rec-head">
+                <strong>{rec.title}</strong>
+                {rec.year && <span className="hint">{rec.year}</span>}
+                {rec.score != null && (
+                  <span className="rec-score" title="Nota media de prensa y usuarios (IGDB)">
+                    {Math.round(rec.score)}
+                  </span>
+                )}
+              </div>
               {rec.lesserKnown && <span className="rec-gem">💎 Menos conocida</span>}
-              <span className="rec-title">{rec.title}</span>
-              {rec.year && <span className="hint"> ({rec.year})</span>}
-              {rec.score != null && (
-                <span className="rec-score" title="Nota media de prensa y usuarios (IGDB)">
-                  {Math.round(rec.score)}
-                </span>
-              )}
-              {rec.reason && <span className="hint"> — {rec.reason}</span>}
+              {rec.reason && <span className="rec-reason">{rec.reason}</span>}
               {rec.because && (
                 <span className="hint">
-                  {" "}
-                  · como «{rec.because}», que ya {words.because}
+                  Como «{rec.because}», que ya {words.because}
                 </span>
               )}
-              {!rec.owned && (rec.platforms || rec.status || rec.language) && (
-                <span className="rec-details">
-                  {rec.platforms && <span>📍 {rec.platforms}</span>}
-                  {rec.status && <span>⏱ {rec.status}</span>}
-                  {rec.language && <span>🗣 {rec.language}</span>}
-                </span>
-              )}
-              {rec.trailerUrl && (
-                <button className="link rec-trailer" onClick={() => openExternal(rec.trailerUrl!)}>
-                  ▶ Ver tráiler
-                </button>
-              )}
+              {details.length > 0 && <span className="hint">{details.join(" · ")}</span>}
               {state && state !== "busy" && state !== "ok" && (
-                <span className="hint"> — no se ha podido apuntar: {state}</span>
+                <span className="hint">No se ha podido apuntar: {state}</span>
               )}
-            </span>
-            {rec.owned ? (
-              <span className="hint small">{words.owned}</span>
-            ) : state === "ok" ? (
-              <span className="hint small">{words.done}</span>
-            ) : (
-              <button onClick={() => onNote(rec)} disabled={state === "busy"}>
-                {state === "busy" ? "Apuntando…" : "＋ Apuntar"}
-              </button>
-            )}
+              <div className="rec-actions">
+                {rec.owned ? (
+                  <span className="hint">{words.owned}</span>
+                ) : state === "ok" ? (
+                  <span className="rec-done">
+                    <Icon name="check" size={15} /> {words.done}
+                  </span>
+                ) : (
+                  <button className="rec-note" onClick={() => onNote(rec)} disabled={state === "busy"}>
+                    {state === "busy" ? "Apuntando…" : "Apuntar"}
+                  </button>
+                )}
+                {rec.trailerUrl && <button onClick={() => openExternal(rec.trailerUrl!)}>▶ Tráiler</button>}
+              </div>
+            </div>
           </li>
         );
       })}

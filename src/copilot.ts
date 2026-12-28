@@ -69,9 +69,9 @@ export function toExisting(a: AssistantAction, c: NonNullable<AssistantAction["c
 export const risky = (a: AssistantAction) => ["delete", "merge", "unwish"].includes(a.action) || !!a.confirm;
 
 export const WORDS: Record<Kind, { icon: string; label: string; owned: string; done: string; because: string }> = {
-  juego: { icon: "🎮", label: "Juegos", owned: "Ya lo tienes pendiente", done: "✅ Apuntado como pendiente", because: "jugaste" },
-  serie: { icon: "📺", label: "Series", owned: "Ya la tienes pendiente", done: "✅ Apuntada como pendiente", because: "viste" },
-  pelicula: { icon: "🎬", label: "Pelis", owned: "Ya la tienes pendiente", done: "✅ Apuntada como pendiente", because: "viste" },
+  juego: { icon: "🎮", label: "Juegos", owned: "Ya lo tienes pendiente", done: "Apuntado como pendiente", because: "jugaste" },
+  serie: { icon: "📺", label: "Series", owned: "Ya la tienes pendiente", done: "Apuntada como pendiente", because: "viste" },
+  pelicula: { icon: "🎬", label: "Pelis", owned: "Ya la tienes pendiente", done: "Apuntada como pendiente", because: "viste" },
 };
 
 /** Un «añadir como pendiente» para una recomendación. */
@@ -98,9 +98,34 @@ export function noteAction(r: AssistantRecommendation): AssistantAction {
   };
 }
 
-export const INTRO =
-  "Soy tu Copilot, el mismo en toda la app: háblame de juegos, series, pelis o deseados desde cualquier pantalla. " +
-  "Apunto, cambio, borro o fusiono lo que me digas y te ayudo a elegir. Borrar y fusionar siempre te lo confirmo antes.";
+const DONE: Record<string, string> = {
+  Añadir: "Añadid",
+  Actualizar: "Actualizad",
+  Borrar: "Borrad",
+  Quitar: "Quitad",
+  Fusionar: "Fusionad",
+};
+
+/**
+ * El resumen de una acción («Añadir «Tunic»: pendiente») partido para su tarjeta: el título y qué se
+ * le hace, en pasado si ya está hecho («Añadido: pendiente»).
+ */
+export function describe(a: AssistantAction, done: boolean): { title: string; text: string } {
+  const m = a.summary.match(/^(.*?)«(.+?)»(.*)$/);
+  if (!m) return { title: a.title || a.summary, text: a.title ? a.summary : "" };
+  const before = m[1].trim();
+  const verb = done && DONE[before] ? DONE[before] + (a.kind === "juego" ? "o" : "a") : before;
+  return { title: m[2], text: `${verb}${m[3]}`.trim() };
+}
+
+/** Qué pone el botón que confirma: la acción, si es una sola. */
+export function confirmLabel(actions: AssistantAction[]): string {
+  const todo = actions.filter(applicable);
+  if (todo.length !== 1) return "Sí, hazlo";
+  return { delete: "Borrar", merge: "Fusionar", unwish: "Quitar" }[todo[0].action as string] ?? "Sí, hazlo";
+}
+
+export const INTRO = "Apunto lo que juegas y ves, lo cambio y te ayudo a elegir. Antes de borrar, siempre te pregunto.";
 
 /** Ideas para empezar, según lo que tengas delante. */
 const SUGGESTIONS: Record<Kind | "deseados" | "inicio", string[]> = {

@@ -408,7 +408,7 @@ export default function App() {
           />
         )}
       </main>
-      <Copilot view={inKind ? { kind, tab: activeTab } : null} inSettings={settings} onChanged={reload} />
+      <Copilot view={inKind ? { kind, tab: activeTab } : null} inSettings={settings} games={games} wishes={wishes} onChanged={reload} />
       </div>
     </div>
     </TopbarSlot.Provider>
