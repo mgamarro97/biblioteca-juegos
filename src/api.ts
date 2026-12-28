@@ -1137,6 +1137,8 @@ export function applyGamesPatch(list: Game[], patch: GamesPatch): Game[] {
 }
 
 export const api = {
+  /** Suelta las portadas de las pantallas que ya no se ven. */
+  trimMemory: () => invoke<void>("trim_memory"),
   /** Quita la ventana de la memoria; se crea otra al volver a abrirla. */
   unloadWindow: () => invoke<void>("unload_window"),
   getSettings: () => invoke<Settings>("get_settings"),

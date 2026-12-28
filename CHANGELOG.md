@@ -64,6 +64,7 @@ Lo que ha ido cambiando en Media Tracker, de lo más nuevo a lo más antiguo.
 - Una serie **abandonada** sale como abandonada en Overview el año en que viste su última temporada; los años anteriores se quedan como estaban.
 - Si dejas una serie justo en un **final de temporada**, esa temporada sale como terminada en Overview, aunque la serie esté abandonada.
 - Si dejas una serie **a mitad de una temporada**, Overview la separa como tu Excel: en verde las que terminaste ese año («T1 a T3») y aparte, como abandonada, la que dejaste («T4»).
+- Overview tiene encima de los años una casilla **Próximamente** con lo tuyo que está por salir: juegos, pelis y series de tu biblioteca y de tus deseados, y las temporadas nuevas anunciadas. Va por orden de fecha y, al pulsar un título, se abre su ficha.
 - En Overview, «Anime y dibujos» pasa a llamarse **Series animadas**.
 
 ### Avisos
@@ -203,6 +204,7 @@ Lo que ha ido cambiando en Media Tracker, de lo más nuevo a lo más antiguo.
 - **Novedades** separa los cambios por cada versión publicada (0.3.190, 0.3.196…), no solo por 0.3.
 - El nombre de la categoría en la que estás (Juegos, Series o Pelis) ya **se lee bien** al pasar el ratón por encima.
 - **Gasta mucha menos memoria en segundo plano**: a los 5 minutos de cerrarla con la X se descarga la ventana, y los avisos y las horas siguen al día. Si vuelves antes, está como la dejaste; si no, se abre en Inicio.
+- **Menos memoria también con la app abierta**: al cambiar de categoría o de pestaña suelta las portadas que ya no se ven, en vez de ir acumulándolas.
 
 ## Versión 0.2
 

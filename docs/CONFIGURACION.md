@@ -366,6 +366,9 @@ de las que terminaste: «T1 a T3» terminadas y «T4» abandonada. Va en el año
 ficha; si no, en el de la última que viste. Si el último capítulo que viste es un final de temporada, no queda nada a
 medias y esa temporada sale como terminada.
 
+Encima de los años está **Próximamente**, con lo que aún no ha salido de tu biblioteca y tus deseados, y las temporadas
+nuevas anunciadas. Se rellena sola: si falta la fecha de algo, ponla en su ficha con **Poner fecha**.
+
 ## 5. Buscar fichas y portadas
 
 Arriba a la izquierda eliges la categoría: **Juegos**, **Series** o **Películas**. Cada una tiene su biblioteca y sus
@@ -620,6 +623,7 @@ Si vuelves **antes de 5 minutos**, la ventana está tal como la dejaste. Pasado 
 al abrirla otra vez, tarda un poco más y empieza en Inicio, con el mismo tamaño y en el mismo sitio. Los avisos y la
 sincronización siguen igual mientras tanto. Si el Copilot o una revisión están trabajando, o has dejado algo a medio
 escribir, espera a que termines. Al minimizarla también gasta menos, sin descargarse.
+Con la app delante, al cambiar de categoría o de pestaña suelta de la memoria las portadas que ya no se ven.
 
 - **Estrenos**: el día que sale un deseado (juego, serie o película) o algo que tienes sin empezar. Hace falta la fecha
   completa (día, mes y año); las fechas de los deseados de juegos se rellenan solas una vez al día. Las que pones a

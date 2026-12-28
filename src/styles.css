@@ -957,6 +957,10 @@ details.section { padding: 12px 16px; margin-bottom: 10px; }
   background: color-mix(in srgb, var(--tone) 20%, var(--panel));
 }
 .ov-row:hover:not(:disabled) { background: color-mix(in srgb, var(--tone) 34%, var(--panel)); border-color: var(--tone); }
+/* «Próximamente»: sin color, porque aún no hay estado. */
+.ov-soon { min-height: 0; padding: 11px 12px; }
+.ov-row.plain { --tone: var(--line); background: none; }
+.ov-when { flex: none; color: var(--muted); font-size: 11.5px; }
 .ov-title { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .ov-title small { font-size: 11.5px; color: #c3c8ce; }
 /* La ficha se abre a la derecha, sin salir de Overview. */

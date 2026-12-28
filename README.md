@@ -12,6 +12,7 @@ No lanza ni instala juegos. Todo se guarda en local, en una base SQLite dentro d
 
 **Overview**
 - Todos los años en una pantalla (📊 Overview), con la misma idea que las hojas del Excel. A la izquierda, cada año con cuántos juegos, pelis, series y animes tiene y un cuadrito de color por título; a la derecha, los títulos del año elegido en cuatro columnas, con el color de su estado y sus temporadas. Al pulsar un título se abre su ficha a la derecha, sin salir de Overview, para editarlo ahí mismo; en ventanas de menos de 1500 px ocupa el sitio de la lista de años hasta que la cierras. Una serie abandonada enseña aparte, como abandonada, la temporada que dejaste a medias («T1 a T3» terminadas y «T4» abandonada); si la dejaste justo en un final de temporada, sale como terminada.
+- Encima de los años, **Próximamente**: lo que está por salir de tu biblioteca y tus deseados, y las temporadas nuevas anunciadas, en las mismas cuatro columnas, sin color y con su fecha. Lo anunciado sin fecha va al final, y cada título desaparece de ahí cuando sale.
 - **Leer años del Excel** guarda el estado de cada año y apunta en la ficha de juegos y pelis los años en que los terminaste, sin tocar nada más. Lo posterior sale de la app: los años de la ficha, las temporadas vistas y, en lo que está en curso, la última partida. Las series con la etiqueta «anime» o de animación van en «Series animadas». No salen años futuros, temporadas ni pelis sin estrenar, ni las temporadas que en el Excel están sin color. Lo que está en pausa sale como en curso. Lo pendiente no sale, salvo en los años en que el Excel dice que lo jugaste.
 
 **Biblioteca**
@@ -95,6 +96,7 @@ No lanza ni instala juegos. Todo se guarda en local, en una base SQLite dentro d
   del precio normal; se cambia en Ajustes). Se mira al abrir la app y cada 6 horas, y si no la tienes delante sale una notificación de Windows.
 - Al cerrar con la X sigue en segundo plano con un icono junto al reloj (clic derecho → Salir para cerrarla).
   A los 5 minutos descarga la ventana para gastar mucha menos memoria; al volver a abrirla empieza en Inicio.
+  Con la app delante, al cambiar de pantalla suelta las portadas que ya no se ven.
   Todo se puede apagar en Ajustes → Avisos.
 - Solo puede haber una app abierta: si la vuelves a abrir, se muestra la que ya estaba (también desde el icono junto al reloj), y mientras se instala una actualización no se abre la versión vieja.
 - Mensajes que se cierran solos a los 5 segundos o con la X, también al terminar una sincronización.

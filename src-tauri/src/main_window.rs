@@ -18,6 +18,8 @@ const LABEL: &str = "main";
 const UNLOAD_AFTER: Duration = Duration::from_secs(5 * 60);
 /// Si la interfaz tiene algo a medias no contesta, y se le vuelve a preguntar.
 const ASK_AGAIN: Duration = Duration::from_secs(60);
+/// Lo que dura el recorte al cambiar de pantalla.
+const TRIM_FOR: Duration = Duration::from_secs(3);
 /// Pregunta a la interfaz; si no tiene nada a medias, responde con el comando `unload_window`.
 const ASK: &str = "unload-ask";
 
@@ -180,36 +182,58 @@ pub fn on_resized_or_focused(app: &AppHandle) {
     save_memory(&window, hidden || window.is_minimized().unwrap_or(false));
 }
 
-/// Pide a WebView2 que suelte lo que guarda por si acaso (sobre todo portadas). La página sigue
-/// funcionando igual. Las versiones viejas de WebView2 no lo tienen: entonces no pasa nada.
-fn save_memory(window: &WebviewWindow, low: bool) {
-    let state = window.state::<MainWindow>();
-    let changed = state.low.swap(low, Ordering::SeqCst) != low;
-    #[cfg(not(windows))]
-    let _ = changed;
-    #[cfg(windows)]
-    if changed {
-        let _ = window.with_webview(move |webview| {
-            use webview2_com::Microsoft::Web::WebView2::Win32::{
-                COREWEBVIEW2_MEMORY_USAGE_TARGET_LEVEL_LOW,
-                COREWEBVIEW2_MEMORY_USAGE_TARGET_LEVEL_NORMAL, ICoreWebView2_19,
-            };
-            use windows_core::Interface;
-            let level = if low {
-                COREWEBVIEW2_MEMORY_USAGE_TARGET_LEVEL_LOW
-            } else {
-                COREWEBVIEW2_MEMORY_USAGE_TARGET_LEVEL_NORMAL
-            };
-            unsafe {
-                if let Ok(core) = webview.controller().CoreWebView2()
-                    && let Ok(core) = core.cast::<ICoreWebView2_19>()
-                {
-                    let _ = core.SetMemoryUsageTargetLevel(level);
-                }
-            }
-        });
+/// Al cambiar de pantalla, con la app delante: un recorte corto para soltar las portadas de la que
+/// se deja, que si no se acumulan. Luego se vuelve a lo normal, salvo que entretanto se haya
+/// minimizado o escondido.
+#[tauri::command]
+pub async fn trim_memory(app: AppHandle) {
+    let state = app.state::<MainWindow>();
+    let Some(window) = app.get_webview_window(LABEL) else {
+        return;
+    };
+    if state.low.load(Ordering::SeqCst) {
+        return;
+    }
+    set_level(&window, true);
+    tokio::time::sleep(TRIM_FOR).await;
+    if !state.low.load(Ordering::SeqCst) {
+        set_level(&window, false);
     }
 }
+
+/// Gasta menos mientras no se ve. Solo se pide al cambiar, no con cada aviso de la ventana.
+fn save_memory(window: &WebviewWindow, low: bool) {
+    let state = window.state::<MainWindow>();
+    if state.low.swap(low, Ordering::SeqCst) != low {
+        set_level(window, low);
+    }
+}
+
+/// Pide a WebView2 que suelte lo que guarda por si acaso (sobre todo portadas). La página sigue
+/// funcionando igual. Las versiones viejas de WebView2 no lo tienen: entonces no pasa nada.
+#[cfg(windows)]
+fn set_level(window: &WebviewWindow, low: bool) {
+    use webview2_com::Microsoft::Web::WebView2::Win32::{
+        COREWEBVIEW2_MEMORY_USAGE_TARGET_LEVEL_LOW, COREWEBVIEW2_MEMORY_USAGE_TARGET_LEVEL_NORMAL,
+        ICoreWebView2_19,
+    };
+    use windows_core::Interface;
+    let level = if low {
+        COREWEBVIEW2_MEMORY_USAGE_TARGET_LEVEL_LOW
+    } else {
+        COREWEBVIEW2_MEMORY_USAGE_TARGET_LEVEL_NORMAL
+    };
+    let _ = window.with_webview(move |webview| unsafe {
+        if let Ok(core) = webview.controller().CoreWebView2()
+            && let Ok(core) = core.cast::<ICoreWebView2_19>()
+        {
+            let _ = core.SetMemoryUsageTargetLevel(level);
+        }
+    });
+}
+
+#[cfg(not(windows))]
+fn set_level(_: &WebviewWindow, _: bool) {}
 
 #[cfg(test)]
 mod tests {

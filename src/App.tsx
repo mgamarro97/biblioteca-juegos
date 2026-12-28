@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useMemo, useState } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { listen } from "@tauri-apps/api/event";
 import {
   api,
@@ -244,6 +244,19 @@ export default function App() {
   useEffect(() => {
     if (inKind && !opened.has(view)) setOpened((o) => new Set(o).add(view));
   }, [inKind, view, opened]);
+  // Al cambiar de pantalla se sueltan las portadas de la anterior, que si no se acumulan en memoria.
+  // Con un poco de margen: si pasas por varias seguidas, solo se hace una vez.
+  const shown = inKind ? view : screen;
+  const lastShown = useRef(shown);
+  useEffect(() => {
+    if (lastShown.current === shown) return;
+    const t = window.setTimeout(() => {
+      lastShown.current = shown;
+      api.trimMemory().catch(() => undefined);
+    }, 1500);
+    return () => window.clearTimeout(t);
+  }, [shown]);
+
   const isOpened = (k: Kind, t: Tab) => opened.has(`${k}:${t}`) || (inKind && view === `${k}:${t}`);
 
   return (
@@ -346,7 +359,7 @@ export default function App() {
       <div className="workspace">
       <main>
         {home && <Dashboard games={games} wishes={wishes} onOpen={openFromHome} onItemChanged={reloadOne} onError={setError} />}
-        {overview && <Overview games={games} onChanged={reload} onItemChanged={reloadOne} onError={setError} />}
+        {overview && <Overview games={games} wishes={wishes} onChanged={reload} onItemChanged={reloadOne} onError={setError} />}
         {KINDS.map(({ id: k }) => {
           const here = inKind && kind === k;
           const own = byKind[k];
