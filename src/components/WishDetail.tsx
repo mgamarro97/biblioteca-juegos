@@ -6,6 +6,7 @@ import { DetailSection, HltbBox } from "./GameDetail";
 import { TrailerAction } from "./Trailer";
 import { ReleaseEditor } from "./ReleaseDate";
 import { notify } from "./Notice";
+import { ItemCandidates } from "./MetaCandidates";
 import RefreshButton, { RefreshIcon } from "./RefreshButton";
 import WatchLine from "./WatchLine";
 
@@ -119,6 +120,14 @@ export default function WishDetail({ kind, wish: w, onClose, onChanged, onError 
           {refreshMsg.text}
         </p>
       )}
+
+      <ItemCandidates
+        k={k}
+        kind={kind}
+        version={`${w.title}/${w.meta?.igdbId ?? ""}/${busy}`}
+        onChanged={onChanged}
+        onError={onError}
+      />
 
       <DetailSection title={isGame ? "Sobre el juego" : kind === "serie" ? "Sobre la serie" : "Sobre la película"}>
         {w.meta?.summary ? (

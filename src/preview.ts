@@ -509,6 +509,25 @@ let previewCandidates: MetaCandidates[] = [
       candidateMeta(98123, "Daemon Hunters", 2019),
     ],
   },
+  {
+    platform: "manual",
+    externalId: "persona 5 royal",
+    title: "Persona 5 Royal",
+    kind: "juego",
+    candidates: [
+      { ...candidateMeta(114283, "Persona 5: The Royal", 2019), platforms: ["PS4"] },
+      { ...candidateMeta(9927, "Persona 5", 2016), platforms: ["PS3", "PS4"] },
+      { ...candidateMeta(112874, "Persona 5 Strikers", 2020), platforms: ["PC", "PS4", "Switch"] },
+    ],
+  },
+  {
+    platform: "manual_pelicula",
+    externalId: "past lives",
+    title: "Vidas pasadas",
+    kind: "pelicula",
+    current: candidateMeta(41215, "Vidas cruzadas", 1993),
+    candidates: [candidateMeta(666277, "Vidas pasadas", 2023, ["Past Lives"])],
+  },
 ];
 
 /** Dos versiones nuevas simuladas encima del CHANGELOG.md de la app, cada una con lo suyo. */
@@ -1104,7 +1123,15 @@ export async function previewInvoke<T>(cmd: string, args: Args = {}): Promise<T>
     case "search_metadata":
       return onlyInApp("Buscar fichas en IGDB");
     case "fetch_missing_metadata":
-      return onlyInApp("Buscar fichas y notas en IGDB y TMDB");
+      // Simula la espera y unos resultados cualesquiera.
+      await new Promise((ok) => setTimeout(ok, 700));
+      return r(
+        args.kind === "juego"
+          ? { found: 14, notFound: 3, doubtful: 0, ratings: 27, withoutRating: 6, requests: 5 }
+          : args.kind === "serie"
+            ? { found: 2, notFound: 1, doubtful: 0, ratings: 4, withoutRating: 2, requests: 11 }
+            : { found: 3, notFound: 0, doubtful: 1, ratings: 5, withoutRating: 1, requests: 14 },
+      );
     case "link_excel_games":
       return onlyInApp("Enlazar con las tiendas");
     case "fetch_missing_covers":

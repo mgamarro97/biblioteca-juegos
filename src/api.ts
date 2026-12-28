@@ -385,13 +385,31 @@ export interface Video {
   name: string | null;
 }
 
-/** Serie o película sin ficha con las fichas parecidas que encontró TMDB, para elegir la buena. */
+/** Título sin ficha, o con una que parece de otro, con las fichas parecidas para elegir la buena. */
 export interface MetaCandidates {
   platform: string;
   externalId: string;
   title: string;
   kind: Kind;
+  /** La ficha dudosa que tiene ahora; sin ficha, null. */
+  current?: GameMeta | null;
   candidates: GameMeta[];
+}
+
+/** Resultado de repasar las fichas y las notas de una categoría. */
+export interface MetaReview {
+  /** Fichas nuevas. */
+  found: number;
+  /** Títulos que siguen sin ficha. */
+  notFound: number;
+  /** Fichas que parecen de otro título. */
+  doubtful: number;
+  /** Fichas de antes que ahora tienen nota. */
+  ratings: number;
+  /** Fichas que siguen sin nota. */
+  withoutRating: number;
+  /** Consultas hechas a IGDB y TMDB. */
+  requests: number;
 }
 
 export interface Wish {
@@ -1049,7 +1067,7 @@ export const api = {
   setProgress: (k: Key, season: number | null, episode: number | null) =>
     invoke<void>("set_progress", { ...k, season, episode }),
   fetchMissingMetadata: (kind: Kind) =>
-    invoke<{ found: number; notFound: number; ratings: number }>("fetch_missing_metadata", { kind }),
+    invoke<MetaReview>("fetch_missing_metadata", { kind }),
   linkExcelGames: () => invoke<number>("link_excel_games"),
   fetchMissingCovers: () => invoke<number>("fetch_missing_covers"),
   ollamaStatus: () => invoke<OllamaStatus>("ollama_status"),

@@ -42,6 +42,7 @@ src/                       React 19 + TypeScript + Vite
     GameDetail.tsx         ficha por secciones (progreso, duración, dónde ver, tráiler, sobre)
     Wishlist.tsx           deseados con precios de gg.deals
     SettingsView.tsx       Ajustes: Integraciones / Inteligencia artificial / La app, índice lateral
+    MetaCandidates.tsx     fichas parecidas para elegir (en Ajustes y en cada ficha)
     Copilot.tsx            panel ✨, uno solo para toda la app (fuera de las vistas): plan → «¿Te refieres a…?» → aplicar, o respuesta
     CopilotButton.tsx      el Copilot minimizado: botón redondo que avisa de lo que termina
     CopilotRecs.tsx, ChatPast.tsx   tarjetas de recomendaciones y lista de «Anteriores»
@@ -54,6 +55,7 @@ src-tauri/src/             Rust (Tauri 2, rusqlite, reqwest + rustls, tokio)
   lib.rs                   todos los `#[tauri::command]`, claves de ajustes (KEY_*), refresh() = «Actualizar todo»
   db.rs                    SQLite: esquema, migraciones, GameView/WishView, triggers de «última modificación»
   kinds.rs                 tipos (juego/serie/pelicula) y plataformas locales (manual*, propio_*)
+  meta_match.rs            empareja títulos con su ficha y repasa todas (fichas, dudosas y notas) con pocas peticiones
   sources.rs               junta un juego presente en varias tiendas (horas sumadas) al listar
   import_excel.rs, xlsx.rs importación del Excel por años y reconcile() (enlaza locales con tiendas)
   game_import.rs           juegos de golpe desde el Excel, a partir de year_log (qué cambia: src/excelGames.ts)

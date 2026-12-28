@@ -6,6 +6,7 @@
 
 use std::collections::HashMap;
 use std::sync::Mutex;
+use std::sync::atomic::{AtomicBool, Ordering};
 use std::time::{Duration, Instant};
 
 use serde::Deserialize;
@@ -143,39 +144,115 @@ fn year_from_unix(ts: i64) -> i64 {
     1970 + (ts as f64 / 31_556_952.0).floor() as i64
 }
 
+/// Título listo para una búsqueda: sin comillas ni símbolos de marca, que despistan a IGDB.
+fn search_body(title: &str) -> String {
+    let term: String = title
+        .chars()
+        .filter(|c| !matches!(c, '"' | '\\' | '™' | '®' | '©'))
+        .collect();
+    format!("search \"{}\"; fields {FIELDS}; limit 20;", term.trim())
+}
+
+/// IGDB admite 10 búsquedas por petición en `multiquery`.
+const MULTIQUERY_MAX: usize = 10;
+
+fn multiquery_body(titles: &[String]) -> String {
+    titles
+        .iter()
+        .enumerate()
+        .map(|(i, t)| format!("query games \"{i}\" {{ {} }};", search_body(t)))
+        .collect::<Vec<_>>()
+        .join("\n")
+}
+
+#[derive(Deserialize)]
+struct ApiBatch {
+    name: String,
+    #[serde(default)]
+    result: Vec<ApiGame>,
+}
+
+/// Resultados de `multiquery`, cada uno en el sitio de su título (el nombre es su posición).
+pub fn parse_multiquery(body: &str, len: usize) -> AppResult<Vec<Vec<GameMeta>>> {
+    let batches: Vec<ApiBatch> = serde_json::from_str(body)?;
+    let mut out = vec![Vec::new(); len];
+    for b in batches {
+        if let Some(slot) = b.name.parse::<usize>().ok().and_then(|i| out.get_mut(i)) {
+            *slot = b.result.into_iter().map(meta_from).collect();
+        }
+    }
+    Ok(out)
+}
+
+/// Títulos distintos con justo los mismos resultados: IGDB no ha hecho caso a la búsqueda.
+fn same_for_all(found: &[Vec<GameMeta>]) -> bool {
+    let ids = |l: &Vec<GameMeta>| l.iter().map(|m| m.igdb_id).collect::<Vec<_>>();
+    found.len() > 2 && !found[0].is_empty() && found.iter().all(|l| ids(l) == ids(&found[0]))
+}
+
+/// Tienda «Steam» en `external_games`.
+const STEAM_SOURCE: i64 = 1;
+
+fn steam_body(ids: &[String]) -> String {
+    let fields: Vec<String> = FIELDS.split(',').map(|f| format!("game.{f}")).collect();
+    let uids: Vec<String> = ids
+        .iter()
+        .filter(|i| i.chars().all(|c| c.is_ascii_digit()))
+        .map(|i| format!("\"{i}\""))
+        .collect();
+    format!(
+        "fields uid,{}; where external_game_source = {STEAM_SOURCE} & uid = ({}); limit 500;",
+        fields.join(","),
+        uids.join(",")
+    )
+}
+
+#[derive(Deserialize)]
+struct ApiExternal {
+    uid: Option<String>,
+    game: Option<ApiGame>,
+}
+
+pub fn parse_external(body: &str) -> AppResult<Vec<(String, GameMeta)>> {
+    let rows: Vec<ApiExternal> = serde_json::from_str(body)?;
+    Ok(rows
+        .into_iter()
+        .filter_map(|r| Some((r.uid?, meta_from(r.game?))))
+        .collect())
+}
+
 pub fn parse_games(body: &str) -> AppResult<Vec<GameMeta>> {
     let games: Vec<ApiGame> = serde_json::from_str(body)?;
-    Ok(games
-        .into_iter()
-        .map(|g| {
-            let mut platforms: Vec<String> = g
-                .platforms
-                .iter()
-                .filter_map(|p| console_from_igdb(p.abbreviation.as_deref(), p.name.as_deref()))
-                .map(str::to_owned)
-                .collect();
-            platforms.dedup();
-            GameMeta {
-                igdb_id: g.id,
-                name: g.name,
-                cover_url: g.cover.and_then(|c| c.image_id).map(|id| cover_url(&id)),
-                release_year: g.first_release_date.map(year_from_unix),
-                release_date: g.first_release_date.map(date_from_unix),
-                genres: g.genres.into_iter().filter_map(|n| n.name).collect(),
-                summary: g.summary,
-                platforms,
-                aliases: g
-                    .alternative_names
-                    .into_iter()
-                    .filter_map(|n| n.name)
-                    .collect(),
-                // Se han pedido: aunque no haya ninguno, ya están leídos.
-                videos: Some(videos_from(g.videos)),
-                rating: average(g.aggregated_rating, g.rating),
-                rating_read: true,
-            }
-        })
-        .collect())
+    Ok(games.into_iter().map(meta_from).collect())
+}
+
+fn meta_from(g: ApiGame) -> GameMeta {
+    let mut platforms: Vec<String> = g
+        .platforms
+        .iter()
+        .filter_map(|p| console_from_igdb(p.abbreviation.as_deref(), p.name.as_deref()))
+        .map(str::to_owned)
+        .collect();
+    platforms.dedup();
+    GameMeta {
+        igdb_id: g.id,
+        name: g.name,
+        cover_url: g.cover.and_then(|c| c.image_id).map(|id| cover_url(&id)),
+        release_year: g.first_release_date.map(year_from_unix),
+        release_date: g.first_release_date.map(date_from_unix),
+        genres: g.genres.into_iter().filter_map(|n| n.name).collect(),
+        summary: g.summary,
+        platforms,
+        aliases: g
+            .alternative_names
+            .into_iter()
+            .filter_map(|n| n.name)
+            .collect(),
+        // Se han pedido: aunque no haya ninguno, ya están leídos.
+        videos: Some(videos_from(g.videos)),
+        rating: average(g.aggregated_rating, g.rating),
+        rating_read: true,
+    }
 }
 
 #[derive(Deserialize)]
@@ -329,6 +406,8 @@ pub fn pick_lenient<'a>(
 
 pub struct Igdb {
     token: Mutex<Option<(String, Instant)>>,
+    /// IGDB no ha aceptado buscar varios títulos en una petición: se busca de uno en uno.
+    one_by_one: AtomicBool,
     /// IGDB admite 4 peticiones por segundo y 8 abiertas a la vez; se va un poco por debajo.
     throttle: crate::throttle::Throttle,
 }
@@ -337,8 +416,14 @@ impl Igdb {
     pub fn new() -> Self {
         Self {
             token: Mutex::new(None),
+            one_by_one: AtomicBool::new(false),
             throttle: crate::throttle::Throttle::new(4, 6),
         }
+    }
+
+    /// Peticiones hechas desde que se abrió la app.
+    pub fn sent(&self) -> usize {
+        self.throttle.sent()
     }
 
     pub fn forget_token(&self) {
@@ -384,9 +469,89 @@ impl Igdb {
         secret: &str,
         title: &str,
     ) -> AppResult<Vec<GameMeta>> {
-        let term: String = title.chars().filter(|c| *c != '"' && *c != '\\').collect();
-        let body = format!("search \"{}\"; fields {FIELDS}; limit 20;", term.trim());
-        self.query(http, client_id, secret, body).await
+        self.query(http, client_id, secret, search_body(title))
+            .await
+    }
+
+    /// Busca varios títulos agrupándolos de 10 en 10 en la misma petición. Devuelve los resultados de
+    /// cada uno, en el mismo orden.
+    pub async fn search_many(
+        &self,
+        http: &reqwest::Client,
+        client_id: &str,
+        secret: &str,
+        titles: &[String],
+    ) -> AppResult<Vec<Vec<GameMeta>>> {
+        let mut out = Vec::with_capacity(titles.len());
+        for chunk in titles.chunks(MULTIQUERY_MAX) {
+            if chunk.len() > 1 && !self.one_by_one.load(Ordering::Relaxed) {
+                let sent = self
+                    .post(
+                        http,
+                        client_id,
+                        secret,
+                        "multiquery",
+                        multiquery_body(chunk),
+                    )
+                    .await
+                    .and_then(|text| parse_multiquery(&text, chunk.len()));
+                match sent {
+                    Ok(found) if !same_for_all(&found) => {
+                        out.extend(found);
+                        continue;
+                    }
+                    _ => self.one_by_one.store(true, Ordering::Relaxed),
+                }
+            }
+            for title in chunk {
+                out.push(self.search(http, client_id, secret, title).await?);
+            }
+        }
+        Ok(out)
+    }
+
+    /// Fichas de juegos de Steam por su número, sin depender del nombre. Un número puede dar varias.
+    pub async fn by_steam_ids(
+        &self,
+        http: &reqwest::Client,
+        client_id: &str,
+        secret: &str,
+        ids: &[String],
+    ) -> AppResult<HashMap<String, Vec<GameMeta>>> {
+        let mut out: HashMap<String, Vec<GameMeta>> = HashMap::new();
+        for chunk in ids.chunks(100) {
+            let body = steam_body(chunk);
+            let text = self
+                .post(http, client_id, secret, "external_games", body)
+                .await?;
+            for (uid, meta) in parse_external(&text)? {
+                let list = out.entry(uid).or_default();
+                if !list.iter().any(|m| m.igdb_id == meta.igdb_id) {
+                    list.push(meta);
+                }
+            }
+        }
+        Ok(out)
+    }
+
+    /// Fichas ya elegidas, con todos sus nombres (hasta 500 por petición).
+    pub async fn by_ids(
+        &self,
+        http: &reqwest::Client,
+        client_id: &str,
+        secret: &str,
+        ids: &[i64],
+    ) -> AppResult<Vec<GameMeta>> {
+        let mut out = Vec::new();
+        for chunk in ids.chunks(500) {
+            let list: Vec<String> = chunk.iter().map(i64::to_string).collect();
+            let body = format!(
+                "fields {FIELDS}; where id = ({}); limit 500;",
+                list.join(",")
+            );
+            out.extend(self.query(http, client_id, secret, body).await?);
+        }
+        Ok(out)
     }
 
     /// Vídeos de una ficha ya elegida, para las guardadas antes de que la app los leyera.
@@ -422,7 +587,7 @@ impl Igdb {
             "fields aggregated_rating,rating; where id = ({}); limit 500;",
             list.join(",")
         );
-        let text = self.post(http, client_id, secret, body).await?;
+        let text = self.post(http, client_id, secret, "games", body).await?;
         parse_ratings_by_id(&text)
     }
 
@@ -440,7 +605,7 @@ impl Igdb {
             "search \"{}\"; fields name,alternative_names.name,aggregated_rating,rating,cover.image_id,videos.video_id,videos.name; limit 10;",
             term.trim()
         );
-        let text = self.post(http, client_id, secret, body).await?;
+        let text = self.post(http, client_id, secret, "games", body).await?;
         Ok(pick_rated(&parse_ratings(&text)?, title).cloned())
     }
 
@@ -451,7 +616,7 @@ impl Igdb {
         secret: &str,
         body: String,
     ) -> AppResult<Vec<GameMeta>> {
-        parse_games(&self.post(http, client_id, secret, body).await?)
+        parse_games(&self.post(http, client_id, secret, "games", body).await?)
     }
 
     async fn post(
@@ -459,13 +624,14 @@ impl Igdb {
         http: &reqwest::Client,
         client_id: &str,
         secret: &str,
+        endpoint: &str,
         body: String,
     ) -> AppResult<String> {
         let token = self.token(http, client_id, secret).await?;
         let send = || async {
             let _turn = self.throttle.wait().await;
             let res = http
-                .post("https://api.igdb.com/v4/games")
+                .post(format!("https://api.igdb.com/v4/{endpoint}"))
                 .header("Client-ID", client_id)
                 .bearer_auth(&token)
                 .body(body.clone())
@@ -601,6 +767,40 @@ mod tests {
         );
         // Sin vídeos en IGDB: leídos, pero vacíos.
         assert_eq!(games[1].videos, Some(vec![]));
+    }
+
+    #[test]
+    fn several_searches_in_one_request() {
+        let titles = vec!["Hades™".to_owned(), "Golden \"Sun\"".to_owned()];
+        let body = multiquery_body(&titles);
+        assert!(body.contains("query games \"0\" { search \"Hades\"; fields name,"));
+        assert!(body.contains("query games \"1\" { search \"Golden Sun\";"));
+        // Llegan en cualquier orden y puede faltar alguna.
+        let found = parse_multiquery(
+            r#"[{"name":"1","result":[{"id":1,"name":"Golden Sun"}]},{"name":"0","result":[]}]"#,
+            3,
+        )
+        .unwrap();
+        assert!(found[0].is_empty() && found[2].is_empty());
+        assert_eq!(found[1][0].name, "Golden Sun");
+        let same = vec![found[1].clone(), found[1].clone(), found[1].clone()];
+        assert!(same_for_all(&same));
+        assert!(!same_for_all(&found));
+    }
+
+    #[test]
+    fn steam_numbers_find_their_game() {
+        let body = steam_body(&["1145360".to_owned(), "raro\"".to_owned()]);
+        assert!(body.contains("uid = (\"1145360\")"), "{body}");
+        assert!(body.contains("game.name,game.cover.image_id"));
+        let rows = parse_external(
+            r#"[{"id":9,"uid":"1145360","game":{"id":113112,"name":"Hades","rating":90.0}},
+                {"id":10,"uid":"5"}]"#,
+        )
+        .unwrap();
+        assert_eq!(rows.len(), 1);
+        assert_eq!(rows[0].0, "1145360");
+        assert_eq!(rows[0].1.rating, Some(90.0));
     }
 
     #[test]
