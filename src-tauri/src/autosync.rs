@@ -121,7 +121,7 @@ fn spawn_periodic(app: AppHandle) {
                 // Notas de IMDb y Steam: casi siempre no hay nada que leer. Si falla, a las 6 horas otra vez.
                 let now = db::now();
                 if due(None, tried.get("scores").copied(), now) {
-                    match scores::update_due(&state).await {
+                    match scores::update_due(&state, &crate::meta_match::quiet).await {
                         Ok(new) => changed |= new,
                         Err(e) => {
                             eprintln!("Notas de IMDb y Steam: {e}");

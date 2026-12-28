@@ -219,7 +219,9 @@ No hay que configurar nada más:
   no comercial**. Information courtesy of IMDb (https://www.imdb.com). Used with permission.
 - **Juegos:** la ficha enseña, junto a la nota de IGDB, el **% de reseñas positivas de Steam** y cuántas hay. Sale en los
   juegos de Steam y, con IGDB conectado, en los de otras tiendas y consolas que también estén en Steam. Se lee una vez al
-  mes. No cambia el orden ni el filtro por nota, que siguen con la de IGDB: un 95 % de positivas no es un 9,5.
+  mes. El orden y el filtro por nota siguen con la de IGDB (un 95 % de positivas no es un 9,5), y para ordenar por
+  Steam está **Orden → Valoración en Steam**: a igual porcentaje va antes el que tiene más reseñas, y los juegos que no
+  están en Steam quedan al final.
 
 La app lo pone al día sola en segundo plano, si tienes activada la sincronización automática, y también al pulsar
 **Actualizar todo** en una ficha o al pulsar **Revisar todo** en Ajustes.
@@ -318,6 +320,7 @@ Excel ni en ninguna tienda; lo añadido a mano se puede quitar desde su ficha.
   deseados. Pone las fichas y las notas que faltan y señala las fichas que parecen de otro título. En juegos agrupa las
   consultas (10 búsquedas, 100 números de Steam o 500 notas en cada una); TMDB obliga a ir de una en una. Lo ya revisado
   no se repite y lo que no se encuentra se vuelve a probar pasado un mes.
+  Mientras trabaja ves la categoría, el paso y cuántos títulos lleva; al cambiar de pantalla, se sigue viendo arriba.
 - **Pendientes de elegir ficha**, en esa misma sección y dentro de la ficha de cada título («¿Es alguna de estas?»):
   elige la buena con un clic, o pulsa **No es ninguna** (o **La que tiene está bien**) y no se vuelve a proponer.
 - Si tampoco está ahí, abre el título en la biblioteca y pulsa **Elegir ficha a mano**: puedes cambiar el texto de

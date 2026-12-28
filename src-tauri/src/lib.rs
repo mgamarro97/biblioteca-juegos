@@ -1551,7 +1551,9 @@ async fn fetch_wish_meta(state: State<'_, AppState>, kind: String) -> AppResult<
     if !meta_match::configured(&state, kind)? {
         return Ok(0);
     }
-    Ok(meta_match::review(&state, kind, false).await?.found)
+    Ok(meta_match::review(&state, kind, false, &meta_match::quiet)
+        .await?
+        .found)
 }
 
 /// Lo que falta en la ficha de un deseado al abrirla: ficha (con nota y vídeos) y, en juegos, la
@@ -2129,13 +2131,19 @@ fn dismiss_meta_candidates(
     state.db.dismiss_candidates(&platform, &external_id)
 }
 
-/// Repasa las fichas y las notas de todos los títulos de un tipo, también los deseados.
+/// Repasa las fichas y las notas de todos los títulos de un tipo, también los deseados. Mientras
+/// trabaja va diciendo por dónde va («review-progress»).
 #[tauri::command]
 async fn fetch_missing_metadata(
+    app: tauri::AppHandle,
     state: State<'_, AppState>,
     kind: String,
 ) -> AppResult<meta_match::Summary> {
-    meta_match::review(&state, kinds::validate(&kind)?, true).await
+    use tauri::Emitter;
+    let on = |step: meta_match::Step| {
+        let _ = app.emit("review-progress", step);
+    };
+    meta_match::review(&state, kinds::validate(&kind)?, true, &on).await
 }
 
 /// Quita un deseado. Los añadidos a mano se borran; los de una tienda se ocultan para que

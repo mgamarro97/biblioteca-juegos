@@ -1,6 +1,6 @@
 import { FormEvent, useMemo, useState } from "react";
-import { api, availability, compareRelease, isPcWish, modifiedText, priceNumber, priceText, AVAILABILITY_FILTERS, DEFAULT_CONSOLES, errorText, Game, isExcel, isOwn, Kind, platformsOf, openExternal, PLATFORM_LABELS, ratingOf, Wish, watchSummary } from "../api";
-import Cover, { CoverRating } from "./Cover";
+import { api, availability, compareRelease, compareSteam, isPcWish, modifiedText, priceNumber, priceText, AVAILABILITY_FILTERS, DEFAULT_CONSOLES, errorText, Game, isExcel, isOwn, Kind, platformsOf, openExternal, PLATFORM_LABELS, ratingOf, Wish, watchSummary } from "../api";
+import Cover, { CoverRating, CoverSteam } from "./Cover";
 import DealPrices from "./DealPrices";
 import WishDetail from "./WishDetail";
 import { EarlyAccessBadge, hasReleaseBand, ReleaseBand, ReleaseLabel, TrailerPlayer } from "./Trailer";
@@ -49,11 +49,12 @@ function inLibrary(owned: Map<string, (number | null)[]>, w: Wish) {
   return y === null || years.some((g) => g === null || Math.abs(g - y) <= 1);
 }
 
-type Sort = "prioridad" | "nota" | "precio" | "lanzamiento" | "nombre" | "modificado";
+type Sort = "prioridad" | "nota" | "steam" | "precio" | "lanzamiento" | "nombre" | "modificado";
 
 const SORTS: (SortOption<Sort> & { games?: boolean })[] = [
   { id: "prioridad", label: "Tu prioridad", ways: ["Lo más prioritario primero", "Lo menos prioritario primero"] },
   { id: "nota", label: "Nota", ways: ["Mejor nota primero", "Peor nota primero"] },
+  { id: "steam", label: "Valoración en Steam", ways: ["Mejor valorado primero", "Peor valorado primero"], games: true },
   { id: "precio", label: "Precio", ways: ["Más barato primero", "Más caro primero"], games: true },
   { id: "lanzamiento", label: "Fecha de lanzamiento", ways: ["Lo más nuevo primero", "Lo más antiguo primero"] },
   { id: "nombre", label: "Nombre", ways: ["A → Z", "Z → A"] },
@@ -86,6 +87,8 @@ function sortWishes(list: Wish[], sort: Sort, reversed: boolean): Wish[] {
       return reversed ? out.reverse() : out;
     case "nota":
       return out.sort(byValue((w) => ratingOf(w).rating, true, reversed));
+    case "steam":
+      return out.sort((a, b) => compareSteam(a, b, reversed));
     case "precio":
       return out.sort(byValue(priceOf, false, reversed));
     case "lanzamiento":
@@ -324,7 +327,7 @@ export default function Wishlist({ kind, wishes, games, onChanged, onError }: Pr
             <div className="cover-box">
               <Cover url={w.coverUrl} title={w.title} />
               <EarlyAccessBadge kind={kind} earlyAccess={w.earlyAccess} />
-              <CoverRating {...ratingOf(w)} />
+              {sort === "steam" ? <CoverSteam scores={w.scores} /> : <CoverRating {...ratingOf(w)} />}
               {hasReleaseBand(w.releaseDate, kind, w.earlyAccess) && <ReleaseBand date={w.releaseDate!} kind={kind} />}
             </div>
             {w.storeUrl && (

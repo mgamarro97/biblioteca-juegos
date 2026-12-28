@@ -24,6 +24,7 @@ import Overview from "./components/Overview";
 import Dashboard, { OpenTarget } from "./components/Dashboard";
 import { isPreview, resetPreview } from "./preview";
 import "./styles.css";
+import ReviewPill from "./components/ReviewPill";
 import Toasts, { notify } from "./components/Notice";
 import AlertsBell from "./components/AlertsBell";
 import Changelog from "./components/Changelog";
@@ -290,6 +291,14 @@ export default function App() {
           )}
         </nav>
         <div className="topbar-actions" ref={setSlot} />
+        {!settings && (
+          <ReviewPill
+            onOpen={() => {
+              setSettingsFocus("fichas");
+              toggleSettings();
+            }}
+          />
+        )}
         <AlertsBell wishes={wishes} onNew={reload} onError={setError} />
         <Changelog />
         <button

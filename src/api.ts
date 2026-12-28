@@ -401,6 +401,16 @@ export function ratingOf(x: Rated): { rating: number | null; source: string; vot
   return { rating: x.meta?.rating ?? null, source: "TMDB", votes: null };
 }
 
+/** Orden por reseñas positivas de Steam; a igual %, primero el que tiene más reseñas. Sin datos, al final
+ * en los dos sentidos. */
+export function compareSteam(a: { scores?: Scores | null }, b: { scores?: Scores | null }, reversed: boolean): number {
+  const x = a.scores?.steamPositive ?? null;
+  const y = b.scores?.steamPositive ?? null;
+  if (x == null || y == null) return Number(x == null) - Number(y == null);
+  const down = y - x || (b.scores?.steamReviews ?? 0) - (a.scores?.steamReviews ?? 0);
+  return reversed ? -down : down;
+}
+
 export interface Video {
   /** Identificador del vídeo en YouTube. */
   id: string;

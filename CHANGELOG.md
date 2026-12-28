@@ -82,6 +82,7 @@ Lo que ha ido cambiando en Media Tracker, de lo más nuevo a lo más antiguo.
 - En Series, las **pendientes** vuelven a la **Watchlist**, debajo de las que estás viendo, y ya no salen en Mi lista.
 - Series ya no tiene la pestaña **Deseadas**: las que tenías ahí están ahora en la **Watchlist**, como pendientes, y no se pierde ninguna.
 - Las series que **no has empezado** y estrenan temporada pronto salen en **Pendientes**, no en «Próximamente». La tarjeta sigue avisando de la temporada nueva.
+- Ordena tus juegos por su **valoración en Steam** (Biblioteca, Pendientes y Deseados): mientras tanto, la portada enseña el % de reseñas positivas en lugar de la nota. Los que no están en Steam van al final.
 - Filtro por **nota** de IGDB o TMDB («8 o más»…): mientras filtras u ordenas por nota, cada tarjeta la enseña.
 - Los órdenes van **en los dos sentidos**: vuelve a pulsar el elegido, o la flecha de al lado, para darle la vuelta.
 - La **X de la búsqueda** se ve siempre que hay algo escrito, sin tener que pasar el ratón por encima (también en Deseados).
@@ -131,6 +132,7 @@ Lo que ha ido cambiando en Media Tracker, de lo más nuevo a lo más antiguo.
 - **Actualizar todo** ya no te propone cambiar el nombre si el tuyo es otro de los nombres de la ficha, como el inglés.
 - Portadas de Steam más fiables, con IGDB como respaldo.
 - **Revisar fichas y notas**, en Ajustes: con un botón repasa toda tu biblioteca y tus deseados, pone las notas y las fichas que faltan y te señala las que parecen de otro título. Agrupa las consultas y no repite lo ya revisado.
+- Mientras se revisan las fichas y notas ves **por dónde va**: categoría, paso y cuántos títulos quedan. Si cambias de pantalla, el progreso sigue arriba, junto a la campana.
 - La app **acierta más con las fichas a la primera**: busca los juegos de Steam por su número y prueba el nombre sin «Deluxe Edition» y similares.
 - Si no encuentra la ficha de un **juego** o de un **deseado**, también te propone las más parecidas para elegir, como en series y pelis.
 - Al pulsar **Actualizar todo** en una ficha ves una barra de progreso mientras trabaja y, al terminar, lo que se ha actualizado (o el error); si ya la habías cerrado, te llega en un aviso.

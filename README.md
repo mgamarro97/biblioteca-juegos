@@ -58,7 +58,7 @@ No lanza ni instala juegos. Todo se guarda en local, en una base SQLite dentro d
 - **Horas al día solas**: las tiendas conectadas se sincronizan al abrir la app y cada 6 horas (también en segundo
   plano), y al cerrar un juego de Steam o Epic en el PC se actualizan las horas de ese juego en unos minutos.
   Se puede apagar en Ajustes → Horas al día.
-- Orden por título, horas, **nota**, año, **última vez jugado** (por defecto en juegos) o **última modificación**, que la app guarda sola.
+- Orden por título, horas, **nota**, **valoración en Steam** (juegos, también en Deseados), año, **última vez jugado** (por defecto en juegos) o **última modificación**, que la app guarda sola.
   Cada orden va **en los dos sentidos**: volver a pulsar el elegido (o la flecha de al lado) le da la vuelta. Lo que
   no tiene dato (nota, año…) va siempre al final.
 - **Actualizar todo** (el icono de la esquina) en cada ficha: busca de nuevo portada, tráiler, fecha y early access, y propone el nombre oficial si el tuyo no coincide con ninguno de la ficha (el nombre en inglés u otro idioma de la ficha también vale).

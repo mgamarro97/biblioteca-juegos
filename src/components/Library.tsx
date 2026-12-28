@@ -43,8 +43,9 @@ import {
   announcedEpisode,
   Key,
   ratingOf,
+  compareSteam,
 } from "../api";
-import Cover, { CoverRating } from "./Cover";
+import Cover, { CoverRating, CoverSteam } from "./Cover";
 import { EarlyAccessBadge, hasReleaseBand, ReleaseBand, ReleaseLabel } from "./Trailer";
 import GameDetail from "./GameDetail";
 import { InTopbar, PlusButton } from "./Topbar";
@@ -59,13 +60,14 @@ import { BookmarkIcon } from "./Bookmark";
 /** Opción «Sin…» de los filtros de casillas (no choca con ningún valor real). */
 const NONE = "_none";
 
-type Sort = "titulo" | "horas" | "anio" | "reciente" | "modificado" | "nota";
+type Sort = "titulo" | "horas" | "anio" | "reciente" | "modificado" | "nota" | "steam";
 
 /** Criterios de orden con cómo se lee cada sentido (normal e invertido). */
 const SORTS: (SortOption<Sort> & { games?: true })[] = [
   { id: "titulo", label: "Título", ways: ["A → Z", "Z → A"] },
   { id: "horas", label: "Horas", ways: ["Más horas primero", "Menos horas primero"], games: true },
   { id: "nota", label: "Nota", ways: ["Mejor nota primero", "Peor nota primero"] },
+  { id: "steam", label: "Valoración en Steam", ways: ["Mejor valorado primero", "Peor valorado primero"], games: true },
   { id: "anio", label: "Año de completado", ways: ["Más reciente primero", "Más antiguo primero"] },
   { id: "reciente", label: "Última vez jugado", ways: ["Lo último primero", "Lo más antiguo primero"], games: true },
   { id: "modificado", label: "Última modificación", ways: ["Lo último primero", "Lo más antiguo primero"] },
@@ -322,6 +324,8 @@ export default function Library({
         return by(byNumber(lastPlayedKey, reversed));
       case "nota":
         return by(byNumber((g) => ratingOf(g).rating, reversed));
+      case "steam":
+        return by((a, b) => compareSteam(a, b, reversed));
       default:
         return list.sort((a, b) => byTitle(a, b) * (reversed ? -1 : 1));
     }
@@ -783,6 +787,7 @@ export default function Library({
                 onPlay={!picked && isGame && launchTarget(g, installed) ? play : undefined}
                 onNextEpisode={!picked && kind === "serie" ? nextEpisode : undefined}
                 showRating={showRating}
+                showSteam={sort === "steam"}
               />,
             ];
           })}
@@ -901,6 +906,8 @@ interface CardProps {
   onNextEpisode?: (g: Game) => Promise<void>;
   /** Se filtra u ordena por nota: la tarjeta la enseña. */
   showRating?: boolean;
+  /** Se ordena por la valoración en Steam: la tarjeta la enseña en lugar de la nota. */
+  showSteam?: boolean;
 }
 
 /** Tarjeta de la cuadrícula. Memorizada: elegir otra tarjeta solo repinta las dos que cambian. */
@@ -915,6 +922,7 @@ const GameCard = memo(function GameCard({
   onPlay,
   onNextEpisode,
   showRating,
+  showSteam,
 }: CardProps) {
   const isGame = kind === "juego";
   const [adding, setAdding] = useState(false);
@@ -988,7 +996,7 @@ const GameCard = memo(function GameCard({
           <Cover url={g.coverUrl} title={g.title} fallback={g.meta?.coverUrl} />
           {/* Sobre la portada, para que la tarjeta no crezca. */}
           <EarlyAccessBadge kind={kind} earlyAccess={g.earlyAccess} />
-          <CoverRating {...ratingOf(g)} empty={showRating} />
+          {showSteam ? <CoverSteam scores={g.scores} /> : <CoverRating {...ratingOf(g)} empty={showRating} />}
           {/* Si hay capítulo y temporada, primero llega el capítulo. */}
           {episodeDate ? (
             <span className="season-band" title={`Nuevo capítulo anunciado: ${shortDate(episodeDate)}`}>

@@ -18,7 +18,6 @@ import {
   UpdateInfo,
   Kind,
   KINDS,
-  MetaReview,
   OllamaStatus,
   openExternal,
   Settings,
@@ -31,9 +30,7 @@ import ExcelUpdate from "./ExcelUpdate";
 import { PendingMetaList } from "./MetaCandidates";
 import { isPreview } from "../preview";
 import { notify } from "./Notice";
-
-/** Lo que se enseña de cada categoría tras revisar. */
-type ReviewRow = MetaReview & { label: string };
+import { startReview, stepText, useReview } from "../review";
 
 interface Props {
   onChanged: () => Promise<void>;
@@ -257,8 +254,7 @@ export default function SettingsView({ onChanged, onError, knownUpdate = null, f
       return ollamaText(o);
     });
 
-  const [review, setReview] = useState<ReviewRow[]>([]);
-  const [reviewing, setReviewing] = useState<string | null>(null);
+  const review = useReview();
 
   const task = async (label: string, f: () => Promise<string>) => {
     setBusy(label);
@@ -448,24 +444,12 @@ export default function SettingsView({ onChanged, onError, knownUpdate = null, f
       return `Fichas de ${label} encontradas: ${r.found}. Siguen sin ficha: ${r.notFound}; si hay parecidas, elígelas en Ajustes → Revisar fichas y notas.${ratings}`;
     });
 
-  /** Repasa todas las categorías con su servicio conectado y deja el resultado a la vista. */
+  /** Repasa todas las categorías con su servicio conectado. */
   const reviewAll = () =>
-    task("review", async () => {
-      const kinds = KINDS.filter((k) => (k.id === "juego" ? settings?.igdbConfigured : settings?.tmdbConfigured));
-      const done: ReviewRow[] = [];
-      setReview([]);
-      try {
-        for (const k of kinds) {
-          setReviewing(k.label);
-          done.push({ label: k.label, ...(await api.fetchMissingMetadata(k.id)) });
-          setReview([...done]);
-        }
-      } finally {
-        setReviewing(null);
-      }
-      const sum = (f: (r: ReviewRow) => number) => done.reduce((n, r) => n + f(r), 0);
-      return `Fichas revisadas: ${sum((r) => r.found)} nuevas y ${sum((r) => r.ratings)} notas añadidas.`;
-    });
+    startReview(
+      KINDS.filter((k) => (k.id === "juego" ? settings?.igdbConfigured : settings?.tmdbConfigured)).map((k) => k.id),
+      onChanged,
+    );
 
   const fetchCovers = () =>
     task("covers", async () => {
@@ -981,7 +965,7 @@ export default function SettingsView({ onChanged, onError, knownUpdate = null, f
           <button
             className="primary"
             onClick={() => fetchMeta("juego")}
-            disabled={!!busy || !settings?.igdbConfigured}
+            disabled={!!busy || !!review.current || !settings?.igdbConfigured}
           >
             {busy === "meta-juego"
               ? "Buscando fichas… (unos minutos)"
@@ -1036,14 +1020,14 @@ export default function SettingsView({ onChanged, onError, knownUpdate = null, f
           <button
             className="primary"
             onClick={() => fetchMeta("serie")}
-            disabled={!!busy || !settings?.tmdbConfigured}
+            disabled={!!busy || !!review.current || !settings?.tmdbConfigured}
           >
             {busy === "meta-serie" ? "Buscando…" : "Buscar fichas de series"}
           </button>
           <button
             className="primary"
             onClick={() => fetchMeta("pelicula")}
-            disabled={!!busy || !settings?.tmdbConfigured}
+            disabled={!!busy || !!review.current || !settings?.tmdbConfigured}
           >
             {busy === "meta-pelicula"
               ? "Buscando…"
@@ -1523,11 +1507,23 @@ export default function SettingsView({ onChanged, onError, knownUpdate = null, f
           <button
             className="primary"
             onClick={reviewAll}
-            disabled={!!busy || !(settings?.igdbConfigured || settings?.tmdbConfigured)}
+            disabled={!!busy || !!review.current || !(settings?.igdbConfigured || settings?.tmdbConfigured)}
           >
-            {busy === "review" ? `Revisando ${reviewing?.toLowerCase() ?? ""}…` : "Revisar todo"}
+            {review.current ? "Revisando…" : "Revisar todo"}
           </button>
         </div>
+        {review.current && (
+          <div className="review-progress" role="status">
+            <strong>
+              {review.current.label}
+              {review.current.of > 1 && ` (${review.current.index} de ${review.current.of})`}
+            </strong>
+            {/* Sin total, la barra se mueve sola. */}
+            <progress {...(review.step?.total ? { value: review.step.done, max: review.step.total } : {})} />
+            <span>{stepText(review.step)}</span>
+            <small className="hint">Puedes seguir usando la app: el progreso se ve también arriba.</small>
+          </div>
+        )}
         {settings && !(settings.igdbConfigured && settings.tmdbConfigured) && (
           <p className="hint">
             {settings.igdbConfigured
@@ -1537,7 +1533,8 @@ export default function SettingsView({ onChanged, onError, knownUpdate = null, f
                 : "Conecta IGDB (juegos) o TMDB (series y películas) para empezar."}
           </p>
         )}
-        {review.length > 0 && (
+        {review.error && <p className="hint" role="alert">{review.error}</p>}
+        {review.rows.length > 0 && (
           <table className="review-table">
             <thead>
               <tr>
@@ -1551,7 +1548,7 @@ export default function SettingsView({ onChanged, onError, knownUpdate = null, f
               </tr>
             </thead>
             <tbody>
-              {review.map((r) => (
+              {review.rows.map((r) => (
                 <tr key={r.label}>
                   <th>{r.label}</th>
                   <td>{r.found}</td>
@@ -1566,7 +1563,7 @@ export default function SettingsView({ onChanged, onError, knownUpdate = null, f
           </table>
         )}
         <h4 className="pending-meta-title">Pendientes de elegir ficha</h4>
-        <PendingMetaList key={busy ?? "idle"} onChanged={onChanged} onError={onError} />
+        <PendingMetaList key={`${busy ?? "idle"}/${review.rows.length}`} onChanged={onChanged} onError={onError} />
       </Section>
 
       <Section id="copias" title="Copias de seguridad" open={openSet.has("copias")} onToggle={toggle}>

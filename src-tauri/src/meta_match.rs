@@ -333,6 +333,23 @@ pub async fn find_or_propose(
     Ok(m.best)
 }
 
+/// Por dónde va la revisión, para enseñarlo mientras trabaja.
+#[derive(Debug, Clone, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct Step {
+    /// "fichas", "dudosas", "notas", "imdb", "imdbFichero" o "steam".
+    pub step: &'static str,
+    pub done: usize,
+    /// Cuántos títulos hay que mirar en este paso; 0 si no se sabe.
+    pub total: usize,
+}
+
+/// A quién se le cuenta el progreso.
+pub type OnStep<'a> = &'a (dyn Fn(Step) + Send + Sync);
+
+/// Para lo que se hace de fondo, sin nadie mirando.
+pub fn quiet(_: Step) {}
+
 /// Resultado de repasar las fichas de un tipo.
 #[derive(Debug, Default, Serialize)]
 #[serde(rename_all = "camelCase")]
@@ -427,7 +444,13 @@ fn wanted(i: &Item) -> Wanted {
 /// Repasa las fichas de un tipo: busca las que faltan, señala las que parecen de otro título y pide las
 /// notas que faltan. `library` a false: solo los deseados. Se guarda por tandas, así que si se corta a
 /// medias, la próxima vez sigue donde estaba.
-pub async fn review(state: &AppState, kind: &str, library: bool) -> AppResult<Summary> {
+pub async fn review(
+    state: &AppState,
+    kind: &str,
+    library: bool,
+    on: OnStep<'_>,
+) -> AppResult<Summary> {
+    let tell = |step, done, total| on(Step { step, done, total });
     if !configured(state, kind)? {
         return Err(AppError::Invalid(if kind == kinds::GAME {
             "Conecta IGDB en Ajustes para buscar fichas de juegos".into()
@@ -459,7 +482,9 @@ pub async fn review(state: &AppState, kind: &str, library: bool) -> AppResult<Su
         }
     }
 
+    let mut done = 0;
     for chunk in missing.chunks(batch) {
+        tell("fichas", done, missing.len());
         let asked: Vec<Wanted> = chunk.iter().map(wanted).collect();
         for (i, m) in chunk
             .iter()
@@ -467,13 +492,15 @@ pub async fn review(state: &AppState, kind: &str, library: bool) -> AppResult<Su
         {
             summary.found += usize::from(m.best.is_some());
             save_match(state, kind, i, m).await?;
+            done += 1;
+            tell("fichas", done, missing.len());
         }
     }
 
-    check_suspects(state, kind, suspects, batch, &mut summary).await?;
-    summary.ratings = fill_ratings(state, kind, library).await?;
+    check_suspects(state, kind, suspects, batch, &mut summary, on).await?;
+    summary.ratings = fill_ratings(state, kind, library, on).await?;
     // Las de IMDb y Steam son un extra: si fallan, lo encontrado sigue valiendo.
-    if library && let Err(e) = crate::scores::update_due(state).await {
+    if library && let Err(e) = crate::scores::update_due(state, on).await {
         eprintln!("Notas de IMDb y Steam: {e}");
     }
 
@@ -534,7 +561,19 @@ async fn check_suspects(
     suspects: Vec<Item>,
     batch: usize,
     summary: &mut Summary,
+    on: OnStep<'_>,
 ) -> AppResult<()> {
+    let total = suspects.len();
+    let tell = |left: usize| {
+        on(Step {
+            step: "dudosas",
+            done: total - left,
+            total,
+        })
+    };
+    if total > 0 {
+        tell(total);
+    }
     let mut suspects = suspects;
     if kind == kinds::GAME
         && !suspects.is_empty()
@@ -567,7 +606,9 @@ async fn check_suspects(
         }
         suspects = left;
     }
+    let mut left = suspects.len();
     for chunk in suspects.chunks(batch) {
+        tell(left);
         let asked: Vec<Wanted> = chunk.iter().map(wanted).collect();
         for (i, m) in chunk
             .iter()
@@ -581,6 +622,7 @@ async fn check_suspects(
                     .set_candidates(&i.platform, &i.external_id, &others, Some(current))?;
                 summary.doubtful += 1;
             }
+            left -= 1;
             state
                 .db
                 .mark_meta_reviewed(&i.platform, &i.external_id, &i.title, current)?;
@@ -608,7 +650,12 @@ fn other_choices(kind: &str, current: i64, m: Match) -> Vec<GameMeta> {
 
 /// Pide la nota de las fichas que no la tienen, salvo las preguntadas hace poco y lo que aún no ha
 /// salido. Devuelve cuántas la tienen ahora. Para sumar otra fuente de notas, este es el sitio.
-async fn fill_ratings(state: &AppState, kind: &str, library: bool) -> AppResult<usize> {
+async fn fill_ratings(
+    state: &AppState,
+    kind: &str,
+    library: bool,
+    on: OnStep<'_>,
+) -> AppResult<usize> {
     let today = state.db.local_today()?;
     // La misma ficha en varios títulos (biblioteca y deseados) se pide una vez.
     let mut pending: HashMap<i64, Vec<(String, String)>> = HashMap::new();
@@ -643,6 +690,17 @@ async fn fill_ratings(state: &AppState, kind: &str, library: bool) -> AppResult<
     };
     let ids: Vec<i64> = pending.keys().copied().collect();
     let mut with_rating = 0;
+    let (mut done, total) = (0, ids.len());
+    let tell = |done| {
+        on(Step {
+            step: "notas",
+            done,
+            total,
+        })
+    };
+    if total > 0 {
+        tell(0);
+    }
     if kind == kinds::GAME {
         let Some((client, secret)) = igdb_credentials(&state.db)? else {
             return Ok(0);
@@ -656,6 +714,8 @@ async fn fill_ratings(state: &AppState, kind: &str, library: bool) -> AppResult<
             for id in chunk {
                 with_rating += save(*id, found.get(id).copied().flatten())?;
             }
+            done += chunk.len();
+            tell(done);
         }
         return Ok(with_rating);
     }
@@ -669,6 +729,8 @@ async fn fill_ratings(state: &AppState, kind: &str, library: bool) -> AppResult<
         .buffer_unordered(4);
     let mut error = None;
     while let Some((id, rating)) = answers.next().await {
+        done += 1;
+        tell(done);
         match rating {
             Ok(r) => with_rating += save(id, r)?,
             // Una ficha que TMDB ha borrado no debe dejar sin nota a las demás.
