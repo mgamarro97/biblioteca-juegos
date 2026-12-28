@@ -42,6 +42,7 @@ Lo que ha ido cambiando en Media Tracker, de lo más nuevo a lo más antiguo.
 - En las ofertas se ve también, como en Deseados, si el juego sigue en **early access** o si **aún no ha salido**, con su fecha de lanzamiento.
 - Nuevo diseño en cuadrícula de 2×2 con cajas del mismo alto y barras de desplazamiento finas.
 - En **Próximos lanzamientos** puedes filtrar por **juegos, series o películas**, y cada tarjeta lleva su tipo bien visible con el color de su categoría.
+- Las tarjetas de **Próximos lanzamientos** ya no llevan la franja de color a la izquierda: el tipo se ve en su etiqueta.
 - Los estrenos con **solo mes o solo año** se ordenan como si salieran el último día de ese mes o año, detrás de los que seguro salen antes (también en «Próximamente» de la Biblioteca).
 - En **Próximos lanzamientos**, lo que solo tiene mes o año ya no aparece si el final de ese mes o año queda fuera del rango elegido: «2027» no sale en los próximos 30 días.
 - En **Jugando ahora**, los juegos instalados de Steam y Epic tienen su botón **▶ Jugar** al pasar el ratón.
