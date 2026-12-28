@@ -49,13 +49,17 @@ pub fn group(games: Vec<GameView>) -> Vec<GameView> {
     let mut merged: HashMap<usize, Vec<Source>> = HashMap::new();
     // Marcado en una tienda, marcado el juego: la que manda puede cambiar (al ponerle estado, por ejemplo).
     let mut shortlisted: HashSet<usize> = HashSet::new();
+    let mut endless: HashSet<usize> = HashSet::new();
     for idx in groups.into_values().filter(|v| v.len() > 1) {
-        // Manda la que ya tiene estado; si no, la tienda con más prioridad.
+        // Manda la que ya tiene estado; si no, la que tenga algo puesto por el usuario (un juego «Sin final»
+        // puede no tener estado) y, a igualdad, la tienda con más prioridad.
         let primary = *idx
             .iter()
             .min_by_key(|i| {
                 (
                     games[**i].status.is_none(),
+                    games[**i].completed_year.is_none(),
+                    !games[**i].endless,
                     rank(&games[**i].platform),
                     games[**i].external_id.clone(),
                 )
@@ -82,6 +86,9 @@ pub fn group(games: Vec<GameView>) -> Vec<GameView> {
         }
         if idx.iter().any(|i| games[*i].shortlisted) {
             shortlisted.insert(primary);
+        }
+        if idx.iter().any(|i| games[*i].endless) {
+            endless.insert(primary);
         }
         merged.insert(primary, sources);
     }
@@ -130,6 +137,7 @@ pub fn group(games: Vec<GameView>) -> Vec<GameView> {
                     g.early_access = ea;
                 }
                 g.shortlisted = shortlisted.contains(&i);
+                g.endless = endless.contains(&i);
                 g.sources = sources;
             }
             g
@@ -168,6 +176,7 @@ pub(crate) mod tests {
             early_access: None,
             excel_year: None,
             shortlisted: false,
+            endless: false,
             modified_at: None,
             episodes: None,
             season_years: vec![],
@@ -216,6 +225,25 @@ pub(crate) mod tests {
         assert_eq!(out.len(), 1);
         assert_eq!(out[0].platform, "steam");
         assert!(out[0].shortlisted);
+    }
+
+    #[test]
+    fn sin_final_no_esconde_lo_apuntado_en_otra_tienda() {
+        let psn = || {
+            let mut g = game("psn", "p1", "Balatro", 300);
+            g.endless = true;
+            g.completed_year = Some(2024);
+            g
+        };
+        let mut steam = game("steam", "1", "Balatro", 600);
+        steam.endless = true;
+        let out = group(vec![steam, psn()]);
+        assert_eq!((out[0].platform.as_str(), out[0].endless), ("psn", true));
+        // Con estado en una tienda, manda esa y conserva la marca.
+        let mut steam = game("steam", "1", "Balatro", 600);
+        steam.status = Some("jugando".into());
+        let out = group(vec![steam, psn()]);
+        assert_eq!((out[0].platform.as_str(), out[0].endless), ("steam", true));
     }
 
     #[test]

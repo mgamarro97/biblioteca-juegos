@@ -12,6 +12,7 @@ export type Status =
   | "completado"
   | "completado_100"
   | "abandonado"
+  /** Ya no es un estado de la biblioteca: es el azul claro del Excel, la marca «Sin final». */
   | "live_service"
   /** Solo series: has visto todo lo emitido y esperas capítulos nuevos. */
   | "al_dia";
@@ -35,7 +36,7 @@ const KIND_STATUS: Record<Kind, Partial<Record<Status, string>>> = {
 };
 
 const KIND_STATUSES: Record<Kind, Status[]> = {
-  juego: ["sin_empezar", "jugando", "en_pausa", "completado", "completado_100", "abandonado", "live_service"],
+  juego: ["sin_empezar", "jugando", "en_pausa", "completado", "completado_100", "abandonado"],
   serie: ["sin_empezar", "jugando", "al_dia", "en_pausa", "completado", "abandonado"],
   pelicula: ["sin_empezar", "completado", "abandonado"],
 };
@@ -50,7 +51,7 @@ export const STATUS_LABELS: Record<Status, string> = {
   completado: "Completado",
   completado_100: "Completado al 100%",
   abandonado: "Abandonado",
-  live_service: "Pozo de horas",
+  live_service: "Sin final",
   al_dia: "Al día",
 };
 
@@ -125,6 +126,8 @@ export interface Game {
   tags: string[];
   /** En Favoritos de la pestaña Pendientes. */
   shortlisted?: boolean;
+  /** «Sin final»: no se acaba nunca, esté en el estado que esté. Solo juegos. */
+  endless?: boolean;
   meta: GameMeta | null;
   watch?: WatchInfo | null;
   trailerUrl?: string | null;
@@ -835,6 +838,7 @@ export interface SeasonPreview {
 export interface GameRef extends Key {
   title: string;
   status: Status | null;
+  endless: boolean;
   completedYear: number | null;
   minutes: number;
   /** Ninguna tienda da sus horas: se pueden poner las del Excel. */
@@ -857,6 +861,8 @@ export interface ExcelUpdatePreview {
 /** Lo que cambia en un juego; null es «se queda como está». */
 export interface GameUpdate extends Key {
   status: Status | null;
+  /** Marcarlo como «Sin final» (nunca quita la marca). */
+  endless: boolean;
   completedYear: number | null;
   minutes: number | null;
   log: YearLog[];
@@ -890,6 +896,8 @@ export interface AssistantFields {
   releaseDate?: string | null;
   trailerUrl?: string | null;
   earlyAccess?: boolean | null;
+  /** Poner o quitar la marca «Sin final». */
+  endless?: boolean | null;
   refetch?: boolean;
   searchTitle?: string | null;
 }
@@ -1032,7 +1040,7 @@ export const DEFAULT_CONSOLES = ["PC", "PS2", "PS3", "GBA", "NDS", "3DS", "GameC
 /** Pestaña «Pendientes» de juegos: pendientes o en pausa (del Excel o marcados así) y juegos de tienda
  * sin estado ni horas. */
 export const inBacklog = (g: Game) =>
-  g.status === "sin_empezar" || g.status === "en_pausa" || (g.status == null && effectiveMinutes(g) === 0);
+  g.status === "sin_empezar" || g.status === "en_pausa" || (g.status == null && !g.endless && effectiveMinutes(g) === 0);
 
 /** Estados de juego que llevan a la pestaña «Pendientes». */
 export const PENDING_STATUSES: Status[] = ["sin_empezar", "en_pausa"];
@@ -1158,6 +1166,7 @@ export const api = {
   addItem: (kind: Kind, title: string) => invoke<void>("add_item", { kind, title }),
   deleteItem: (k: Key) => invoke<void>("delete_item", { ...k }),
   /** Mete o saca juegos de Favoritos. Con las claves de todas sus tiendas (`storeKeys`). */
+  setEndless: (items: Key[], on: boolean) => invoke<void>("set_endless", { items, on }),
   setShortlisted: (items: Key[], on: boolean) => invoke<void>("set_shortlisted", { items, on }),
   /** Quita varios de golpe (mismas reglas que deleteItem). Devuelve cuántos se quitaron. */
   deleteItems: (items: Key[]) => invoke<number>("delete_items", { items }),
@@ -1316,6 +1325,9 @@ export const AVAILABILITY_FILTERS: [Availability, string][] = [
 
 /** Casilla de «Más filtros» que deja solo los juegos instalados en este equipo. */
 export const INSTALLED_FILTER = "instalados";
+/** Casilla de «Más filtros» que deja solo los juegos marcados como «Sin final». */
+export const ENDLESS_FILTER = "sin_final";
+export const ENDLESS_HINT = "No se acaba nunca. Sale en «Jugando ahora» mientras lo tengas instalado.";
 
 
 /** Copia de seguridad de la base (carpeta «copias» junto a los datos de la app). */

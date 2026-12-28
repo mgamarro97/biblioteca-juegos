@@ -42,7 +42,8 @@ const SAMPLE: State = {
   games: [
     sample("steam", "2379780", "Balatro", 21000, "completado_100", 2025, ["roguelike"]),
     {
-      ...sample("steam", "1145350", "Hades II", 13000, "live_service", 2025, ["roguelike"]),
+      ...sample("steam", "1145350", "Hades II", 13000, null, 2025, ["roguelike"]),
+      endless: true,
       // Varios vídeos de IGDB: la ficha los muestra en carrusel.
       meta: {
         igdbId: 1,
@@ -982,6 +983,7 @@ export async function previewInvoke<T>(cmd: string, args: Args = {}): Promise<T>
           externalId: g.externalId,
           title: g.title,
           status: g.status,
+          endless: !!g.endless,
           completedYear: g.completedYear,
           minutes: g.playtimeOverrideMinutes ?? g.playtimeMinutes,
           hoursEditable: g.playtimeMinutes === 0,
@@ -1007,6 +1009,7 @@ export async function previewInvoke<T>(cmd: string, args: Args = {}): Promise<T>
       for (const it of games)
         await update({ platform: it.platform, externalId: it.externalId }, (g) => {
           g.status = it.status ?? g.status;
+          if (it.endless) g.endless = true;
           if (it.completedYear) setYears(g, [...(g.years ?? []), it.completedYear]);
           g.playtimeOverrideMinutes = it.minutes ?? g.playtimeOverrideMinutes;
           g.yearLog = it.log;
@@ -1134,6 +1137,14 @@ export async function previewInvoke<T>(cmd: string, args: Args = {}): Promise<T>
       s.games = s.games.filter((g) => !gone.has(`${g.platform}:${g.externalId}`));
       save();
       return r(before - s.games.length);
+    }
+    case "set_endless": {
+      const keys = new Set((args.items as { platform: string; externalId: string }[]).map((k) => `${k.platform}:${k.externalId}`));
+      s.games.forEach((g) => {
+        if (keys.has(`${g.platform}:${g.externalId}`)) g.endless = args.on === true;
+      });
+      save();
+      return r(undefined);
     }
     case "set_shortlisted": {
       const keys = new Set((args.items as { platform: string; externalId: string }[]).map((k) => `${k.platform}:${k.externalId}`));
@@ -1444,6 +1455,25 @@ export async function previewInvoke<T>(cmd: string, args: Args = {}): Promise<T>
         ]);
       }
       const hits = s.games.filter((g) => msg.includes(g.title.toLowerCase()));
+      // «Marca X como sin final» o «quita sin final a X».
+      if (/sin final|pozo de horas/i.test(msg)) {
+        const on = !/quita|ya no/i.test(msg);
+        // «Hades II» contiene «Hades»: vale el nombre más largo.
+        const g = hits.filter((x) => x.kind === "juego").sort((x, y) => y.title.length - x.title.length)[0];
+        if (g)
+          return r([
+            {
+              kind: "juego",
+              action: "update",
+              title: g.title,
+              fields: { ...noFields, endless: on },
+              target: { platform: g.platform, externalId: g.externalId, title: g.title },
+              into: null,
+              summary: `Actualizar «${g.title}»: ${on ? "sin final" : "quitar «Sin final»"}`,
+              error: null,
+            },
+          ]);
+      }
       const fields = { status: null, completedYear: null, hours: null, console: null, season: null, episode: null, tagsAdd: [], tagsRemove: [], notes: null, refetch: true };
       return r(
         hits.map((g) => ({
@@ -1475,6 +1505,7 @@ export async function previewInvoke<T>(cmd: string, args: Args = {}): Promise<T>
         const g = a.action === "update" && s.games.find((x) => x.platform === a.target?.platform && x.externalId === a.target?.externalId);
         if (!g) continue;
         if (a.fields.status) g.status = a.fields.status;
+        if (a.fields.endless != null) g.endless = a.fields.endless;
         if (a.fields.console) g.console = a.fields.console;
         if (a.fields.completedYear) {
           const last = airedSeasons(g).pop() ?? g.season ?? 1;

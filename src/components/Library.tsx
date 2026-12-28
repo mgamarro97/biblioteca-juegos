@@ -6,6 +6,8 @@ import {
   lastPlayedKey,
   availability,
   AVAILABILITY_FILTERS,
+  ENDLESS_FILTER,
+  ENDLESS_HINT,
   INSTALLED_FILTER,
   launchTarget,
   effectiveMinutes,
@@ -56,6 +58,7 @@ import { playGame, useInstalled } from "../hooks/useInstalled";
 import { notify } from "./Notice";
 import { SearchBox } from "./SearchBox";
 import { BookmarkIcon } from "./Bookmark";
+import { EndlessMark } from "./Endless";
 
 /** Opción «Sin…» de los filtros de casillas (no choca con ningún valor real). */
 const NONE = "_none";
@@ -215,7 +218,7 @@ export default function Library({
   const installed = useInstalled();
   const play = useCallback((g: Game) => playGame(g, installed), [installed]);
   const moreFilters = useMemo<[string, string][]>(
-    () => [...AVAILABILITY_FILTERS, [INSTALLED_FILTER, "Instalados"]],
+    () => [...AVAILABILITY_FILTERS, [INSTALLED_FILTER, "Instalados"], [ENDLESS_FILTER, "∞ Sin final"]],
     [],
   );
   const services = useMemo(
@@ -283,7 +286,8 @@ export default function Library({
   const shown = useMemo(() => {
     const q = query.trim().toLowerCase();
     const onlyInstalled = avail.includes(INSTALLED_FILTER);
-    const availOnly = avail.filter((a) => a !== INSTALLED_FILTER);
+    const onlyEndless = avail.includes(ENDLESS_FILTER);
+    const availOnly = avail.filter((a) => a !== INSTALLED_FILTER && a !== ENDLESS_FILTER);
     const list = games.filter(
       (g) =>
         (!q || g.title.toLowerCase().includes(q)) &&
@@ -293,6 +297,7 @@ export default function Library({
         passes(service, watchServices(g.watch), NONE) &&
         passes(status, g.status ? [g.status] : [], NONE) &&
         (availOnly.length === 0 || availOnly.includes(availability(g))) &&
+        (!onlyEndless || !!g.endless) &&
         (!onlyInstalled || launchTarget(g, installed) != null) &&
         (!minRating || (ratingOf(g).rating ?? -1) >= minRating * 10),
     );
@@ -556,6 +561,22 @@ export default function Library({
       await onChanged();
       const what = n === 1 ? "1 juego" : `${n} juegos`;
       notify("ok", on ? `${what} en Favoritos.` : `${what} fuera de Favoritos.`);
+    } catch (e) {
+      onError(errorText(e));
+    } finally {
+      setRemoving(false);
+    }
+  };
+  const allEndless = pickedShown.length > 0 && pickedShown.every((g) => g.endless);
+  const endlessPicked = async () => {
+    const n = pickedShown.length;
+    const on = !allEndless;
+    setRemoving(true);
+    try {
+      await api.setEndless(pickedShown.flatMap(storeKeys), on);
+      await onChanged();
+      const what = n === 1 ? "1 juego" : `${n} juegos`;
+      notify("ok", on ? `${what} con la marca «Sin final».` : `${what} sin la marca «Sin final».`);
     } catch (e) {
       onError(errorText(e));
     } finally {
@@ -842,6 +863,15 @@ export default function Library({
                 <option value="_none">Sin estado</option>
               </select>
             )}
+            {isGame && !confirmBulk && (
+              <button
+                onClick={endlessPicked}
+                disabled={pickedShown.length === 0 || removing || updating != null}
+                title={ENDLESS_HINT}
+              >
+                {allEndless ? "Quitar «Sin final»" : "Marcar «Sin final»"}
+              </button>
+            )}
             {pending && !confirmBulk && (
               <button onClick={shortlistPicked} disabled={pickedShown.length === 0 || removing || updating != null}>
                 {allShortlisted ? "Quitar de Favoritos" : "Añadir a Favoritos"}
@@ -1024,6 +1054,7 @@ const GameCard = memo(function GameCard({
                 🏆
               </span>
             )}
+            {isGame && g.endless && <EndlessMark />}
             {g.title}
           </span>
           <span className="meta">

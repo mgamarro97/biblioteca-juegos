@@ -1179,8 +1179,8 @@ export default function SettingsView({ onChanged, onError, knownUpdate = null, f
           cabecera (PELIS, SERIES, ANIMES); los animes entran como series con la
           etiqueta "anime" y la temporada del nombre ("S2-S4") pasa a las notas.
           Las pelis sin color cuentan como vistas. El color del juego marca el
-          estado: verde completado, amarillo en curso, naranja abandonado, azul
-          pozo de horas y sin color pendiente. El año de la hoja en verde
+          estado: verde completado, amarillo en curso, naranja abandonado y sin
+          color pendiente. El azul marca «Sin final» sin cambiar el estado. El año de la hoja en verde
           es el año de completado. Los juegos que no estén en tus tiendas se
           añaden como juegos del Excel. Volver a importar sobrescribe estado,
           año y notas con lo que diga el Excel. Cada vez que sincronizas una
