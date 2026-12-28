@@ -417,6 +417,9 @@ async fn generate_full(
 ) -> AppResult<Answer> {
     let _turn = IN_FLIGHT.acquire().await.ok();
     let mut req = req.clone();
+    if !takes_temperature(model) {
+        req.temperature = None;
+    }
     let mut tries = 0;
     loop {
         let hit = match send_once(http, key, model, &req).await {
@@ -436,6 +439,13 @@ async fn generate_full(
         }
         tries += 1;
     }
+}
+
+/// Desde Gemini 3, Google pide no tocar la temperatura: por debajo de la suya, el modelo puede entrar en
+/// bucle (tarda minutos o devuelve un JSON cortado).
+/// https://ai.google.dev/gemini-api/docs/generate-content/gemini-3
+fn takes_temperature(model: &str) -> bool {
+    model.starts_with("gemini-1") || model.starts_with("gemini-2")
 }
 
 /// Una llamada a `generateContent`.
@@ -868,6 +878,14 @@ mod tests {
         );
         assert_eq!(search["tools"][0], json!({ "googleSearch": {} }));
         assert!(search.get("systemInstruction").is_none());
+    }
+
+    #[test]
+    fn only_old_models_take_temperature() {
+        assert!(takes_temperature("gemini-2.5-flash"));
+        for model in [DEFAULT_MODEL, "gemini-3.1-pro", "gemini-flash-latest"] {
+            assert!(!takes_temperature(model), "{model}");
+        }
     }
 
     #[test]

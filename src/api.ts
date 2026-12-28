@@ -929,6 +929,8 @@ export interface AssistantFields {
   endless?: boolean | null;
   refetch?: boolean;
   searchTitle?: string | null;
+  /** Año de la ficha buena, si lo dice. */
+  searchYear?: number | null;
 }
 
 /** Título que recomienda el asistente; `owned` si ya está pendiente en la biblioteca. */

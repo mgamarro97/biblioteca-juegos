@@ -228,7 +228,7 @@ export default function Copilot({ view, inSettings, games, wishes, onChanged }: 
     const key = { platform: target.platform, externalId: target.externalId };
     // Sin la búsqueda de ficha, lo que quede (si pedía más cambios) se aplica con el resto.
     const rest: AssistantAction = otherChanges(a)
-      ? { ...a, fields: { ...a.fields, refetch: false, searchTitle: null }, metaChoices: [] }
+      ? { ...a, fields: { ...a.fields, refetch: false, searchTitle: null, searchYear: null }, metaChoices: [] }
       : { ...a, metaChoices: [], handled: true };
     let result: AssistantResult;
     if (meta) {
