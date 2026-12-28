@@ -35,6 +35,7 @@ import { MetaChoiceList, useItemCandidates } from "./MetaCandidates";
 import { notify } from "./Notice";
 import RefreshButton, { RefreshIcon } from "./RefreshButton";
 import SeasonYears from "./SeasonYears";
+import TitleYears from "./TitleYears";
 import WatchLine from "./WatchLine";
 import { BookmarkIcon } from "./Bookmark";
 
@@ -56,7 +57,6 @@ export default function GameDetail({ kind, game, onClose, onChanged, onItemChang
   const canInstall = isGame && !canPlay && installTarget(game) != null;
   const k = { platform: game.platform, externalId: game.externalId };
   const [confirmRemove, setConfirmRemove] = useState(false);
-  const [year, setYear] = useState(game.completedYear?.toString() ?? "");
   const [hours, setHours] = useState(
     game.playtimeOverrideMinutes != null ? String(Math.round((game.playtimeOverrideMinutes / 60) * 100) / 100) : "",
   );
@@ -154,15 +154,9 @@ export default function GameDetail({ kind, game, onClose, onChanged, onItemChang
     run(async () => {
       const s = (value || null) as Status | null;
       await api.setStatus(k, s);
-      // Al marcarlo completado, propone el año actual si no tenía.
-      if (s === "completado" || s === "completado_100") {
-        if (!game.completedYear) setYear(String(new Date().getFullYear()));
-        await noteFinishedYear(game);
-      }
+      // Al marcarlo completado, apunta el año actual si no tenía o si lo estaba repitiendo.
+      if (s === "completado" || s === "completado_100") await noteFinishedYear(game);
     });
-
-  const saveYear = () =>
-    run(() => api.setCompletedYear(k, year.trim() ? Number(year) : null));
 
   const saveHours = () =>
     run(() => api.setManualHours(k, hours.trim() ? Number(hours.replace(",", ".")) : null));
@@ -324,22 +318,8 @@ export default function GameDetail({ kind, game, onClose, onChanged, onItemChang
             ))}
           </select>
         </label>
-        {kind !== "serie" && (
-        <label>
-          {isGame ? "Año de completado" : "Vista en"}
-          <input
-            type="number"
-            min={1970}
-            max={2100}
-            placeholder="Ej. 2024"
-            value={year}
-            onChange={(e) => setYear(e.target.value)}
-            onBlur={saveYear}
-            onKeyDown={(e) => e.key === "Enter" && saveYear()}
-          />
-        </label>
-        )}
       </div>
+      {kind !== "serie" && <TitleYears game={game} onSaved={() => onItemChanged(k)} onError={onError} />}
       {isGame && (
       <label>
         Horas manuales

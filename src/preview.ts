@@ -64,6 +64,7 @@ const SAMPLE: State = {
     {
       ...sample("steam", "1030300", "Hollow Knight: Silksong", 8300, "completado_100", 2025, ["metroidvania"]),
       // Jugado en dos años según el Excel, para ver «Overview».
+      years: [2025, 2026],
       yearLog: [
         { year: 2025, pos: 24, status: "completado_100", minutes: 6350, seasons: [] },
         { year: 2026, pos: 35, status: "completado", minutes: 1950, seasons: [] },
@@ -77,7 +78,7 @@ const SAMPLE: State = {
     // En pausa: sale en la pestaña «Pendientes», no en la Biblioteca.
     sample("manual", "death stranding", "Death Stranding", 720, "en_pausa", null, []),
     // El original de 2005: el remake de 2023 en Deseados no sale como «Ya en tu biblioteca».
-    { ...sample("steam", "254700", "Resident Evil 4", 1200, "completado", 2015, []), releaseDate: "2005-01-11" },
+    { ...sample("steam", "254700", "Resident Evil 4", 1200, "completado", 2023, []), years: [2015, 2023], releaseDate: "2005-01-11" },
     { ...sample("steam", "1903340", "Clair Obscur: Expedition 33", 1700, "jugando", null, []), lastPlayed: daysAgo(2) },
     { ...sample("manual", "persona 5 royal", "Persona 5 Royal", 540, "jugando", null, []), console: "Switch", lastPlayed: daysAgo(5) },
     { ...sample("steam", "1086940", "Baldur's Gate 3", 4150, "jugando", null, []), lastPlayed: daysAgo(12) },
@@ -256,6 +257,12 @@ function sample(
   };
 }
 
+/** Años de un juego o película: el de completado es el más reciente. */
+function setYears(g: Game, years: number[]) {
+  g.years = [...new Set(years)].sort((a, b) => a - b);
+  g.completedYear = g.years[g.years.length - 1] ?? null;
+}
+
 function ratedMeta(title: string, rating: number): Game["meta"] {
   return { igdbId: 0, name: title, coverUrl: null, releaseYear: null, genres: [], summary: null, platforms: [], rating, ratingRead: true };
 }
@@ -372,6 +379,7 @@ async function load(): Promise<State> {
       const last = (g.status === "completado" ? airedSeasons(g).pop() : null) ?? g.season ?? 1;
       g.seasonYears = g.completedYear ? [{ season: last, year: g.completedYear }] : [];
     });
+  state.games.filter((g) => g.kind !== "serie" && !g.years).forEach((g) => (g.years = g.completedYear ? [g.completedYear] : []));
   // Duración inventada de HowLongToBeat (en la app sale de su web).
   state.games.filter((g) => g.kind === "juego" && g.hltb === undefined).forEach((g) => (g.hltb = fakeHltb(g)));
   // Un par de juegos que también están en PlayStation o Switch, para ver la suma de horas.
@@ -695,7 +703,14 @@ export async function previewInvoke<T>(cmd: string, args: Args = {}): Promise<T>
       await update(args, (g) => (g.status = (args.status as Game["status"]) ?? null));
       return r(undefined);
     case "set_completed_year":
-      await update(args, (g) => (g.completedYear = (args.year as number | null) ?? null));
+      await update(args, (g) => {
+        const year = (args.year as number | null) ?? null;
+        if (g.kind === "serie") g.completedYear = year;
+        else setYears(g, year == null ? [] : [...(g.years ?? []), year]);
+      });
+      return r(undefined);
+    case "set_title_years":
+      await update(args, (g) => setYears(g, args.years as number[]));
       return r(undefined);
     case "set_season_years":
       await update(args, (g) => {
@@ -917,7 +932,7 @@ export async function previewInvoke<T>(cmd: string, args: Args = {}): Promise<T>
       for (const it of games)
         await update({ platform: it.platform, externalId: it.externalId }, (g) => {
           g.status = it.status ?? g.status;
-          g.completedYear = it.completedYear ?? g.completedYear;
+          if (it.completedYear) setYears(g, [...(g.years ?? []), it.completedYear]);
           g.playtimeOverrideMinutes = it.minutes ?? g.playtimeOverrideMinutes;
           g.yearLog = it.log;
         });
@@ -1376,7 +1391,8 @@ export async function previewInvoke<T>(cmd: string, args: Args = {}): Promise<T>
         if (a.fields.completedYear) {
           const last = airedSeasons(g).pop() ?? g.season ?? 1;
           if (g.kind === "serie") g.seasonYears = withSeasons(g.seasonYears ?? [], a.fields.seasonsSeen ?? [last], a.fields.completedYear);
-          g.completedYear = Math.max(...(g.seasonYears ?? []).map((x) => x.year), a.fields.completedYear);
+          if (g.kind === "serie") g.completedYear = Math.max(...(g.seasonYears ?? []).map((x) => x.year), a.fields.completedYear);
+          else setYears(g, [...(g.years ?? []), a.fields.completedYear]);
         }
       }
       save();

@@ -10,6 +10,7 @@ import {
   type Game,
   type SeasonYear,
 } from "../api";
+import YearForm from "./YearForm";
 
 /** A partir de estas temporadas, se marcan por tramos y no salen todos los botones de golpe. */
 const LONG = 10;
@@ -179,27 +180,7 @@ export default function SeasonYears({ game, onSaved, onError }: Props) {
               + Añadir año
             </button>
           ) : (
-            <form
-              onSubmit={(e) => {
-                e.preventDefault();
-                addYear();
-              }}
-            >
-              <input
-                autoFocus
-                type="number"
-                aria-label="Año"
-                value={adding}
-                onFocus={(e) => e.target.select()}
-                onChange={(e) => setAdding(e.target.value)}
-              />
-              <button type="submit" className="primary">
-                Añadir
-              </button>
-              <button type="button" onClick={() => setAdding(null)}>
-                Cancelar
-              </button>
-            </form>
+            <YearForm value={adding} onChange={setAdding} onSubmit={addYear} onCancel={() => setAdding(null)} />
           )}
         </li>
         {years

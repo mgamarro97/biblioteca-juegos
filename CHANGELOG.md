@@ -47,6 +47,8 @@ Lo que ha ido cambiando en Media Tracker, de lo más nuevo a lo más antiguo.
 - Con **Leer años del Excel** recupera el estado y las **horas de cada año** de tus juegos, sin cambiar nada más de tu biblioteca.
 - En Overview **ya no sale lo que no has empezado**: ni años futuros, ni temporadas o pelis sin estrenar, ni las que en el Excel solo tenías apuntadas para ver. Esas temporadas también dejan de salir como vistas en la ficha.
 - Al pulsar un título en Overview, su **ficha se abre a la derecha sin salir de la pestaña**, para cambiarle lo que quieras ahí mismo.
+- Overview **ya no enseña horas**: solo los títulos de cada año, su estado y sus temporadas.
+- Un juego terminado que **vuelves a empezar** sale en curso este año y sigue como terminado en el año en que lo acabaste.
 
 ### Avisos
 - **Campana de avisos** 🔔 junto a Ajustes: estrenos de tus deseados, capítulos nuevos y bajadas de precio.
@@ -101,6 +103,7 @@ Lo que ha ido cambiando en Media Tracker, de lo más nuevo a lo más antiguo.
 
 ### Fichas
 - En las series, la ficha tiene una **línea de tiempo** con el **año en que viste cada temporada**: toca un año para marcar las suyas, añade o quita años y, si la has vuelto a ver, también queda apuntado. Sustituye a «Vista en».
+- **Juegos y pelis repetidos**: su ficha también tiene línea de tiempo, con todos los años en que lo has terminado o la has visto. Al apuntar un año nuevo ya no se pierde el anterior, y si vienen del Excel ya salen todos.
 - Al terminar una temporada con el **+1**, se apunta sola en el año actual. Si a alguna le falta el año, la ficha te lo dice y se lo pones de un toque.
 - Los años por temporada que tenías en el Excel («Community S2-S4» en la hoja de 2024) ya salen en la línea de tiempo.
 - **Actualiza de golpe las temporadas vistas** desde tu Excel, en Ajustes → Importar desde Excel: solo cuentan las series con color de fondo, y ves cómo quedará cada una antes de guardar.

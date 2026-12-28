@@ -1,6 +1,6 @@
 import { type CSSProperties, useEffect, useMemo, useRef, useState } from "react";
 import { open } from "@tauri-apps/plugin-dialog";
-import { api, errorText, formatHours, type Game, type Key, type Kind, type Status, statusLabel } from "../api";
+import { api, errorText, type Game, type Key, type Kind, type Status, statusLabel } from "../api";
 import { isPreview } from "../preview";
 import { type Column, type YearEntry, yearSummaries } from "../years";
 import GameDetail from "./GameDetail";
@@ -29,11 +29,9 @@ const LEGEND = [
   ["dropped", "Abandonado"],
 ];
 
-const hours = (minutes: number | null) => (minutes ? formatHours(minutes) : null);
-
 function describe(e: YearEntry): string {
   const name = [e.game.title, e.seasons].filter(Boolean).join(" ");
-  return [name, statusLabel(e.game.kind, e.status), hours(e.minutes)].filter(Boolean).join(" · ");
+  return [name, statusLabel(e.game.kind, e.status)].filter(Boolean).join(" · ");
 }
 
 interface Props {
@@ -67,7 +65,6 @@ export default function Overview({ games, onChanged, onItemChanged, onError }: P
   };
   const [busy, setBusy] = useState(false);
   const current = years.find((y) => y.year === picked) ?? years[0];
-  const most = Math.max(1, ...years.map((y) => y.minutes));
   const fromExcel = games.some((g) => g.yearLog?.length);
 
   // Con muchos años, el elegido puede quedar fuera de la vista al volver de otra pestaña.
@@ -107,7 +104,7 @@ export default function Overview({ games, onChanged, onItemChanged, onError }: P
   };
 
   const excelButton = (
-    <button onClick={readExcel} disabled={busy} title="Lee el estado y las horas de cada año. No cambia nada más de tu biblioteca.">
+    <button onClick={readExcel} disabled={busy} title="Lee el estado de cada año y apunta en cada ficha cuándo lo terminaste. No cambia nada más de tu biblioteca.">
       {busy ? "Leyendo…" : "Leer años del Excel"}
     </button>
   );
@@ -139,10 +136,6 @@ export default function Overview({ games, onChanged, onItemChanged, onError }: P
                   <span aria-hidden>{c.icon}</span> {y.entries.filter((e) => e.column === c.id).length}
                 </span>
               ))}
-              <span className="ov-hours">{hours(y.minutes)}</span>
-            </span>
-            <span className="ov-bar" aria-hidden>
-              <i style={{ width: `${(y.minutes / most) * 100}%` }} />
             </span>
             <span className="ov-map" aria-hidden>
               {COLUMNS.map((c) => (
@@ -180,8 +173,7 @@ export default function Overview({ games, onChanged, onItemChanged, onError }: P
         {!fromExcel && (
           <div className="ov-notice">
             <span>
-              Para ver lo que jugaste y viste cada año, con sus horas, elige tu Excel. Solo se lee eso: tus estados y notas no
-              cambian.
+              Para ver lo que jugaste y viste cada año, elige tu Excel. Solo se lee eso: tus estados y notas no cambian.
             </span>
             {excelButton}
           </div>
@@ -209,7 +201,6 @@ export default function Overview({ games, onChanged, onItemChanged, onError }: P
                           {e.seasons && <small> {e.seasons}</small>}
                         </span>
                         {e.status === "completado_100" && <b className="ov-star">★</b>}
-                        {!!e.minutes && <span className="ov-row-hours">{formatHours(e.minutes)}</span>}
                       </button>
                     ))}
                     {!list.length && <p className="ov-none">Nada este año.</p>}

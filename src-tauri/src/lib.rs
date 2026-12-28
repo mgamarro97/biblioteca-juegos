@@ -1095,6 +1095,17 @@ fn set_completed_year(
     state.db.set_completed_year(&platform, &external_id, year)
 }
 
+/// Lista completa de años en que se terminó un juego o se vio una película.
+#[tauri::command(async)]
+fn set_title_years(
+    state: State<'_, AppState>,
+    platform: String,
+    external_id: String,
+    years: Vec<i64>,
+) -> AppResult<()> {
+    state.db.set_title_years(&platform, &external_id, &years)
+}
+
 /// Lista completa de en qué año se vio cada temporada de una serie.
 #[tauri::command(async)]
 fn set_season_years(
@@ -1208,7 +1219,8 @@ fn apply_excel_import(
     Ok(summary)
 }
 
-/// Lee del Excel solo lo de cada año (color, horas y temporadas) para «Overview»; no cambia nada más.
+/// Lee del Excel solo lo de cada año (color, horas y temporadas) para «Overview», y apunta en
+/// cada ficha los años en que se terminó. No cambia nada más.
 #[tauri::command(async)]
 fn import_year_log(
     state: State<'_, AppState>,
@@ -3938,7 +3950,12 @@ fn apply_fields(
             // Solo el año, sin decir que la ha visto: está corrigiendo el que había.
             db.set_series_year(platform, external_id, y, f.year_guessed, f.status.is_none())?;
         } else {
-            db.set_completed_year(platform, external_id, Some(y))?;
+            // Igual que en las series: sin decir que lo ha terminado, corrige el año que había.
+            if f.status.is_none() {
+                db.fix_title_year(platform, external_id, y)?;
+            } else {
+                db.set_completed_year(platform, external_id, Some(y))?;
+            }
         }
     }
     if let Some(h) = f.hours {
@@ -4451,6 +4468,7 @@ pub fn run() {
             set_status,
             set_completed_year,
             set_season_years,
+            set_title_years,
             set_manual_hours,
             set_notes,
             add_tag,
@@ -4756,6 +4774,29 @@ mod tests {
         assert_eq!((g.season, g.episode), (Some(2), Some(10)));
         // Solo toca las temporadas: el estado sigue igual.
         assert_eq!(g.status.as_deref(), Some("sin_empezar"));
+    }
+
+    #[test]
+    fn anios_de_un_juego_con_el_copilot() {
+        let db = Db::open_in_memory().unwrap();
+        let (p, id) = db.add_own_item(kinds::GAME, "Hades").unwrap();
+        let mut f = assistant::Fields {
+            status: Some("completado".into()),
+            completed_year: Some(2023),
+            ..Default::default()
+        };
+        let years = |f: &assistant::Fields| {
+            apply_fields(&db, &p, &id, f).unwrap();
+            find_game(&db, &p, &id).unwrap().unwrap().years
+        };
+        assert_eq!(years(&f), vec![2023]);
+        // Terminado otra vez: se suma.
+        f.completed_year = Some(2026);
+        assert_eq!(years(&f), vec![2023, 2026]);
+        // Solo el año: corrige el último.
+        f.status = None;
+        f.completed_year = Some(2025);
+        assert_eq!(years(&f), vec![2023, 2025]);
     }
 
     #[test]

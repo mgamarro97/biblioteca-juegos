@@ -171,6 +171,13 @@ CREATE TABLE IF NOT EXISTS season_years (
     year        INTEGER NOT NULL,
     PRIMARY KEY (platform, external_id, season, year)
 );
+-- En qué años se terminó un juego o se vio una película (varios si se ha repetido).
+CREATE TABLE IF NOT EXISTS title_years (
+    platform    TEXT NOT NULL,
+    external_id TEXT NOT NULL,
+    year        INTEGER NOT NULL,
+    PRIMARY KEY (platform, external_id, year)
+);
 -- Lo que dice el Excel de cada título en cada año (casillas con color): estado, horas y temporadas.
 CREATE TABLE IF NOT EXISTS year_log (
     platform    TEXT NOT NULL,
@@ -395,6 +402,8 @@ pub struct GameView {
     /// En qué año se vio cada temporada (solo series), por temporada.
     #[serde(default)]
     pub season_years: Vec<SeasonYear>,
+    /// Juegos y películas: años en que se terminó o se vio, del más antiguo al más reciente.
+    pub years: Vec<i64>,
     /// Lo que dice el Excel de cada año, por año y orden de la hoja.
     #[serde(default)]
     pub year_log: Vec<YearLog>,
@@ -588,7 +597,82 @@ fn migrate(conn: &Connection) -> AppResult<()> {
         }
     }
     season_years_from_notes(conn)?;
-    drop_planned_seasons(conn)
+    drop_planned_seasons(conn)?;
+    title_years_from_log(conn)
+}
+
+/// Una sola vez: los años terminados que ya se habían leído del Excel pasan a la ficha.
+fn title_years_from_log(conn: &Connection) -> AppResult<()> {
+    const DONE: &str = "title_years_from_log";
+    let done: bool = conn.query_row(
+        "SELECT EXISTS (SELECT 1 FROM settings WHERE key = ?1)",
+        params![DONE],
+        |r| r.get(0),
+    )?;
+    if done {
+        return Ok(());
+    }
+    let tx = conn.unchecked_transaction()?;
+    let titles = tx
+        .prepare("SELECT DISTINCT platform, external_id FROM year_log")?
+        .query_map([], |r| Ok((r.get(0)?, r.get(1)?)))?
+        .collect::<Result<Vec<(String, String)>, _>>()?;
+    for (platform, external_id) in titles {
+        let years = finished_in_log(&tx, &platform, &external_id)?;
+        note_excel_years(&tx, &platform, &external_id, &years)?;
+    }
+    tx.execute(
+        "INSERT INTO settings (key, value) VALUES (?1, '1')",
+        params![DONE],
+    )?;
+    tx.commit()?;
+    Ok(())
+}
+
+/// Años en que el Excel da el título por terminado. Las hojas de años que no han llegado no cuentan:
+/// son lista de estrenos.
+fn finished_in_log(conn: &Connection, platform: &str, external_id: &str) -> AppResult<Vec<i64>> {
+    let mut stmt = conn.prepare(
+        "SELECT DISTINCT year FROM year_log
+         WHERE platform = ?1 AND external_id = ?2 AND status IN ('completado', 'completado_100')
+           AND year <= CAST(strftime('%Y', 'now', 'localtime') AS INTEGER)",
+    )?;
+    let rows = stmt.query_map(params![platform, external_id], |r| r.get(0))?;
+    Ok(rows.collect::<Result<_, _>>()?)
+}
+
+/// Añade a la ficha los años que da el Excel. No cuenta como modificación.
+fn note_excel_years(
+    conn: &Connection,
+    platform: &str,
+    external_id: &str,
+    years: &[i64],
+) -> AppResult<()> {
+    let kind = crate::kinds::kind_of(platform);
+    if kind == crate::kinds::SERIES {
+        return Ok(());
+    }
+    if kind == crate::kinds::MOVIE {
+        // El Excel da por vistas todas las pelis sin color: si en la app está pendiente, no se ha visto.
+        let status: Option<String> = conn
+            .query_row(
+                "SELECT status FROM user_data WHERE platform = ?1 AND external_id = ?2",
+                params![platform, external_id],
+                |r| r.get(0),
+            )
+            .optional()?
+            .flatten();
+        if matches!(status.as_deref(), None | Some("sin_empezar")) {
+            return Ok(());
+        }
+    }
+    for year in years {
+        conn.execute(
+            "INSERT OR IGNORE INTO title_years (platform, external_id, year) VALUES (?1, ?2, ?3)",
+            params![platform, external_id, year],
+        )?;
+    }
+    Ok(())
 }
 
 /// Una sola vez: las temporadas que el Excel dejó en las notas («2024: S2-S4») pasan a tener su año.
@@ -755,6 +839,20 @@ fn parse_season_years(v: Option<String>) -> Vec<SeasonYear> {
             })
         })
         .collect()
+}
+
+/// Años separados por comas, más el de completado si aún no estaba en la lista (los de antes de poder
+/// apuntar varios).
+fn parse_title_years(v: Option<String>, completed_year: Option<i64>) -> Vec<i64> {
+    let mut years: Vec<i64> = v
+        .unwrap_or_default()
+        .split(',')
+        .filter_map(|y| y.parse().ok())
+        .chain(completed_year)
+        .collect();
+    years.sort_unstable();
+    years.dedup();
+    years
 }
 
 fn parse_year_log(v: Option<String>) -> Vec<YearLog> {
@@ -967,7 +1065,9 @@ impl Db {
                       WHERE mn.platform = g.platform AND mn.external_id = g.external_id),
                     (SELECT json_group_array(json_object('year', yl.year, 'pos', yl.pos, 'status', yl.status,
                                                          'minutes', yl.minutes, 'seasons', json(yl.seasons)))
-                       FROM year_log yl WHERE yl.platform = g.platform AND yl.external_id = g.external_id)
+                       FROM year_log yl WHERE yl.platform = g.platform AND yl.external_id = g.external_id),
+                    (SELECT group_concat(ty.year) FROM title_years ty
+                      WHERE ty.platform = g.platform AND ty.external_id = g.external_id)
              FROM games g
              LEFT JOIN modified md ON md.platform = g.platform AND md.external_id = g.external_id
              LEFT JOIN achievements ach ON ach.platform = g.platform AND ach.external_id = g.external_id
@@ -1000,6 +1100,11 @@ impl Db {
             } else {
                 Vec::new()
             };
+            let years = if crate::kinds::kind_of(&platform) == crate::kinds::SERIES {
+                Vec::new()
+            } else {
+                parse_title_years(r.get(40)?, r.get(7)?)
+            };
             let manual = parse_manual_dates(r.get(38)?);
             // Después de los años por temporada: esos se calculan con la guía tal como vino.
             let episodes = if crate::kinds::kind_of(&platform) == crate::kinds::SERIES {
@@ -1019,7 +1124,7 @@ impl Db {
                 last_played: r.get(4)?,
                 cover_url: r.get(5)?,
                 status,
-                completed_year: r.get(7)?,
+                completed_year: years.last().copied().or(r.get(7)?),
                 playtime_override_minutes: r.get(8)?,
                 notes: r.get(9)?,
                 tags,
@@ -1038,6 +1143,7 @@ impl Db {
                 modified_at: r.get(28)?,
                 episodes,
                 season_years,
+                years,
                 year_log: parse_year_log(r.get(39)?),
                 sources: Vec::new(),
                 hltb: r
@@ -1555,6 +1661,18 @@ impl Db {
              SELECT ?3, ?4, season, year FROM season_years WHERE platform = ?1 AND external_id = ?2",
             params![from.0, from.1, to.0, to.1],
         )?;
+        if crate::kinds::kind_of(to.0) != crate::kinds::SERIES {
+            // También el año suelto de cada uno: al juntarlos, el del origen se perdería.
+            tx.execute(
+                "INSERT OR IGNORE INTO title_years (platform, external_id, year)
+                 SELECT ?3, ?4, year FROM (
+                    SELECT year FROM title_years WHERE platform = ?1 AND external_id = ?2
+                    UNION SELECT completed_year FROM user_data
+                     WHERE completed_year IS NOT NULL
+                       AND ((platform = ?1 AND external_id = ?2) OR (platform = ?3 AND external_id = ?4)))",
+                params![from.0, from.1, to.0, to.1],
+            )?;
+        }
         tx.execute(
             "INSERT OR IGNORE INTO year_log (platform, external_id, year, pos, status, minutes, seasons)
              SELECT ?3, ?4, year, pos, status, minutes, seasons FROM year_log WHERE platform = ?1 AND external_id = ?2",
@@ -1693,6 +1811,7 @@ impl Db {
             "trailer",
             "episodes",
             "season_years",
+            "title_years",
             "year_log",
             "hltb",
             "meta_searched",
@@ -2089,6 +2208,8 @@ impl Db {
             .query_row("SELECT date('now', 'localtime')", [], |r| r.get(0))?)
     }
 
+    /// Apunta el año en que se terminó. En juegos y películas se suma a los que ya hubiera; sin año, los
+    /// quita todos.
     pub fn set_completed_year(
         &self,
         platform: &str,
@@ -2100,12 +2221,75 @@ impl Db {
         {
             return Err(AppError::Invalid(format!("Año no válido: {y}")));
         }
+        if crate::kinds::kind_of(platform) != crate::kinds::SERIES {
+            let mut years = match year {
+                Some(_) => self.title_years(platform, external_id)?,
+                None => Vec::new(),
+            };
+            years.extend(year);
+            return self.set_title_years(platform, external_id, &years);
+        }
         self.conn().execute(
             "INSERT INTO user_data (platform, external_id, completed_year) VALUES (?1, ?2, ?3)
              ON CONFLICT(platform, external_id) DO UPDATE SET completed_year = excluded.completed_year",
             params![platform, external_id, year],
         )?;
         Ok(())
+    }
+
+    fn title_years(&self, platform: &str, external_id: &str) -> AppResult<Vec<i64>> {
+        let conn = self.conn();
+        let (list, completed) = conn.query_row(
+            "SELECT (SELECT group_concat(year) FROM title_years WHERE platform = ?1 AND external_id = ?2),
+                    (SELECT completed_year FROM user_data WHERE platform = ?1 AND external_id = ?2)",
+            params![platform, external_id],
+            |r| Ok((r.get(0)?, r.get(1)?)),
+        )?;
+        Ok(parse_title_years(list, completed))
+    }
+
+    /// Guarda la lista completa de años en que se terminó un juego o se vio una película.
+    pub fn set_title_years(
+        &self,
+        platform: &str,
+        external_id: &str,
+        years: &[i64],
+    ) -> AppResult<()> {
+        if crate::kinds::kind_of(platform) == crate::kinds::SERIES {
+            return Err(AppError::Invalid(
+                "En las series, el año se apunta por temporadas".into(),
+            ));
+        }
+        if let Some(y) = years.iter().find(|y| !(1970..=2100).contains(*y)) {
+            return Err(AppError::Invalid(format!("Año no válido: {y}")));
+        }
+        let mut conn = self.conn();
+        let tx = conn.transaction()?;
+        tx.execute(
+            "DELETE FROM title_years WHERE platform = ?1 AND external_id = ?2",
+            params![platform, external_id],
+        )?;
+        for year in years {
+            tx.execute(
+                "INSERT OR IGNORE INTO title_years (platform, external_id, year) VALUES (?1, ?2, ?3)",
+                params![platform, external_id, year],
+            )?;
+        }
+        tx.execute(
+            "INSERT INTO user_data (platform, external_id, completed_year) VALUES (?1, ?2, ?3)
+             ON CONFLICT(platform, external_id) DO UPDATE SET completed_year = excluded.completed_year",
+            params![platform, external_id, years.iter().max()],
+        )?;
+        tx.commit()?;
+        Ok(())
+    }
+
+    /// Corrige el año más reciente de un juego o película, sin tocar los anteriores.
+    pub fn fix_title_year(&self, platform: &str, external_id: &str, year: i64) -> AppResult<()> {
+        let mut years = self.title_years(platform, external_id)?;
+        years.pop();
+        years.push(year);
+        self.set_title_years(platform, external_id, &years)
     }
 
     /// Una serie con año de vista pero sin temporadas apuntadas lo enseña en la última que se ha visto.
@@ -2171,7 +2355,8 @@ impl Db {
         Ok(())
     }
 
-    /// Cambia lo que dice el Excel de cada año por lo recién leído.
+    /// Cambia lo que dice el Excel de cada año por lo recién leído. Los años terminados que antes no
+    /// estaban pasan también a la ficha; los que ya estaban no, por si se han quitado a mano.
     pub fn set_year_log(
         &self,
         platform: &str,
@@ -2180,6 +2365,7 @@ impl Db {
     ) -> AppResult<()> {
         let mut conn = self.conn();
         let tx = conn.transaction()?;
+        let known = finished_in_log(&tx, platform, external_id)?;
         tx.execute(
             "DELETE FROM year_log WHERE platform = ?1 AND external_id = ?2",
             params![platform, external_id],
@@ -2199,6 +2385,9 @@ impl Db {
                 ],
             )?;
         }
+        let mut years = finished_in_log(&tx, platform, external_id)?;
+        years.retain(|y| !known.contains(y));
+        note_excel_years(&tx, platform, external_id, &years)?;
         tx.commit()?;
         Ok(())
     }
@@ -3518,6 +3707,104 @@ mod tests {
                 .collect(),
             ..Default::default()
         }
+    }
+
+    #[test]
+    fn title_years_add_up() {
+        let db = Db::open_in_memory().unwrap();
+        let (p, id) = db.add_own_item(crate::kinds::MOVIE, "Dune").unwrap();
+        db.set_status(&p, &id, Some("completado")).unwrap();
+        // Lo de antes de poder apuntar varios: solo el año de completado.
+        db.conn()
+            .execute(
+                "UPDATE user_data SET completed_year = 2021 WHERE external_id = ?1",
+                params![id],
+            )
+            .unwrap();
+        assert_eq!(one(&db, &p, &id).years, vec![2021]);
+        db.set_completed_year(&p, &id, Some(2024)).unwrap();
+        db.set_completed_year(&p, &id, Some(2022)).unwrap();
+        let g = one(&db, &p, &id);
+        assert_eq!(
+            (g.years, g.completed_year),
+            (vec![2021, 2022, 2024], Some(2024))
+        );
+
+        // Al fusionar no se pierde ninguno.
+        let (p2, id2) = db.add_own_item(crate::kinds::MOVIE, "Dune 1").unwrap();
+        db.set_completed_year(&p2, &id2, Some(2025)).unwrap();
+        db.copy_user_data((&p2, &id2), (&p, &id)).unwrap();
+        let g = one(&db, &p, &id);
+        assert_eq!(
+            (g.years, g.completed_year),
+            (vec![2021, 2022, 2024, 2025], Some(2025))
+        );
+
+        db.set_title_years(&p, &id, &[]).unwrap();
+        let g = one(&db, &p, &id);
+        assert!(g.years.is_empty() && g.completed_year.is_none());
+        assert!(db.set_title_years(&p, &id, &[1800]).is_err());
+        let (s, sid) = db.add_own_item(crate::kinds::SERIES, "Lupin").unwrap();
+        assert!(db.set_title_years(&s, &sid, &[2024]).is_err());
+
+        db.set_completed_year(&p, &id, Some(2024)).unwrap();
+        db.delete_game(&p, &id).unwrap();
+        let left: i64 = db
+            .conn()
+            .query_row(
+                "SELECT COUNT(*) FROM title_years WHERE external_id = ?1",
+                params![id],
+                |r| r.get(0),
+            )
+            .unwrap();
+        assert_eq!(left, 0);
+    }
+
+    #[test]
+    fn title_years_come_from_the_excel() {
+        let db = Db::open_in_memory().unwrap();
+        let log = |year, status: &str| YearLog {
+            year,
+            pos: 2,
+            status: status.into(),
+            minutes: None,
+            seasons: vec![],
+        };
+        let (p, id) = db.add_own_item(crate::kinds::GAME, "Hades").unwrap();
+        // La hoja de un año que no ha llegado es lista de estrenos.
+        let mut sheets = vec![
+            log(2020, "completado"),
+            log(2021, "jugando"),
+            log(2099, "completado"),
+        ];
+        db.set_year_log(&p, &id, &sheets).unwrap();
+        assert_eq!(one(&db, &p, &id).years, vec![2020]);
+        // El año quitado a mano no vuelve al leer otra vez el Excel; los nuevos sí entran.
+        db.set_title_years(&p, &id, &[]).unwrap();
+        sheets.push(log(2023, "completado_100"));
+        db.set_year_log(&p, &id, &sheets).unwrap();
+        assert_eq!(one(&db, &p, &id).years, vec![2023]);
+
+        // Una peli pendiente en la app no se ha visto, aunque el Excel no la distinga.
+        let (p, id) = db.add_own_item(crate::kinds::MOVIE, "Dune").unwrap();
+        db.set_status(&p, &id, Some("sin_empezar")).unwrap();
+        db.set_year_log(&p, &id, &[log(2023, "completado")])
+            .unwrap();
+        assert!(one(&db, &p, &id).years.is_empty());
+
+        // Lo que ya se había leído antes de esta versión pasa a la ficha una sola vez.
+        db.set_status(&p, &id, Some("completado")).unwrap();
+        db.conn()
+            .execute(
+                "DELETE FROM settings WHERE key = 'title_years_from_log'",
+                [],
+            )
+            .unwrap();
+        title_years_from_log(&db.conn()).unwrap();
+        assert_eq!(one(&db, &p, &id).years, vec![2023]);
+        db.set_title_years(&p, &id, &[]).unwrap();
+        title_years_from_log(&db.conn()).unwrap();
+        assert!(one(&db, &p, &id).years.is_empty());
     }
 
     #[test]

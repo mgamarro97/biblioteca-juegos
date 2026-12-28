@@ -163,6 +163,7 @@ pub(crate) mod tests {
             modified_at: None,
             episodes: None,
             season_years: vec![],
+            years: vec![],
             year_log: vec![],
             achievements: None,
             hltb: None,
