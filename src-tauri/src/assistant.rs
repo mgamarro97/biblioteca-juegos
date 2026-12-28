@@ -2035,6 +2035,7 @@ mod tests {
             achievements: None,
             hltb: None,
             scores: None,
+            premiere: None,
             sources: Vec::new(),
         }
     }
@@ -2567,6 +2568,7 @@ mod tests {
             meta: None,
             hltb: None,
             scores: None,
+            premiere: None,
         }
     }
 

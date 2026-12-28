@@ -18,10 +18,13 @@ import {
   money,
   nextStep,
   openExternal,
+  Premiere,
+  premiereLabel,
   progressLabel,
   regularAbove,
   sourceLabel,
   Status,
+  WatchInfo,
   Wish,
   Key,
   watchEpisode,
@@ -154,6 +157,17 @@ function savedReleaseDays(): number {
   return 30;
 }
 
+/** Dónde se estrena: plataforma de una serie o cines de una película. */
+function PremiereLine(x: Parameters<typeof premiereLabel>[0]) {
+  const label = premiereLabel(x);
+  if (!label) return null;
+  return (
+    <span className={`dash-where${label.known ? "" : " unknown"}`} title={label.hint}>
+      {label.text}
+    </span>
+  );
+}
+
 const KIND_ICON: Record<Kind, string> = { juego: "🎮", serie: "📺", pelicula: "🎬" };
 const KIND_NAME: Record<Kind, string> = { juego: "Juego", serie: "Serie", pelicula: "Película" };
 const KIND_PLURAL: Record<Kind, string> = { juego: "Juegos", serie: "Series", pelicula: "Películas" };
@@ -273,19 +287,21 @@ export default function Dashboard({ games, wishes, onOpen, onItemChanged, onErro
     /** Temporada nueva de una serie que ya sigues. */
     season?: number;
     rating: ReturnType<typeof ratingOf>;
+    premiere?: Premiere | null;
+    watch?: WatchInfo | null;
   };
   const upcomingAll: Upcoming[] = [
-    ...wishes.map((w) => ({ key: `estreno:${wishKey(w)}`, title: w.title, kind: w.kind, date: w.releaseDate ?? "", cover: w.coverUrl, wish: true, id: keyOf(w), rating: ratingOf(w) })),
+    ...wishes.map((w) => ({ key: `estreno:${wishKey(w)}`, title: w.title, kind: w.kind, date: w.releaseDate ?? "", cover: w.coverUrl, wish: true, id: keyOf(w), rating: ratingOf(w), premiere: w.premiere, watch: w.watch })),
     ...games
       .filter((g) => g.status !== "completado" && g.status !== "completado_100" && g.status !== "abandonado")
-      .map((g) => ({ key: `estreno:${keyOf(g)}`, title: g.title, kind: g.kind, date: g.releaseDate ?? "", cover: g.coverUrl, wish: false, id: keyOf(g), rating: ratingOf(g) })),
+      .map((g) => ({ key: `estreno:${keyOf(g)}`, title: g.title, kind: g.kind, date: g.releaseDate ?? "", cover: g.coverUrl, wish: false, id: keyOf(g), rating: ratingOf(g), premiere: g.premiere, watch: g.watch })),
     // Temporadas nuevas anunciadas (con fecha) de las series que sigues.
     ...games
       .filter((g) => g.kind === "serie")
       .flatMap((g) => {
         const up = announcedSeason(g);
         return up?.airDate
-          ? [{ key: `estreno:${keyOf(g)}:T${up.number}`, title: g.title, kind: g.kind, date: up.airDate, cover: g.coverUrl, wish: false, id: keyOf(g), season: up.number, rating: ratingOf(g) }]
+          ? [{ key: `estreno:${keyOf(g)}:T${up.number}`, title: g.title, kind: g.kind, date: up.airDate, cover: g.coverUrl, wish: false, id: keyOf(g), season: up.number, rating: ratingOf(g), premiere: g.premiere, watch: g.watch }]
           : [];
       }),
   ]
@@ -496,6 +512,7 @@ export default function Dashboard({ games, wishes, onOpen, onItemChanged, onErro
                       {formatRelease(x.date)}
                       {x.wish ? " · deseado" : ""}
                     </span>
+                    <PremiereLine {...x} />
                   </div>
                 </button>
               </div>

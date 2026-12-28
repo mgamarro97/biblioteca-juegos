@@ -153,6 +153,8 @@ export interface Game {
   /** Duración según HowLongToBeat (minutos). */
   hltb?: Hltb | null;
   scores?: Scores | null;
+  /** Dónde se estrena, si aún no ha salido (series y películas). */
+  premiere?: Premiere | null;
   /** Tiendas de las que viene este juego cuando está en varias (horas sumadas). */
   sources?: GameSource[];
 }
@@ -354,6 +356,63 @@ export function watchSummary(w: WatchInfo | null | undefined): string | null {
   return "No disponible en streaming";
 }
 
+/** Dónde se estrena lo que está por salir, según TMDB. */
+export interface Premiere {
+  tmdbId: number;
+  /** Series: servicios que ya la tienen en España. */
+  services: string[];
+  /** Series: cadena o plataforma que la produce. */
+  networks: string[];
+  /** Películas: estreno en cines de España (AAAA-MM-DD). */
+  cinema: string | null;
+  /** Solo en algunas salas. */
+  limited: boolean;
+  /** Películas: en España solo consta su estreno en digital o televisión. */
+  noCinema: boolean;
+  digitalOn: string | null;
+  updatedAt: number;
+}
+
+/** Línea de «Próximos lanzamientos»: plataforma de una serie o estreno en cines de una película. `known` es
+ * falso cuando aún no se sabe. `null` en los juegos. */
+export function premiereLabel(
+  x: { kind: Kind; date: string; premiere?: Premiere | null; watch?: WatchInfo | null },
+): { text: string; hint: string; known: boolean } | null {
+  const p = x.premiere;
+  if (x.kind === "serie") {
+    // Sin TMDB, lo que haya dicho la búsqueda web de dónde verla.
+    const services = p?.services.length ? p.services : watchServices(x.watch);
+    if (services.length) {
+      return {
+        text: services.slice(0, 2).join(", ") + (services.length > 2 ? "…" : ""),
+        hint: `Dónde verla en España: ${services.join(", ")}`,
+        known: true,
+      };
+    }
+    if (p?.networks.length) {
+      const names = p.networks.join(", ");
+      return { text: `Original de ${names}`, hint: `La produce ${names}. Aún no consta dónde se verá en España.`, known: true };
+    }
+    return { text: "Plataforma sin confirmar", hint: "Todavía no se sabe en qué plataforma se verá", known: false };
+  }
+  if (x.kind === "pelicula") {
+    if (p?.cinema) {
+      const where = p.limited ? "En algunos cines de España" : "En cines de España";
+      const when = p.cinema === x.date ? "" : ` · ${shortDate(p.cinema)}`;
+      return { text: where + when, hint: `${where}: ${formatRelease(p.cinema)}`, known: true };
+    }
+    if (p?.noCinema) {
+      return {
+        text: `Sin cines en España${p.digitalOn ? ` · ${p.digitalOn}` : ""}`,
+        hint: `En España solo consta su estreno en casa${p.digitalOn ? ` (${p.digitalOn})` : ""}`,
+        known: true,
+      };
+    }
+    return { text: "Cines en España sin confirmar", hint: "Todavía no hay fecha de estreno en cines de España", known: false };
+  }
+  return null;
+}
+
 /** Servicios donde se puede ver sin pagar aparte (suscripción o gratis). */
 export const watchServices = (w: WatchInfo | null | undefined) => (w ? [...w.flatrate, ...w.free] : []);
 
@@ -480,6 +539,8 @@ export interface Wish {
   /** Duración según HowLongToBeat (juegos). */
   hltb?: Hltb | null;
   scores?: Scores | null;
+  /** Dónde se estrena, si aún no ha salido (series y películas). */
+  premiere?: Premiere | null;
 }
 
 export interface Deal {
