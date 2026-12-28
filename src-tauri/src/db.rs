@@ -228,6 +228,13 @@ CREATE TABLE IF NOT EXISTS scores (
     data        TEXT NOT NULL,
     PRIMARY KEY (platform, external_id)
 );
+-- Temporadas de IMDb de cada serie y cuáles ha elegido el usuario (las suyas o las de TMDB).
+CREATE TABLE IF NOT EXISTS season_sources (
+    platform    TEXT NOT NULL,
+    external_id TEXT NOT NULL,
+    data        TEXT NOT NULL,
+    PRIMARY KEY (platform, external_id)
+);
 -- Deseados a los que ya se buscó ficha sin encontrarla: no se repite en cada sincronización.
 CREATE TABLE IF NOT EXISTS meta_searched (
     platform    TEXT NOT NULL,
@@ -1689,6 +1696,89 @@ impl Db {
         Ok(data.and_then(|j| serde_json::from_str(&j).ok()))
     }
 
+    pub fn season_source(
+        &self,
+        platform: &str,
+        external_id: &str,
+    ) -> AppResult<Option<crate::imdb_seasons::SeasonSource>> {
+        let data: Option<String> = self
+            .conn()
+            .query_row(
+                "SELECT data FROM season_sources WHERE platform = ?1 AND external_id = ?2",
+                params![platform, external_id],
+                |r| r.get(0),
+            )
+            .optional()?;
+        Ok(data.and_then(|j| serde_json::from_str(&j).ok()))
+    }
+
+    pub fn set_season_source(
+        &self,
+        platform: &str,
+        external_id: &str,
+        source: &crate::imdb_seasons::SeasonSource,
+    ) -> AppResult<()> {
+        self.conn().execute(
+            "INSERT INTO season_sources (platform, external_id, data) VALUES (?1, ?2, ?3)
+             ON CONFLICT(platform, external_id) DO UPDATE SET data = excluded.data",
+            params![platform, external_id, serde_json::to_string(source)?],
+        )?;
+        Ok(())
+    }
+
+    /// Cambia de dónde salen las temporadas de una serie, junto con lo apuntado en ellas: o se guarda
+    /// todo o nada. El año de vista de la serie no cambia.
+    pub fn switch_seasons(
+        &self,
+        platform: &str,
+        external_id: &str,
+        guide: &crate::episodes::EpisodeGuide,
+        marks: &crate::imdb_seasons::Marks,
+        source: &crate::imdb_seasons::SeasonSource,
+    ) -> AppResult<()> {
+        let mut conn = self.conn();
+        let tx = conn.transaction()?;
+        for (table, data) in [
+            ("episodes", serde_json::to_string(guide)?),
+            ("season_sources", serde_json::to_string(source)?),
+        ] {
+            tx.execute(
+                &format!(
+                    "INSERT INTO {table} (platform, external_id, data) VALUES (?1, ?2, ?3)
+                     ON CONFLICT(platform, external_id) DO UPDATE SET data = excluded.data"
+                ),
+                params![platform, external_id, data],
+            )?;
+        }
+        tx.execute(
+            "UPDATE user_data SET season = ?3, episode = ?4 WHERE platform = ?1 AND external_id = ?2",
+            params![platform, external_id, marks.season, marks.episode],
+        )?;
+        tx.execute(
+            "DELETE FROM season_years WHERE platform = ?1 AND external_id = ?2",
+            params![platform, external_id],
+        )?;
+        for s in &marks.season_years {
+            tx.execute(
+                "INSERT OR IGNORE INTO season_years (platform, external_id, season, year) VALUES (?1, ?2, ?3, ?4)",
+                params![platform, external_id, s.season, s.year],
+            )?;
+        }
+        // La 0 es el estreno de la serie: no depende de la numeración.
+        tx.execute(
+            "DELETE FROM manual_dates WHERE platform = ?1 AND external_id = ?2 AND season > 0",
+            params![platform, external_id],
+        )?;
+        for (season, date) in &marks.dates {
+            tx.execute(
+                "INSERT INTO manual_dates (platform, external_id, season, date) VALUES (?1, ?2, ?3, ?4)",
+                params![platform, external_id, season, date],
+            )?;
+        }
+        tx.commit()?;
+        Ok(())
+    }
+
     /// Pone a mano la fecha de estreno (`season` = 0) o la de una temporada. `None` la quita y vuelve
     /// a valer la que encuentre la app.
     pub fn set_manual_date(
@@ -1863,6 +1953,13 @@ impl Db {
              SELECT ?3, ?4, season, date FROM manual_dates WHERE platform = ?1 AND external_id = ?2",
             params![from.0, from.1, to.0, to.1],
         )?;
+        // Va con su guía: si el destino ya tiene la suya, sus temporadas no son estas.
+        tx.execute(
+            "INSERT OR IGNORE INTO season_sources (platform, external_id, data)
+             SELECT ?3, ?4, data FROM season_sources WHERE platform = ?1 AND external_id = ?2
+                AND NOT EXISTS (SELECT 1 FROM episodes WHERE platform = ?3 AND external_id = ?4)",
+            params![from.0, from.1, to.0, to.1],
+        )?;
         for table in [
             "watch",
             "trailer",
@@ -2004,6 +2101,7 @@ impl Db {
             "watch",
             "trailer",
             "episodes",
+            "season_sources",
             "season_years",
             "title_years",
             "year_log",

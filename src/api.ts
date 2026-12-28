@@ -191,10 +191,39 @@ export interface SeasonInfo {
   aired: number;
 }
 
+export type SeasonSourceId = "imdb" | "tmdb";
+
+/** Lo apuntado que depende de cómo se numeren las temporadas. */
+export interface SeasonMarks {
+  season: number | null;
+  episode: number | null;
+  seasonYears: SeasonYear[];
+  /** Fechas de estreno puestas a mano, por temporada. */
+  dates: Record<string, string>;
+}
+
+/** Una serie con otras temporadas en IMDb que en TMDB. */
+export interface SeasonDiff extends Key {
+  title: string;
+  tmdb: SeasonInfo[];
+  imdb: SeasonInfo[];
+  /** null: aún no se ha elegido (se usa TMDB). */
+  choice: SeasonSourceId | null;
+  suggested: SeasonSourceId;
+  now: SeasonMarks;
+  /** Cómo quedaría lo apuntado con la fuente que no se está usando. */
+  other: SeasonMarks;
+}
+
+export interface SeasonChoice extends Key {
+  source: SeasonSourceId;
+}
+
 export interface EpisodeGuide {
   seasons: SeasonInfo[];
   ended: boolean;
   nextAirDate: string | null;
+  /** null: TMDB. "imdb": con las temporadas de IMDb. "busqueda": de una búsqueda web. */
   source?: string | null;
   updatedAt: number;
   /** Temporada nueva anunciada que aún no ha empezado. */
@@ -1141,6 +1170,9 @@ export const api = {
   /** Devuelve cuántos juegos y cuántas series ha cambiado. */
   applyExcelUpdate: (path: string, games: GameUpdate[], series: SeasonUpdate[], keep: boolean) =>
     invoke<[number, number]>("apply_excel_update", { path, games, series, keep }),
+  compareSeasons: () => invoke<SeasonDiff[]>("compare_seasons"),
+  /** Devuelve en cuántas series han cambiado las temporadas. */
+  chooseSeasons: (choices: SeasonChoice[]) => invoke<number>("choose_seasons", { choices }),
   importYearLog: (path: string) => invoke<YearLogSummary>("import_year_log", { path }),
   applyExcelImport: (path: string) => invoke<ImportSummary>("apply_excel_import", { path }),
   syncWishlists: () => invoke<number>("sync_wishlists"),
@@ -1321,7 +1353,7 @@ export const INSTALLED_FILTER = "instalados";
 /** Copia de seguridad de la base (carpeta «copias» junto a los datos de la app). */
 export interface BackupInfo {
   file: string;
-  /** semanal, manual, antes-de-restaurar, antes-del-excel o version. */
+  /** semanal, manual, antes-de-restaurar, antes-del-excel, antes-de-temporadas o version. */
   kind: string;
   /** Versión que se iba a instalar, en las copias de tipo «version». */
   version: string | null;
@@ -1340,6 +1372,8 @@ export function backupReason(b: BackupInfo): string {
       return "Antes de restaurar otra";
     case "antes-del-excel":
       return "Antes de actualizar desde el Excel";
+    case "antes-de-temporadas":
+      return "Antes de cambiar las temporadas";
     case "version":
       return b.version ? `Antes de instalar la ${b.version}` : "Antes de una actualización";
     default:

@@ -245,6 +245,19 @@ cine las ponen los usuarios de TMDB: hasta que alguien añade la de España, sal
 4. En la app, ve a **Ajustes (⚙) → Fichas y pósters de series y películas**, pégala y pulsa
    **Guardar y comprobar**.
 
+### Temporadas de IMDb
+
+IMDb y TMDB no siempre reparten igual los capítulos (La casa de papel tiene 5 temporadas en IMDb y 3 en TMDB). En
+**Ajustes → Temporadas de las series**, pulsa **Comparar temporadas**: salen solo las series en las que no coinciden, con
+cómo quedaría lo que ya tienes apuntado. Elige IMDb o TMDB en cada una (o déjala para más tarde) y pulsa **Guardar**.
+
+- Hasta que elijas, cada serie sigue como está. Antes de guardar se hace una copia de seguridad.
+- Por dónde vas, los años de cada temporada y las fechas puestas a mano pasan a la nueva numeración. Las temporadas que
+  nombra tu Excel no se mueven. Si vuelves a la fuente anterior sin haber tocado nada, queda exactamente como estaba.
+- Las fechas, lo ya emitido y las temporadas anunciadas siguen saliendo de TMDB.
+- La primera vez baja el fichero público de capítulos de IMDb (unos 56 MB). Solo se renueva, una vez por semana, si alguna
+  serie usa IMDb. Se lee en tu PC: a IMDb no se le envía qué series tienes.
+
 ### Nota de IMDb y reseñas de Steam
 
 No hay que configurar nada más:

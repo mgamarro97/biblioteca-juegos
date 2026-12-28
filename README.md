@@ -23,6 +23,8 @@ No lanza ni instala juegos. Todo se guarda en local, en una base SQLite dentro d
 - Series con temporada y capítulo (selectores con solo los valores válidos) y un botón **+1** en la tarjeta que salta de temporada, avisa cuando vas al día y da la serie por terminada en el último capítulo. Los capítulos de cada temporada salen de TMDB o de una búsqueda web. Si hay una **temporada nueva anunciada**, la tarjeta lo dice en una franja sobre la portada («Nueva temporada · ✦ T4 · 5 mar 2027»), también en series terminadas o pendientes (no en las abandonadas); con TMDB se revisa una vez por semana. Las que llevas al día o terminaste con un **capítulo nuevo anunciado** usan la misma franja («Nuevo capítulo · ✦ T2 E11 · 15 ene 2027»), igual que el panel de inicio y la campana. La fecha de estreno de las series ya estrenadas solo sale en la ficha.
 - **Año de cada temporada** en la ficha de las series: una línea de tiempo con lo que viste cada año, también si la has
   vuelto a ver. Al acabar una temporada con el +1 se apunta sola, y los años del Excel ("S2-S4") se aprovechan.
+- **Temporadas de IMDb o de TMDB**: en Ajustes → Temporadas de las series se comparan las dos y eliges cuál usar en cada serie
+  en la que no coinciden, viendo antes cómo queda lo que ya tienes apuntado.
 - **Años de juegos y películas**: la misma línea de tiempo en su ficha, con todos los años en que lo has terminado o la has visto.
   Si vuelves a poner en curso algo terminado y lo acabas, el año nuevo se suma; el título sale en Overview en todos.
 - Nombre editable a mano desde la ficha (✎).
@@ -247,6 +249,7 @@ src-tauri/src/
   login_window.rs    ventana de inicio de sesión de EA, Ubisoft, GOG y Battle.net
   seasons.rs         en qué año se vio cada temporada de una serie
   sources.rs         junta un juego que está en varias tiendas y suma sus horas
+  imdb_seasons.rs    temporadas según IMDb y paso de lo apuntado de una numeración a otra
   igdb.rs, tmdb.rs   fichas y portadas de juegos, series y películas
   ggdeals.rs         precios de gg.deals y comprobación de si un juego está en Steam
   ai.rs              elige el modelo: Ollama (ollama.rs) o Google Gemini (gemini.rs)

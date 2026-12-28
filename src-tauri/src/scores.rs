@@ -144,11 +144,27 @@ pub async fn update_due(state: &AppState, on: OnStep<'_>) -> AppResult<bool> {
     let _one = state.scores_lock.lock().await;
     let videos = update_imdb(state, None, on).await;
     let games = update_steam(state, None, on).await;
+    // Solo si alguna serie usa las temporadas de IMDb.
+    let seasons = crate::imdb_seasons::update(state, true).await;
+    if let Err(e) = &seasons {
+        eprintln!("Temporadas de IMDb: {e}");
+    }
     // Que falle un sitio no quita que lo del otro ya esté guardado y haya que enseñarlo.
-    if matches!(videos, Ok(true)) || matches!(games, Ok(true)) {
+    if [&videos, &games, &seasons]
+        .iter()
+        .any(|r| matches!(r, Ok(true)))
+    {
         return Ok(true);
     }
     videos.and(games)
+}
+
+/// Busca qué título de IMDb es cada serie y lee sus temporadas, para compararlas con las de TMDB.
+pub async fn read_seasons(state: &AppState) -> AppResult<()> {
+    let _one = state.scores_lock.lock().await;
+    update_imdb(state, None, &quiet).await?;
+    crate::imdb_seasons::update(state, false).await?;
+    Ok(())
 }
 
 /// Vuelve a leer la nota de un solo título (al pulsar «Actualizar todo» en su ficha).
@@ -218,22 +234,14 @@ async fn update_imdb(
     if all.is_empty() {
         return error.map_or(Ok(false), Err);
     }
-    let path = state.cache_dir.join("imdb-ratings.tsv.gz");
-    let old = file_time(&path).is_none_or(|at| at < now - IMDB_FILE_DAYS * DAY);
-    if old {
+    if imdb_file_due(&imdb_path(state, RATINGS)) {
         on(Step {
             step: "imdbFichero",
             done: 0,
             total: 0,
         });
     }
-    if old
-        && let Err(e) = download_imdb(&state.http, &path).await
-        && !path.exists()
-    {
-        // Con un fichero de hace días se puede seguir; sin ninguno, no.
-        return Err(e);
-    }
+    let path = imdb_file(state, RATINGS).await?;
     let read = file_time(&path).unwrap_or(now);
     all.retain(|t| t.scores.read_at < read);
     if all.is_empty() {
@@ -264,25 +272,51 @@ async fn update_imdb(
     Ok(true)
 }
 
-fn file_time(path: &Path) -> Option<i64> {
+const RATINGS: &str = "title.ratings";
+
+fn imdb_path(state: &AppState, name: &str) -> PathBuf {
+    state.cache_dir.join(match name {
+        RATINGS => "imdb-ratings.tsv.gz".to_owned(),
+        _ => format!("imdb-{name}.tsv.gz"),
+    })
+}
+
+fn imdb_file_due(path: &Path) -> bool {
+    file_time(path).is_none_or(|at| at < db::now() - IMDB_FILE_DAYS * DAY)
+}
+
+/// Un fichero de IMDb en la carpeta de caché, recién bajado si el que había tiene más de una semana.
+pub(crate) async fn imdb_file(state: &AppState, name: &str) -> AppResult<PathBuf> {
+    let path = imdb_path(state, name);
+    if imdb_file_due(&path)
+        && let Err(e) = download_imdb(&state.http, name, &path).await
+        && !path.exists()
+    {
+        // Con un fichero de hace días se puede seguir; sin ninguno, no.
+        return Err(e);
+    }
+    Ok(path)
+}
+
+pub(crate) fn file_time(path: &Path) -> Option<i64> {
     let at = std::fs::metadata(path).ok()?.modified().ok()?;
     let secs = at.duration_since(std::time::UNIX_EPOCH).ok()?.as_secs();
     i64::try_from(secs).ok()
 }
 
-/// Baja el fichero de notas de IMDb (se actualiza cada día) y lo deja en la carpeta de caché.
-async fn download_imdb(http: &reqwest::Client, path: &PathBuf) -> AppResult<()> {
+/// Baja un fichero de IMDb (se actualizan cada día) y lo deja en la carpeta de caché.
+async fn download_imdb(http: &reqwest::Client, name: &str, path: &Path) -> AppResult<()> {
     let base =
         std::env::var("IMDB_DATA_BASE").unwrap_or_else(|_| "https://datasets.imdbws.com".into());
     let res = http
-        .get(format!("{base}/title.ratings.tsv.gz"))
+        .get(format!("{base}/{name}.tsv.gz"))
         // Son varios megas: con una conexión lenta, los 30 segundos de siempre no llegan.
         .timeout(Duration::from_secs(300))
         .send()
         .await?;
     if !res.status().is_success() {
         return Err(AppError::Service(format!(
-            "IMDb no ha dado su fichero de notas ({}).",
+            "IMDb no ha dado su fichero ({}).",
             res.status().as_u16()
         )));
     }
@@ -296,15 +330,11 @@ async fn download_imdb(http: &reqwest::Client, path: &PathBuf) -> AppResult<()> 
         std::fs::write(&part, &bytes)?;
         std::fs::rename(&part, path)
     };
-    save().map_err(|e| {
-        AppError::Service(format!(
-            "No se pudo guardar el fichero de notas de IMDb: {e}"
-        ))
-    })
+    save().map_err(|e| AppError::Service(format!("No se pudo guardar el fichero de IMDb: {e}")))
 }
 
 /// Nota (0-100) y votos de los títulos pedidos. Cada línea: id, nota y votos separados por tabuladores.
-fn parse_imdb(
+pub(crate) fn parse_imdb(
     file: impl Read,
     wanted: &HashSet<String>,
 ) -> std::io::Result<HashMap<String, (f64, i64)>> {
@@ -534,7 +564,7 @@ mod tests {
         );
         assert_eq!(fetch_reviews(&http, "99999999").await.unwrap(), None);
         let path = std::env::temp_dir().join("media-tracker-imdb-prueba.tsv.gz");
-        download_imdb(&http, &path).await.unwrap();
+        download_imdb(&http, RATINGS, &path).await.unwrap();
         let wanted = ["tt0903747"].map(String::from).into();
         let found = parse_imdb(std::fs::File::open(&path).unwrap(), &wanted).unwrap();
         std::fs::remove_file(&path).unwrap();
