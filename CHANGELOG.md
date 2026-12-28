@@ -36,6 +36,8 @@ Lo que ha ido cambiando en Media Tracker, de lo más nuevo a lo más antiguo.
 - Si le dices al Copilot que un título **no es la peli, la serie o el juego correcto** («me refiero a…»), busca su ficha con el nombre que le das y te deja elegir la buena. Y ya no pone tráileres por su cuenta: solo el enlace que tú le pegues.
 - Corregir una ficha con el Copilot («Flow no es la peli correcta, me refiero a la de 2024») **ya no depende de la IA**: sale al momento, entiende el **año** y te enseña primero las fichas de ese año.
 - El Copilot con Gemini ya no debería quedarse pensando sin contestar. Y si la IA falla, «he visto…» y «he jugado a…» **se pueden apuntar igual**, confirmándolo antes.
+- El chat ya no estorba: al pulsar en el resto de la app se encoge a una **tira** con la última respuesta y el campo para **seguir escribiendo**, sin tapar la ficha abierta. Desde ella también confirmas o cancelas un borrado, y con un clic vuelves a la conversación por donde ibas.
+- Puedes **mover el chat** arrastrándolo por arriba y **cambiarle el tamaño** por los bordes: recuerda cómo lo dejaste, y con doble clic en su cabecera vuelve a su sitio.
 
 ### Panel de inicio
 - **Nueva pantalla de inicio** con lo que tienes entre manos: juegos en curso, capítulos por ver, series «Al día» y deseados en su precio más bajo.

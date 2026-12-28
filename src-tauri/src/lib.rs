@@ -4031,7 +4031,7 @@ async fn assistant_plan(
     {
         // Añadir algo por su nombre no puede depender de que haya IA: es la única forma de hacerlo en Juegos.
         Err(e) => plain(&e.to_string()).ok_or(e),
-        Ok(list) if list.is_empty() => Ok(plain("no ha propuesto nada").unwrap_or_default()),
+        Ok(list) if list.is_empty() => Ok(plain("").unwrap_or_default()),
         ok => ok,
     }
 }

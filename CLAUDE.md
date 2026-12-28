@@ -52,6 +52,7 @@ src/                       React 19 + TypeScript + Vite
   copilot.ts               turnos del Copilot: qué se aplica, qué se confirma, sugerencias y lectura de lo guardado
   review.ts                «Revisar todo»: estado y progreso, fuera de los componentes (sigue al cerrar Ajustes)
   hooks/useConversation.ts conversación del Copilot, guardada en la base (chats/chat_messages, un «turn» JSON por vuelta)
+  chatPlace.ts, hooks/useChatPlace.ts  sitio y tamaño del chat (ventana o tira): se arrastra, se recuerda y se aparta de la ficha
   hooks/useIncremental.ts  pinta listas largas por tandas
   hooks/useRemembered.ts   filtros/orden/scroll recordados por categoría y vista
 

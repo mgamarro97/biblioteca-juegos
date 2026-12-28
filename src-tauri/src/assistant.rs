@@ -856,6 +856,14 @@ fn resolve_wish(kind: &str, a: &RawAction, wishes: &[WishView]) -> Action {
     out
 }
 
+/// Por qué se hace sin IA. Sin motivo, es que ha contestado pero no propone nada.
+fn no_help(why: &str) -> String {
+    match why.trim_end_matches('.') {
+        "" => "La IA no ha entendido el mensaje".into(),
+        why => format!("La IA no me ha contestado ({why})"),
+    }
+}
+
 /// «He visto X» o «he jugado a X», sin más datos: terminado este año.
 fn plain_seen(msg: &str, view: &View, library: &[GameView], this_year: i64) -> Option<Action> {
     let c = regex_lite::Regex::new(
@@ -902,8 +910,8 @@ pub fn plain_add(
     let msg = message.trim().trim_end_matches(['.', '!']);
     if let Some(mut out) = plain_seen(msg, view, library, this_year) {
         out.confirm = Some(format!(
-            "La IA no me ha contestado ({}), así que solo puedo apuntarlo como terminado este año, en {}.",
-            why.trim_end_matches('.'),
+            "{}, así que solo puedo apuntarlo como terminado este año, en {}.",
+            no_help(why),
             section(&out.kind)
         ));
         return Some(out);
@@ -962,8 +970,8 @@ pub fn plain_add(
     .ok()?;
     let mut out = resolve_any(raw, view, library, wishes, 0);
     out.confirm = Some(format!(
-        "La IA no me ha contestado ({}), así que solo puedo apuntarlo tal cual, en {}.",
-        why.trim_end_matches('.'),
+        "{}, así que solo puedo apuntarlo tal cual, en {}.",
+        no_help(why),
         section(&out.kind)
     ));
     Some(out)
@@ -3360,6 +3368,7 @@ mod tests {
         assert_eq!((r.action.as_str(), r.title.as_str()), ("add", "Celeste"));
         assert_eq!(r.fields.status.as_deref(), Some("sin_empezar"));
         assert!(r.confirm.unwrap().contains("(sin conexión)"));
+        assert!(no_help("").contains("no ha entendido"));
         let r = add(
             "apunta la serie «Dark» a mi biblioteca.",
             &view(kinds::GAME),
