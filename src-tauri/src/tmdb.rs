@@ -601,8 +601,8 @@ mod tests {
                 .iter()
                 .map(|c| c.igdb_id)
                 .collect();
-        // Los que contienen el nombre van primero (en el orden de TMDB); luego, el que comparte palabras.
-        assert_eq!(ids, vec![3, 4, 2]);
+        // Primero el que lleva el nombre entero, luego el que lleva una parte y al final el que comparte palabras.
+        assert_eq!(ids, vec![4, 3, 2]);
         assert!(crate::assistant::rank_meta_choices("Algo", vec![], 3).is_empty());
     }
 

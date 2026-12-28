@@ -494,11 +494,14 @@ fn prompt(
          Correcciones de datos mal puestos (usa update):\n\
          - new_title: el nombre correcto si dice que el nombre está mal, o \"\".\n\
          - release_date: fecha de salida correcta (AAAA-MM-DD, AAAA-MM o AAAA), o \"\".\n\
-         - trailer_url: enlace de YouTube del tráiler correcto, o \"\".\n\
+         - trailer_url: enlace de YouTube del tráiler correcto, SOLO si lo pega en el mensaje; nunca lo busques ni lo \
+         inventes. Si no, \"\".\n\
          - early_access: 1 si dice que sigue en early access / acceso anticipado, 0 si dice que ya salió la versión \
          completa (1.0), -1 si no lo dice.\n\
          - refetch: true si dice que la portada o la ficha son de otro título, están mal, faltan o no muestran \
-         nada («no muestra datos», «no sale nada», «sin portada», «busca bien la ficha»…): hay que buscarlas de nuevo.\n\
+         nada («no muestra datos», «no sale nada», «sin portada», «busca bien la ficha»…): hay que buscarlas de nuevo. \
+         También si el título está enlazado con otro que no es: «Birdman no es la peli correcta, me refiero a Birdman o \
+         (la inesperada virtud de la ignorancia)» = title Birdman, refetch true y ese nombre en search_title.\n\
          - search_title: con refetch, el nombre oficial completo con el que se busca la ficha (el de la ficha original, \
          en inglés o en su idioma, p. ej. «Frieren: Beyond Journey's End»; si el nombre que da está mal o es una \
          traducción rara, el correcto: «Atelier of Witch Craft» es «Witch Hat Atelier»). \"\" si no lo sabes.\n\
@@ -624,12 +627,26 @@ pub async fn interpret(
     let mut raw: RawPlan = serde_json::from_str(text.trim()).unwrap_or(RawPlan {
         actions: Vec::new(),
     });
+    ask_for_the_right_card(message, &mut raw.actions, library);
     keep_what_was_told(message, &mut raw.actions, this_year);
     let mut out = Vec::new();
-    for a in raw.actions {
+    for mut a in raw.actions {
+        // Los modelos se inventan enlaces: uno que no haya pegado el usuario no se guarda.
+        let invented =
+            !a.trailer_url.trim().is_empty() && !gave_trailer(&a.trailer_url, message, history);
+        if invented {
+            a.trailer_url.clear();
+        }
         let request = a.request.trim().to_owned();
         let asked = Question::of(&a);
         let mut action = resolve_any(a, view, library, wishes, this_year);
+        if invented
+            && action.action == "update"
+            && action.target.is_some()
+            && action.fields.is_empty()
+        {
+            action.error = Some("pégame el enlace de YouTube del tráiler bueno y lo cambio".into());
+        }
         let kind = kinds::validate(&action.kind)?;
         if action.action == "answer" {
             let system = match asked {
@@ -1539,6 +1556,15 @@ pub fn meta_queries(title: &str, search_title: Option<&str>) -> Vec<String> {
     };
     if let Some(t) = search_title {
         push(t);
+        // «Birdman or Birdman o (La inesperada virtud…)»: los dos nombres juntos no dan nada, el subtítulo sí.
+        if let Some((head, rest)) = t.split_once('(') {
+            let inside = rest.split(')').next().unwrap_or(rest);
+            // Entre paréntesis también puede ir solo el año.
+            if inside.chars().any(char::is_alphabetic) {
+                push(inside);
+            }
+            push(head);
+        }
     }
     push(title);
     if let Some((head, _)) = title.split_once([':', '-', '–', '(']) {
@@ -1558,19 +1584,25 @@ pub fn rank_meta_choices(
     found: Vec<crate::db::GameMeta>,
     max: usize,
 ) -> Vec<crate::db::GameMeta> {
-    let mut scored: Vec<(f64, crate::db::GameMeta)> = Vec::new();
+    let asked = words(&normalize_title(title));
+    // Cuánto de lo pedido está en el nombre: «Birdman» y «Birdman o (la inesperada virtud…)» se parecen
+    // igual a un título largo que contiene a los dos, pero el bueno es el segundo.
+    let covered = |name: &str| {
+        let own = words(&normalize_title(name));
+        asked.iter().filter(|w| own.contains(w)).count()
+    };
+    let mut scored: Vec<(f64, usize, crate::db::GameMeta)> = Vec::new();
     for m in found {
-        if scored.iter().any(|(_, x)| x.igdb_id == m.igdb_id) {
+        if scored.iter().any(|(_, _, x)| x.igdb_id == m.igdb_id) {
             continue;
         }
-        let best = std::iter::once(m.name.as_str())
-            .chain(m.aliases.iter().map(String::as_str))
-            .map(|n| similarity(title, n))
-            .fold(0.0, f64::max);
-        scored.push((best, m));
+        let names = || std::iter::once(m.name.as_str()).chain(m.aliases.iter().map(String::as_str));
+        let best = names().map(|n| similarity(title, n)).fold(0.0, f64::max);
+        let cover = names().map(covered).max().unwrap_or(0);
+        scored.push((best, cover, m));
     }
-    scored.sort_by(|a, b| b.0.total_cmp(&a.0));
-    scored.into_iter().take(max).map(|(_, m)| m).collect()
+    scored.sort_by(|a, b| b.0.total_cmp(&a.0).then(b.1.cmp(&a.1)));
+    scored.into_iter().take(max).map(|(_, _, m)| m).collect()
 }
 
 pub fn similar<'a>(
@@ -1695,6 +1727,85 @@ fn plain_words(s: &str) -> String {
         .split_whitespace()
         .collect::<Vec<_>>()
         .join(" ")
+}
+
+/// ¿El enlace del tráiler lo ha pegado el usuario, ahora o antes en la conversación?
+fn gave_trailer(url: &str, message: &str, history: &[ChatMessage]) -> bool {
+    crate::ollama::youtube_id(url).is_some_and(|id| {
+        message.contains(&id)
+            || history
+                .iter()
+                .any(|m| m.role == "user" && m.content.contains(&id))
+    })
+}
+
+/// El nombre que da al aclarar cuál es: «me refiero a la peli X». Vacío si no da ninguno («la de 2014»).
+fn meant_title(message: &str) -> Option<String> {
+    let said = regex_lite::Regex::new(
+        r"(?i)\b(?:me (?:refiero|refer[ií]a) a|quer[ií]a decir|(?:la|el) (?:correct[ao]|buen[ao]) es)\s+(?:(?:la|el) (?:pel[ií]cula|peli|serie|juego)\s+)?(.+)",
+    )
+    .expect("regex")
+    .captures(message)?[1]
+        .trim_matches(|c: char| c.is_whitespace() || "«»\"“”'.,!".contains(c))
+        .to_owned();
+    let vague =
+        regex_lite::Regex::new(r"(?i)^(?:(?:la|el|lo) (?:de|del|que|otr[ao])|es[aeo]|est[aeo])\b")
+            .expect("regex")
+            .is_match(&said);
+    (!vague && !said.is_empty()).then_some(said)
+}
+
+/// ¿Dice con todas las letras que la ficha es de otro título? Ante la duda, false.
+fn says_wrong_card(message: &str, title: &str) -> bool {
+    let msg = plain_words(message);
+    // Lo que viene después es el nombre del bueno, y sus palabras no cuentan.
+    let msg = regex_lite::Regex::new(r"\bme (refiero|referia) a\b")
+        .expect("regex")
+        .split(&msg)
+        .next()
+        .unwrap_or_default()
+        .replace(&plain_words(title), " ");
+    let has = |re: &str| regex_lite::Regex::new(re).expect("regex").is_match(&msg);
+    // «El tráiler no es el correcto», «la fecha está mal»: eso es corregir otro dato.
+    !has(r"\b(trailer|nombre|titulo|fecha|ano|estado|horas|nota|consola|temporadas?|capitulos?)\b")
+        && (has(
+            r"\bno (es|referencia|hace referencia|corresponde|enlaza|apunta|coincide|sale|muestra)\b.*\b(la|el) ((peli|pelicula|serie|juego|ficha|portada) )?(correct[ao]|buen[ao]|que es)\b",
+        ) || has(
+            r"\b(peli|pelicula|serie|juego|ficha|portada|caratula|poster|imagen)\b.*\b(equivocad[ao]|incorrect[ao]|erronea|erroneo|no es correct[ao]|(es|son) de otr[ao])\b",
+        ))
+}
+
+/// Si el mensaje dice que la ficha es de otro título, se busca la buena aunque el modelo haya
+/// entendido otra cosa: así el usuario elige entre las parecidas.
+fn ask_for_the_right_card(message: &str, actions: &mut [RawAction], library: &[GameView]) {
+    // Con varios títulos no se sabe de cuál habla.
+    let [a] = actions else { return };
+    if !matches!(a.action.as_str(), "add" | "update") {
+        return;
+    }
+    let known = kinds::validate(&a.kind)
+        .ok()
+        .and_then(|k| find(k, &a.title, library).ok());
+    let saved = known.map_or(a.title.as_str(), |g| g.title.as_str());
+    if !says_wrong_card(message, saved) {
+        return;
+    }
+    if let Some(g) = known {
+        a.action = "update".into();
+        a.title = g.title.clone();
+    } else if a.action == "add" {
+        return;
+    }
+    a.refetch = true;
+    let useless = a.search_title.trim().is_empty()
+        || normalize_title(&a.search_title) == normalize_title(&a.title);
+    if useless && let Some(t) = meant_title(message) {
+        a.search_title = t;
+    }
+    // La fecha de la buena vendrá con su ficha: una que no ha dicho es inventada.
+    if !a.release_date.get(..4).is_some_and(|y| message.contains(y)) {
+        a.release_date.clear();
+    }
 }
 
 /// «He jugado a X», «he visto X»… sin nada que lo matice («no lo he visto», «quiero», «sigo»…). Ante
@@ -2424,6 +2535,75 @@ mod tests {
     }
 
     #[test]
+    fn wrong_card_is_searched_even_if_the_model_misses_it() {
+        let message = "birdman no referencia la peli correcta, me refiero a Birdman or Birdman o (La inesperada virtud de la ignorancia)";
+        let meant = "Birdman or Birdman o (La inesperada virtud de la ignorancia";
+        let movies = vec![g("propio_pelicula", "Birdman")];
+        // Lo que pasó: el modelo solo puso un tráiler inventado. Y también si lo toma por un título nuevo.
+        for (action, title) in [("update", "Birdman"), ("add", message)] {
+            let mut a = raw_of(kinds::MOVIE, action, title);
+            a.trailer_url = "https://youtu.be/dQw4w9WgXcQ".into();
+            a.release_date = "2014-10-17".into();
+            assert!(!gave_trailer(&a.trailer_url, message, &[]));
+            let mut actions = vec![a];
+            ask_for_the_right_card(message, &mut actions, &movies);
+            let [a] = actions.as_slice() else { panic!() };
+            assert_eq!((a.action.as_str(), a.title.as_str()), ("update", "Birdman"));
+            assert!(a.refetch);
+            assert!(a.search_title.starts_with(meant), "{}", a.search_title);
+            assert_eq!(a.release_date, "");
+        }
+        // El nombre oficial que sepa el modelo se respeta.
+        let mut a = raw_of(kinds::MOVIE, "update", "Birdman");
+        a.search_title = "Birdman or (The Unexpected Virtue of Ignorance)".into();
+        let mut actions = vec![a];
+        ask_for_the_right_card(message, &mut actions, &movies);
+        assert!(actions[0].search_title.contains("Unexpected"));
+
+        for yes in [
+            "la portada de Birdman es de otra peli",
+            "la ficha de Birdman está equivocada",
+            "Birdman no es la correcta, me refiero a la de 2014",
+        ] {
+            assert!(says_wrong_card(yes, "Birdman"), "{yes}");
+        }
+        for no in [
+            "la peli Birdman no es buena, la dejé",
+            "el tráiler de Birdman no es el correcto",
+            "la fecha de la peli Birdman es incorrecta",
+            "anoche vi Birdman",
+        ] {
+            assert!(!says_wrong_card(no, "Birdman"), "{no}");
+        }
+        assert_eq!(meant_title("me refiero a la de 2014"), None);
+        assert_eq!(
+            meant_title("no es esa, me refería a la peli «Birdman».").as_deref(),
+            Some("Birdman")
+        );
+    }
+
+    #[test]
+    fn only_trailers_from_the_user_are_kept() {
+        let url = "https://www.youtube.com/watch?v=dQw4w9WgXcQ";
+        let said = |role: &str| ChatMessage {
+            role: role.into(),
+            content: format!("mira {url}"),
+        };
+        assert!(gave_trailer(
+            url,
+            "el tráiler es https://youtu.be/dQw4w9WgXcQ?si=1",
+            &[]
+        ));
+        assert!(gave_trailer(url, "ponle ese tráiler", &[said("user")]));
+        assert!(!gave_trailer(
+            url,
+            "cambia el tráiler",
+            &[said("assistant")]
+        ));
+        assert!(!gave_trailer("no es un enlace", "no es un enlace", &[]));
+    }
+
+    #[test]
     fn recommend_does_not_touch_the_library() {
         let mut l = lib();
         l.push(g("propio_pelicula", "Backrooms"));
@@ -2948,6 +3128,22 @@ mod tests {
             vec!["Frieren: Beyond Journey's End", "Frieren"]
         );
         assert_eq!(
+            meta_queries(
+                "Birdman",
+                Some("Birdman or Birdman o (La inesperada virtud de la ignorancia)")
+            ),
+            vec![
+                "Birdman or Birdman o (La inesperada virtud de la ignorancia)",
+                "La inesperada virtud de la ignorancia",
+                "Birdman or Birdman o",
+                "Birdman"
+            ]
+        );
+        assert_eq!(
+            meta_queries("Dune", Some("Dune (2021)")),
+            vec!["Dune (2021)", "Dune"]
+        );
+        assert_eq!(
             meta_queries("Zelda: Tears of the Kingdom", None),
             vec![
                 "Zelda: Tears of the Kingdom",
@@ -2981,6 +3177,16 @@ mod tests {
         );
         let ids: Vec<i64> = ranked.iter().map(|m| m.igdb_id).collect();
         assert_eq!(ids, vec![2, 3]);
+        // Las dos caben en lo que ha escrito: gana la que recoge más palabras.
+        let ranked = rank_meta_choices(
+            "Birdman or Birdman o (La inesperada virtud de la ignorancia)",
+            vec![
+                meta(1, "Birdman"),
+                meta(2, "Birdman o (la inesperada virtud de la ignorancia)"),
+            ],
+            6,
+        );
+        assert_eq!(ranked[0].igdb_id, 2);
     }
 
     #[test]
