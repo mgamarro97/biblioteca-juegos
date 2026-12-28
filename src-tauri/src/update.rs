@@ -316,16 +316,43 @@ fn installer_version(name: &str) -> Option<(u64, u64, u64)> {
 /// tiene que sustituir (y este se queda parado) y además habría dos apps al acabar, porque el
 /// instalador abre la nueva. La que abre el instalador es igual o más nueva, así que esa sí arranca.
 pub fn newer_installer_running(current: &str) -> Option<String> {
-    use sysinfo::{ProcessRefreshKind, ProcessesToUpdate, System};
-    let mut sys = System::new().ok()?;
-    sys.refresh_processes_specifics(ProcessesToUpdate::All, true, ProcessRefreshKind::nothing());
     let current = parse_version(current);
-    sys.processes()
-        .values()
-        .filter_map(|p| installer_version(&p.name().to_string_lossy()))
+    installers_running()
+        .into_iter()
         .filter(|v| *v > current)
         .max()
         .map(|(a, b, c)| format!("{a}.{b}.{c}"))
+}
+
+/// Versiones de Media Tracker que se están instalando ahora mismo.
+fn installers_running() -> Vec<(u64, u64, u64)> {
+    use sysinfo::{ProcessRefreshKind, ProcessesToUpdate, System};
+    let Ok(mut sys) = System::new() else {
+        return Vec::new();
+    };
+    sys.refresh_processes_specifics(ProcessesToUpdate::All, true, ProcessRefreshKind::nothing());
+    sys.processes()
+        .values()
+        .filter_map(|p| installer_version(&p.name().to_string_lossy()))
+        .collect()
+}
+
+/// Lo pasa el instalador (`windows/hooks.nsh`) al abrir la app después de actualizar.
+const AFTER_UPDATE_ARG: &str = "--tras-actualizar";
+
+/// ¿La ha abierto el instalador al acabar una actualización?
+pub fn opened_by_installer() -> bool {
+    std::env::args().any(|a| a == AFTER_UPDATE_ARG)
+}
+
+/// Espera a que se cierre el instalador que ha abierto esta versión, para que la ventana salga con
+/// la instalación ya terminada. Con un tope: si el instalador se quedara colgado, la app abre igual.
+pub fn wait_for_installer(current: &str) {
+    let current = parse_version(current);
+    let start = std::time::Instant::now();
+    while start.elapsed() < Duration::from_secs(10) && installers_running().contains(&current) {
+        std::thread::sleep(Duration::from_millis(100));
+    }
 }
 
 /// Explica por qué no se abre la app, para que no parezca que está rota.
@@ -422,6 +449,8 @@ mod tests {
                 .iter()
                 .all(|a| *a == "/P" || *a == "/UPDATE" || hooks.contains(a))
         );
+        // El gancho avisa a la app de que viene de una actualización.
+        assert!(hooks.contains(&format!("${{MAINBINARYNAME}}.exe\" {AFTER_UPDATE_ARG}'")));
         let conf = include_str!("../tauri.conf.json");
         assert!(conf.contains("\"installerHooks\": \"windows/hooks.nsh\""));
     }

@@ -52,7 +52,8 @@ function inLibrary(owned: Map<string, (number | null)[]>, w: Wish) {
 type Sort = "prioridad" | "nota" | "steam" | "precio" | "lanzamiento" | "nombre" | "modificado";
 
 const SORTS: (SortOption<Sort> & { games?: boolean })[] = [
-  { id: "prioridad", label: "Tu prioridad", ways: ["Lo más prioritario primero", "Lo menos prioritario primero"] },
+  // El orden en que tienes tu lista de deseados de Steam; los añadidos a mano van detrás.
+  { id: "prioridad", label: "Lista de Steam", ways: ["Como en Steam", "Al revés que en Steam"] },
   { id: "nota", label: "Nota", ways: ["Mejor nota primero", "Peor nota primero"] },
   { id: "steam", label: "Valoración en Steam", ways: ["Mejor valorado primero", "Peor valorado primero"], games: true },
   { id: "precio", label: "Precio", ways: ["Más barato primero", "Más caro primero"], games: true },

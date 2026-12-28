@@ -31,7 +31,7 @@ verde, dentro de `instalador-windows`.)
 
 Solo hace falta instalar a mano la primera vez. Después, al abrir la app aparece un aviso cuando hay una versión
 nueva, y en **Ajustes (⚙) → Actualizaciones** está **Buscar actualización**. **Instalar y reiniciar**
-descarga el instalador, lo instala encima y vuelve a abrir la app. Tus datos están aparte (en `%APPDATA%`) y no se
+descarga el instalador, cierra la app, lo instala encima y vuelve a abrirla cuando ha terminado. Tus datos están aparte (en `%APPDATA%`) y no se
 tocan. Antes de instalar, **Ver qué cambia** (en el aviso) o la propia sección de Actualizaciones te enseñan las
 novedades de la versión nueva que aún no tienes. Cada cambio subido a `main` o a `fase-1-steam-excel` publica una versión nueva (`0.1.N`) automáticamente.
 
@@ -200,6 +200,11 @@ datos).
 Con TMDB también se sabe si una serie tiene una **temporada nueva anunciada** («✦ T4 · 5 mar 2027» en la tarjeta y en la
 ficha). Se mira al pulsar Actualizar dónde verlo, al actualizar la ficha y, en segundo plano, una vez por semana en
 todas las series salvo las abandonadas. Sin TMDB, lo intenta la búsqueda web al actualizar la ficha.
+
+De lo que está por estrenarse, «Próximos lanzamientos» del panel de inicio dice **en qué plataforma** sale cada serie y si
+cada película tiene **estreno en cines en España**. Se mira solo en segundo plano, como mucho una vez al día por título, y
+al actualizar la ficha. Si nadie la ofrece todavía en España, sale quién produce la serie («Original de HBO»). Las fechas de
+cine las ponen los usuarios de TMDB: hasta que alguien añade la de España, sale «sin confirmar».
 
 1. Crea una cuenta gratuita en <https://www.themoviedb.org/signup>.
 2. Ve a <https://www.themoviedb.org/settings/api> y pide una clave de tipo **Developer** (uso personal). Te pedirá una
@@ -477,6 +482,8 @@ Al pulsar **Actualizar todo** en un juego, la app comprueba si sigue en early ac
 Steam lo mira en la tienda; para el resto, lo busca el modelo. Un juego en early access cuenta como **no salido**
 hasta su versión 1.0. En las tarjetas, los juegos que ya salieron no muestran la fecha, y los que siguen en early
 access llevan la etiqueta **Early access** sobre la portada (con la fecha de la 1.0 debajo, si se sabe).
+También la llevan los deseados en oferta del panel de Inicio,
+y los que aún no han salido llevan ahí la misma franja con su fecha de lanzamiento que en Deseados.
 
 Los juegos de tu **biblioteca de Steam** se miran solos al sincronizar Steam, como mucho 120 cada vez y primero los
 que nunca se han mirado. Los que siguen en early access se vuelven a mirar una vez al día (por si ya salió la 1.0), los

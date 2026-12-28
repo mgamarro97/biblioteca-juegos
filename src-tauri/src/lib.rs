@@ -23,6 +23,7 @@ mod meta_match;
 mod nintendo;
 mod ollama;
 mod playing;
+mod premiere;
 mod psn;
 mod scores;
 mod season_import;
@@ -1528,6 +1529,9 @@ async fn create_wish(
     if let Some(m) = &meta {
         state.db.set_meta(kinds::own_platform(kind), &id, m)?;
     }
+    if kind != kinds::GAME {
+        let _ = premiere::update(state, Some((kinds::own_platform(kind), &id))).await;
+    }
     let mut cover = meta.and_then(|m| m.cover_url);
     if cover.is_none() && kind == kinds::GAME {
         cover = covers::find_cover(&state.http, title).await.ok().flatten();
@@ -2211,6 +2215,7 @@ async fn add_item(state: State<'_, AppState>, kind: String, title: String) -> Ap
         let tmdb_id = meta.as_ref().map(|m| m.igdb_id);
         let year = meta.as_ref().and_then(|m| m.release_year);
         let _ = update_watch(&state, kind, &platform, &id, tmdb_id, title.trim(), year).await;
+        let _ = premiere::update(&state, Some((&platform, &id))).await;
     }
     Ok(())
 }
@@ -2733,8 +2738,12 @@ fn tray_hint(app: &tauri::AppHandle, db: &Db) {
 /// «Comprobar ahora» en la campana. Devuelve cuántos avisos nuevos hay.
 #[tauri::command]
 async fn check_alerts(app: tauri::AppHandle, state: State<'_, AppState>) -> AppResult<usize> {
+    use tauri::Emitter;
     let added = run_alert_check(&state).await?;
     notify_alerts(&app, &state.db, &added);
+    if premiere::update(&state, None).await.unwrap_or(0) > 0 {
+        let _ = app.emit("alerts-changed", added.len());
+    }
     Ok(added.len())
 }
 
@@ -2751,6 +2760,10 @@ fn spawn_alert_loop(app: tauri::AppHandle) {
             {
                 notify_alerts(&app, &state.db, &added);
                 let _ = app.emit("alerts-changed", added.len());
+            }
+            // Después de los avisos, que ponen al día las fechas y las temporadas anunciadas.
+            if premiere::update(&state, None).await.unwrap_or(0) > 0 {
+                let _ = app.emit("alerts-changed", 0);
             }
             tokio::time::sleep(Duration::from_secs(6 * 3600)).await;
         }
@@ -3533,6 +3546,9 @@ async fn refresh_with(
             Some(false) => report.updated.push("versión completa".into()),
             None => {}
         }
+    } else {
+        // Plataforma o cines de lo que está por salir. Si falla, se repite sola en segundo plano.
+        let _ = premiere::update(state, Some((&platform, &external_id))).await;
     }
     // Nombre oficial distinto del guardado (mayúsculas, signos, subtítulo…): se propone cambiarlo.
     // Cualquier nombre de la ficha vale, también el inglés: entonces no se propone nada.
@@ -4239,6 +4255,10 @@ pub fn run() {
         update::tell_installing(&version);
         return;
     }
+    let after_update = update::opened_by_installer();
+    if after_update {
+        update::wait_for_installer(&context.package_info().version.to_string());
+    }
     tauri::Builder::default()
         // Primero: si ya está abierta (aunque sea en segundo plano), se muestra esa en vez de abrir otra.
         .plugin(tauri_plugin_single_instance::init(|app, _, _| {
@@ -4247,7 +4267,7 @@ pub fn run() {
         .plugin(tauri_plugin_opener::init())
         .plugin(tauri_plugin_dialog::init())
         .plugin(tauri_plugin_notification::init())
-        .setup(|app| {
+        .setup(move |app| {
             let dir = app.path().app_data_dir()?;
             std::fs::create_dir_all(&dir)?;
             let db_path = dir.join("biblioteca.sqlite3");
@@ -4286,6 +4306,10 @@ pub fn run() {
             spawn_alert_loop(app.handle().clone());
             autosync::spawn(app.handle().clone());
             backup::spawn_weekly(app.handle().clone());
+            if after_update {
+                // Windows deja detrás de las demás ventanas a lo que abre un instalador.
+                show_main(app.handle());
+            }
             Ok(())
         })
         .on_window_event(|window, event| {

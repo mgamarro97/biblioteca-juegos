@@ -37,12 +37,14 @@ Lo que ha ido cambiando en Media Tracker, de lo más nuevo a lo más antiguo.
 - Caja de **próximos lanzamientos**, ordenada por fecha, con las temporadas nuevas anunciadas de tus series.
 - Puedes **sumar tiempo** o **quitar elementos** desde el propio panel, y las ofertas abren gg.deals directamente.
 - Las ofertas muestran también el precio original para ver cuánto te ahorras.
+- En las ofertas se ve también, como en Deseados, si el juego sigue en **early access** o si **aún no ha salido**, con su fecha de lanzamiento.
 - Nuevo diseño en cuadrícula de 2×2 con cajas del mismo alto y barras de desplazamiento finas.
 - En **Próximos lanzamientos** puedes filtrar por **juegos, series o películas**, y cada tarjeta lleva su tipo bien visible con el color de su categoría.
 - Los estrenos con **solo mes o solo año** se ordenan como si salieran el último día de ese mes o año, detrás de los que seguro salen antes (también en «Próximamente» de la Biblioteca).
 - En **Próximos lanzamientos**, lo que solo tiene mes o año ya no aparece si el final de ese mes o año queda fuera del rango elegido: «2027» no sale en los próximos 30 días.
 - En **Jugando ahora**, los juegos instalados de Steam y Epic tienen su botón **▶ Jugar** al pasar el ratón.
 - **Jugando ahora** muestra también tus juegos marcados como **Pozo de horas** que tengas instalados (de Steam o Epic). Si los desinstalas, dejan de salir.
+- En **Próximos lanzamientos**, las series dicen **en qué plataforma** salen y las películas si tienen **estreno en cines en España**, con su fecha si es otra.
 
 ### Overview
 - Nueva pestaña **Overview** con **todos tus años de un vistazo**, como en tu Excel: a la izquierda, las horas y lo que jugaste y viste cada año; a la derecha, los títulos del año que elijas, con el color de su estado.
@@ -150,6 +152,7 @@ Lo que ha ido cambiando en Media Tracker, de lo más nuevo a lo más antiguo.
 - «Ya en tu biblioteca» mira también la **fecha de salida**: un remake ya no se confunde con el original del mismo nombre.
 - Al pulsar un deseado se abre su **ficha**: tráileres, nota, descripción, tienda y precio (o dónde verla), fecha de salida y duración de HowLongToBeat. La flecha ↗ de la tarjeta sigue abriendo la tienda.
 - Los deseados se pueden **ordenar por nota** (los que no tienen, al final), **precio**, **fecha de lanzamiento** y **nombre**, en los dos sentidos.
+- El orden «Tu prioridad» pasa a llamarse **«Lista de Steam»**: sigue el orden de tu lista de deseados de Steam, y los añadidos a mano van detrás.
 
 ### Asistente y chat
 - La barra ✨ es ahora un botón flotante abajo a la izquierda (también con Ctrl+K).
@@ -170,6 +173,7 @@ Lo que ha ido cambiando en Media Tracker, de lo más nuevo a lo más antiguo.
 - Actualizar la app ya no deja el instalador esperando.
 - **Solo una app abierta**: si la abres mientras se instala una actualización, espera a que el instalador abra la versión nueva en vez de abrir la vieja.
 - El instalador de una actualización **se cierra solo al terminar**: ya no se queda en «Installation Complete» como «No responde» después de abrir la app.
+- Al actualizar, la app **vuelve a abrirse cuando la instalación ha terminado** y se pone delante, en vez de quedarse detrás de otras ventanas.
 - Los tráileres encontrados no se pierden al pulsar «Actualizar todo».
 - Gemini ya no confunde un rechazo sin detalles con el cupo agotado.
 - En Ajustes → Actualizaciones ves cuántas **consultas a GitHub** te quedan esta hora y cuándo se renuevan.
