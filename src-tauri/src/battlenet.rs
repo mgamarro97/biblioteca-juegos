@@ -29,11 +29,17 @@ pub fn login_url() -> String {
     "https://account.battle.net/overview".into()
 }
 
-/// Páginas en las que se ejecuta `capture_js`: la cuenta y sus variantes por región.
+/// Páginas en las que se ejecuta `capture_js`: la cuenta y el inicio de sesión, que según la región
+/// está en `account.battle.net/login` o en `eu.battle.net/login`.
 pub fn pages() -> Vec<String> {
     ["", "eu.", "us.", "kr."]
         .iter()
-        .map(|r| format!("https://{r}account.battle.net/"))
+        .flat_map(|r| {
+            [
+                format!("https://{r}account.battle.net/"),
+                format!("https://{r}battle.net/"),
+            ]
+        })
         .collect()
 }
 
@@ -225,6 +231,21 @@ mod tests {
         for bad in [r#"{"error":"500"}"#, r#"{"error":"formato"}"#, ""] {
             assert!(matches!(parse_capture(bad, &[]), Err(AppError::Service(_))));
         }
+    }
+
+    #[test]
+    fn script_runs_on_every_login_page() {
+        let covered = |u: &str| pages().iter().any(|p| u.starts_with(p.as_str()));
+        for u in [
+            "https://account.battle.net/overview",
+            "https://account.battle.net/login/es/",
+            "https://eu.account.battle.net/login/es/?ref=x",
+            "https://eu.battle.net/login/es-es/?ref=x",
+            "https://battle.net/login/",
+        ] {
+            assert!(covered(u), "{u}");
+        }
+        assert!(!covered("https://battle.net.evil.example/login"));
     }
 
     #[test]

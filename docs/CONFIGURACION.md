@@ -177,6 +177,9 @@ Trae los juegos de tu cuenta (sin DLC ni películas) con su portada, sus horas y
 de tu perfil de GOG: solo cuentan las partidas jugadas con GOG Galaxy abierto. Si un día GOG no las da, se quedan las
 que ya tenías y el aviso te lo dice.
 
+Para hablar con GOG, la app usa el identificador y la clave de GOG Galaxy, que son públicos e iguales para todo el
+mundo. Están en el código a propósito: no son tuyos ni dan acceso a tu cuenta.
+
 **Battle.net**
 
 1. Pulsa **Conectar con Battle.net**. Se abre una ventana con la página de tu cuenta de Blizzard.
