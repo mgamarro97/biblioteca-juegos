@@ -207,7 +207,8 @@ Las portadas, el año, los géneros y las consolas salen de [IGDB](https://www.i
 "Buscar fichas de juegos que faltan" busca los de Steam por su número y el resto por su nombre (también con nombres
 alternativos, como los títulos en español, y sin «Deluxe Edition» y similares). Si no está claro, propone las 3 fichas
 más parecidas en **Ajustes → Revisar fichas y notas** y en la ficha del juego. Cada juego
-puede llevar su consola; si la ficha es de una sola consola se pone sola.
+puede llevar su consola; si la ficha es de una sola consola se pone sola. Los juegos de Steam, Epic, GOG,
+Battle.net, EA y Ubisoft cuentan como **PC** mientras no elijas otra.
 
 ## Importar el Excel
 

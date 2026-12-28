@@ -47,6 +47,14 @@ pub fn is_local_platform(platform: &str) -> bool {
     is_excel_platform(platform) || platform.starts_with("propio_")
 }
 
+/// Tiendas que solo venden juegos de PC. Xbox no está: mezcla los de la consola con los de Game Pass en PC.
+pub fn is_pc_store(platform: &str) -> bool {
+    matches!(
+        platform,
+        "steam" | "epic" | "gog" | "battlenet" | "ea" | "ubisoft"
+    )
+}
+
 pub fn validate(kind: &str) -> Result<&'static str, crate::error::AppError> {
     ALL.iter()
         .find(|k| **k == kind)
@@ -73,6 +81,8 @@ mod tests {
         assert!(!is_excel_platform("propio_serie"));
         assert!(is_local_platform("propio_serie"));
         assert!(!is_local_platform("steam"));
+        assert!(is_pc_store("steam") && is_pc_store("ubisoft"));
+        assert!(!is_pc_store("psn") && !is_pc_store("xbox") && !is_pc_store("manual"));
         assert!(validate("libro").is_err());
     }
 }

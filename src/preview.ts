@@ -2,11 +2,15 @@
 // los comandos se resuelven aquí con datos de ejemplo guardados en localStorage.
 // Sirve para enseñar y revisar la UI sin instalar nada.
 import type { Alert, AlertsConfig, AssistantAction, ChatView, ExcelUpdatePreview, Game, GameMeta, GameRef, GameUpdate, GeminiUsage, ImportPreview, ImportSummary, Kind, MetaCandidates, OllamaStatus, Premiere, PriceSync, SavedMessage, SeasonChoice, SeasonDiff, SeasonEntry, SeasonInfo, SeasonMarks, SeasonPreview, SeasonUpdate, SeasonYear, Settings, SyncResult, Tag, UpdateInfo, Wish } from "./api";
-import { airedSeasons, mergeSeasons, withSeasons } from "./api";
+import { airedSeasons, mergeSeasons, onPcStore, withSeasons } from "./api";
 import changelog from "../CHANGELOG.md?raw";
 
 const kindOf = (platform: string): Kind =>
   platform.endsWith("_serie") ? "serie" : platform.endsWith("_pelicula") ? "pelicula" : "juego";
+
+/** Copia de los juegos con la consola «PC» en los de tiendas de PC, como hace la app al listar. */
+const withPc = (games: Game[]): Game[] =>
+  structuredClone(games).map((g) => (!g.console && onPcStore(g) ? { ...g, console: "PC" } : g));
 
 export const isPreview = typeof window !== "undefined" && !("__TAURI_INTERNALS__" in window);
 
@@ -786,12 +790,12 @@ export async function previewInvoke<T>(cmd: string, args: Args = {}): Promise<T>
       } satisfies Settings);
     case "list_games":
       // Copias: si se devolvieran los mismos objetos (cambiados en el sitio), las tarjetas memorizadas no se repintarían.
-      return r(structuredClone(s.games).sort((a, b) => a.title.localeCompare(b.title, "es", { sensitivity: "base" })));
+      return r(withPc(s.games).sort((a, b) => a.title.localeCompare(b.title, "es", { sensitivity: "base" })));
     case "list_games_around": {
       // La vista previa no junta tiendas: basta con el propio elemento (copiado, como arriba).
       const keys = [{ platform: String(args.platform), externalId: String(args.externalId) }];
       const games = s.games.filter((g) => g.platform === args.platform && g.externalId === args.externalId);
-      return r({ keys, games: structuredClone(games) });
+      return r({ keys, games: withPc(games) });
     }
     case "list_wishlist":
       // Copia, como en la app: con el mismo array, los useMemo no verían las fichas nuevas.

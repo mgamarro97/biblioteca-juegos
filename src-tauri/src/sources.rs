@@ -140,6 +140,12 @@ pub fn group(games: Vec<GameView>) -> Vec<GameView> {
                 g.endless = endless.contains(&i);
                 g.sources = sources;
             }
+            // No se guarda: así la consola elegida a mano sigue mandando y se distingue de esta.
+            let on_pc = kinds::is_pc_store(&g.platform)
+                || g.sources.iter().any(|s| kinds::is_pc_store(&s.platform));
+            if g.console.is_none() && on_pc {
+                g.console = Some("PC".into());
+            }
             g
         })
         .collect()
@@ -215,6 +221,32 @@ pub(crate) mod tests {
             out.iter()
                 .any(|g| crate::kinds::is_excel_platform(&g.platform) && g.sources.is_empty())
         );
+    }
+
+    #[test]
+    fn lo_de_tiendas_de_pc_tiene_consola_pc() {
+        let console = |games: Vec<GameView>| group(games).remove(0).console;
+        for store in ["steam", "epic", "gog", "battlenet", "ea", "ubisoft"] {
+            assert_eq!(
+                console(vec![game(store, "1", "Hades", 0)]).as_deref(),
+                Some("PC")
+            );
+        }
+        for other in ["psn", "xbox", "nintendo", "manual", "propio_juego"] {
+            assert_eq!(console(vec![game(other, "1", "Hades", 0)]), None);
+        }
+        // Basta con tenerlo en una tienda de PC, aunque mande otra.
+        let mut psn = game("psn", "p1", "Hades", 300);
+        psn.status = Some("jugando".into());
+        let out = group(vec![game("steam", "1", "Hades", 0), psn]);
+        assert_eq!(
+            (out[0].platform.as_str(), out[0].console.as_deref()),
+            ("psn", Some("PC"))
+        );
+        // La elegida a mano no se toca.
+        let mut steam = game("steam", "1", "Okami", 0);
+        steam.console = Some("PS2".into());
+        assert_eq!(console(vec![steam]).as_deref(), Some("PS2"));
     }
 
     #[test]
