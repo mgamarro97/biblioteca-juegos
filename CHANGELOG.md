@@ -171,6 +171,7 @@ Lo que ha ido cambiando en Media Tracker, de lo más nuevo a lo más antiguo.
 - Actualizar la app ya no deja el instalador esperando.
 - **Solo una app abierta**: si la abres mientras se instala una actualización, espera a que el instalador abra la versión nueva en vez de abrir la vieja.
 - El instalador de una actualización **se cierra solo al terminar**: ya no se queda en «Installation Complete» como «No responde» después de abrir la app.
+- Al actualizar, la app **vuelve a abrirse cuando la instalación ha terminado** y se pone delante, en vez de quedarse detrás de otras ventanas.
 - Los tráileres encontrados no se pierden al pulsar «Actualizar todo».
 - Gemini ya no confunde un rechazo sin detalles con el cupo agotado.
 - En Ajustes → Actualizaciones ves cuántas **consultas a GitHub** te quedan esta hora y cuándo se renuevan.

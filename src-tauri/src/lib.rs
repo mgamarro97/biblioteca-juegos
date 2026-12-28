@@ -4255,6 +4255,10 @@ pub fn run() {
         update::tell_installing(&version);
         return;
     }
+    let after_update = update::opened_by_installer();
+    if after_update {
+        update::wait_for_installer(&context.package_info().version.to_string());
+    }
     tauri::Builder::default()
         // Primero: si ya está abierta (aunque sea en segundo plano), se muestra esa en vez de abrir otra.
         .plugin(tauri_plugin_single_instance::init(|app, _, _| {
@@ -4263,7 +4267,7 @@ pub fn run() {
         .plugin(tauri_plugin_opener::init())
         .plugin(tauri_plugin_dialog::init())
         .plugin(tauri_plugin_notification::init())
-        .setup(|app| {
+        .setup(move |app| {
             let dir = app.path().app_data_dir()?;
             std::fs::create_dir_all(&dir)?;
             let db_path = dir.join("biblioteca.sqlite3");
@@ -4302,6 +4306,10 @@ pub fn run() {
             spawn_alert_loop(app.handle().clone());
             autosync::spawn(app.handle().clone());
             backup::spawn_weekly(app.handle().clone());
+            if after_update {
+                // Windows deja detrás de las demás ventanas a lo que abre un instalador.
+                show_main(app.handle());
+            }
             Ok(())
         })
         .on_window_event(|window, event| {
