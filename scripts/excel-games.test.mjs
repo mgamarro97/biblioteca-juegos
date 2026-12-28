@@ -2,12 +2,12 @@ import assert from "node:assert/strict";
 import test from "node:test";
 import { gameAfter, goesBack, sameGame } from "../src/excelGames.ts";
 
-const now = (x = {}) => ({ status: null, completedYear: null, minutes: 0, hoursEditable: true, ...x });
+const now = (x = {}) => ({ status: null, endless: false, completedYear: null, minutes: 0, hoursEditable: true, ...x });
 const log = (year, status, minutes = null, pos = 2) => ({ year, status, minutes, pos, seasons: [] });
 
 test("manda el último color y se suman las horas de todos los años", () => {
   const next = gameAfter(now(), [log(2025, "completado_100", 7056), log(2024, "live_service", 2370)]);
-  assert.deepEqual(next, { status: "completado_100", completedYear: 2025, minutes: 9426 });
+  assert.deepEqual(next, { status: "completado_100", endless: false, completedYear: 2025, minutes: 9426 });
 });
 
 test("las horas de la tienda no se tocan, ni las de la app si son más", () => {
@@ -35,4 +35,14 @@ test("avisa si la app va por delante del Excel", () => {
   }
   const pending = now({ status: "sin_empezar" });
   assert.ok(!goesBack(pending, gameAfter(pending, [log(2025, "abandonado")])));
+});
+
+test("el azul claro marca «Sin final» sin quitar el estado de lo ya marcado", () => {
+  const blue = [log(2025, "live_service")];
+  const next = gameAfter(now(), blue);
+  assert.deepEqual([next.status, next.endless], ["jugando", true]);
+  const marked = now({ status: "completado", endless: true });
+  assert.ok(sameGame(gameAfter(marked, blue), marked));
+  // Otro color después no quita la marca puesta en la app.
+  assert.equal(gameAfter(marked, [log(2026, "completado")]).endless, true);
 });

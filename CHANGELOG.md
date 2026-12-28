@@ -110,6 +110,8 @@ Lo que ha ido cambiando en Media Tracker, de lo más nuevo a lo más antiguo.
 - **GameCube** y **Android** en la lista de consolas, también al leer las fichas de IGDB.
 - Al abrir la ficha de un elemento, **la lista ya no se desplaza**: la tarjeta pulsada se queda donde estaba.
 - La etiqueta **Early access** va sobre la portada de la tarjeta, y también sale en los juegos de tu biblioteca de Steam.
+- «Pozo de horas» deja de ser un estado y pasa a ser la casilla **Sin final**, al lado del estado en la ficha: un juego puede estar completado y no acabarse nunca. Los que tenías así quedan **en curso** y con la casilla marcada.
+- Los juegos **Sin final** llevan un **∞** junto al nombre, también en Inicio y Overview, y se buscan en **Más filtros**. Con **Seleccionar** marcas varios a la vez, y al Copilot le puedes decir «marca Balatro como sin final».
 
 ### Fichas
 - En las series, la ficha tiene una **línea de tiempo** con el **año en que viste cada temporada**: toca un año para marcar las suyas, añade o quita años y, si la has vuelto a ver, también queda apuntado. Sustituye a «Vista en».

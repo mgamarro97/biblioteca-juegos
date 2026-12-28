@@ -293,7 +293,7 @@ Formato que entiende:
 | Verde | Completado (y el año de la hoja pasa a ser el año de completado) |
 | Amarillo | En curso |
 | Naranja | Abandonado |
-| Azul claro | Pozo de horas |
+| Azul claro | En curso, con la marca «Sin final» |
 | Sin color | Pendiente |
 
 - Si la nota dice "PLATINO" o "AL 100%", el juego queda como "Completado al 100%".
@@ -557,7 +557,8 @@ las bibliotecas de Steam (`steamapps`, en todos los discos que tengas añadidos)
 
 - En los instalados aparece **▶ Jugar** al pasar el ratón por la tarjeta (en la Biblioteca y en «Jugando ahora» del
   inicio) y en la ficha. Abre el juego con su launcher, que se encarga de actualizarlo y de la nube de partidas.
-- Los juegos marcados como **Pozo de horas** salen en «Jugando ahora» mientras estén instalados.
+- Los juegos con la marca **Sin final** (casilla al lado del estado, en la ficha) salen en «Jugando ahora» mientras
+  estén instalados, salvo que los tengas pendientes, en pausa o abandonados.
 - Si un juego de Steam no está instalado, la ficha muestra **Instalar con Steam**, que abre el diálogo de instalación.
 - Hace falta tener el juego sincronizado desde esa tienda (un juego solo del Excel no sabe qué id tiene en Steam).
 

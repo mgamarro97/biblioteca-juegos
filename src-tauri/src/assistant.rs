@@ -45,6 +45,9 @@ pub struct Fields {
     pub trailer_url: Option<String>,
     /// Solo juegos: sigue en early access (sin versión 1.0) o no.
     pub early_access: Option<bool>,
+    /// Solo juegos: marca «Sin final», aparte del estado.
+    #[serde(default)]
+    pub endless: Option<bool>,
     /// La ficha (portada, datos) es de otro título: se borra y se vuelve a buscar.
     #[serde(default)]
     pub refetch: bool,
@@ -312,6 +315,8 @@ struct RawAction {
     trailer_url: String,
     #[serde(default = "minus_one_i")]
     early_access: i64,
+    #[serde(default = "minus_one_i")]
+    endless: i64,
     #[serde(default)]
     refetch: bool,
     #[serde(default)]
@@ -354,10 +359,6 @@ fn statuses(kind: &str) -> &'static [(&'static str, &'static str)] {
                 "completado al 100%, platino, todos los logros",
             ),
             ("abandonado", "abandonado, dejado"),
-            (
-                "live_service",
-                "pozo de horas, juego como servicio, sin final (online, multijugador)",
-            ),
         ],
     }
 }
@@ -485,6 +486,9 @@ fn prompt(
          - seasons_seen: solo en series, lista de temporadas concretas que dice haber visto enteras («vi la segunda \
          el año pasado» = [2], «de la 1 a la 3» = [1, 2, 3]); el año en que las vio va en completed_year. [] si no \
          nombra temporadas o solo va por la mitad. Si vio temporadas distintas en años distintos, una acción por año.\n\
+         - endless: solo en juegos, la marca «Sin final» (un juego que no se acaba nunca; antes se llamaba «pozo de \
+         horas» o «juego como servicio»). 1 para ponerla, 0 para quitarla («ya no es sin final»), -1 si no lo dice. \
+         Es aparte del estado: si solo habla de la marca, deja status \"\".\n\
          - tags_add / tags_remove: etiquetas que poner o quitar.\n\
          - notes: solo con wish, nota que quiera guardar con el deseado; si no, \"\".\n\
          Correcciones de datos mal puestos (usa update):\n\
@@ -599,6 +603,7 @@ pub async fn interpret(
                         "release_date": { "type": "string" },
                         "trailer_url": { "type": "string" },
                         "early_access": { "type": "integer", "enum": [1, 0, -1] },
+                        "endless": { "type": "integer", "enum": [1, 0, -1] },
                         "refetch": { "type": "boolean" },
                         "search_title": { "type": "string" },
                         "request": { "type": "string" },
@@ -912,15 +917,7 @@ fn kind_words(kind: &str) -> (&'static str, &'static str) {
 fn done(g: &GameView) -> bool {
     matches!(
         g.status.as_deref(),
-        Some(
-            "completado"
-                | "completado_100"
-                | "abandonado"
-                | "jugando"
-                | "al_dia"
-                | "en_pausa"
-                | "live_service"
-        )
+        Some("completado" | "completado_100" | "abandonado" | "jugando" | "al_dia" | "en_pausa")
     ) || g.completed_year.is_some()
 }
 
@@ -934,7 +931,7 @@ fn seen_line(g: &GameView) -> String {
     let how = match g.status.as_deref() {
         Some("abandonado") => "LO DEJÓ, no le gustó",
         Some("completado_100") => "completado al 100%",
-        Some("jugando" | "en_pausa" | "live_service") => "en curso",
+        Some("jugando" | "en_pausa") => "en curso",
         Some("al_dia") => "al día",
         _ => "terminado",
     };
@@ -1767,7 +1764,9 @@ fn keep_what_was_told(message: &str, actions: &mut [RawAction], this_year: i64) 
             continue;
         }
         let year = a.completed_year;
-        let unfinished = a.season > 0 || a.episode > 0 || (a.hours > 0.0 && year == 0);
+        // Lo que no tiene final no se da por terminado por haberlo jugado.
+        let unfinished =
+            a.season > 0 || a.episode > 0 || ((a.hours > 0.0 || a.endless == 1) && year == 0);
         match a.status.as_str() {
             "" | "sin_empezar" if unfinished => a.status = "jugando".into(),
             "" | "sin_empezar" => a.status = "completado".into(),
@@ -1818,6 +1817,11 @@ fn fields_of(a: &RawAction, kind: &str) -> Fields {
         } else {
             None
         },
+        endless: if kind == kinds::GAME {
+            crate::ollama::tri(a.endless)
+        } else {
+            None
+        },
         refetch: a.refetch,
         search_title: text(&a.search_title).filter(|_| a.refetch),
     }
@@ -1829,7 +1833,10 @@ fn inferred_status(kind: &str, f: &Fields) -> Option<String> {
     let s = if f.completed_year.is_some() {
         "completado"
     } else if kind != kinds::MOVIE
-        && (f.season.is_some() || f.episode.is_some() || f.hours.is_some_and(|h| h > 0.0))
+        && (f.season.is_some()
+            || f.episode.is_some()
+            || f.hours.is_some_and(|h| h > 0.0)
+            || f.endless == Some(true))
     {
         "jugando"
     } else {
@@ -1982,6 +1989,11 @@ pub fn describe(kind: &str, f: &Fields) -> String {
     match f.early_access {
         Some(true) => parts.push("en early access".into()),
         Some(false) => parts.push("versión completa".into()),
+        None => {}
+    }
+    match f.endless {
+        Some(true) => parts.push("sin final".into()),
+        Some(false) => parts.push("quitar «Sin final»".into()),
         None => {}
     }
     if f.refetch {
@@ -2190,6 +2202,7 @@ mod tests {
             early_access: None,
             excel_year: None,
             shortlisted: false,
+            endless: false,
             modified_at: None,
             episodes: None,
             season_years: vec![],
@@ -3026,6 +3039,30 @@ mod tests {
         assert_eq!(year("jugando"), Some(2026));
         // Ya terminado: repetir que lo está no le cambia el año.
         assert_eq!(year("completado"), None);
+    }
+
+    #[test]
+    fn sin_final_va_aparte_del_estado() {
+        let l = lib();
+        let mut a = raw("update", "Hades II");
+        a.endless = 1;
+        let r = resolve(kinds::GAME, a, &l, 2026);
+        assert_eq!((r.fields.status, r.fields.endless), (None, Some(true)));
+        assert!(r.summary.contains("sin final"), "{}", r.summary);
+        // Nuevo: se está jugando, no pendiente ni terminado.
+        let mut a = raw("add", "Fortnite");
+        a.endless = 1;
+        let mut actions = vec![a];
+        keep_what_was_told("he jugado a Fortnite, es sin final", &mut actions, 2026);
+        let r = resolve(kinds::GAME, actions.remove(0), &l, 2026);
+        assert_eq!(r.fields.status.as_deref(), Some("jugando"));
+        // Las series no llevan la marca.
+        let mut a = raw("update", "Andor");
+        a.endless = 1;
+        assert_eq!(resolve(kinds::SERIES, a, &l, 2026).fields.endless, None);
+        // Sin decirlo, no se toca.
+        let r = resolve(kinds::GAME, raw("update", "Hades II"), &l, 2026);
+        assert_eq!(r.fields.endless, None);
     }
 
     #[test]

@@ -2502,6 +2502,16 @@ fn set_shortlisted(state: State<'_, AppState>, items: Vec<ItemKey>, on: bool) ->
     state.db.set_shortlisted(&keys, on)
 }
 
+/// Marca juegos como «Sin final», o les quita la marca. Como en la sublista, llegan todas las copias.
+#[tauri::command(async)]
+fn set_endless(state: State<'_, AppState>, items: Vec<ItemKey>, on: bool) -> AppResult<()> {
+    let keys: Vec<(String, String)> = items
+        .into_iter()
+        .map(|k| (k.platform, k.external_id))
+        .collect();
+    state.db.set_endless(&keys, on)
+}
+
 /// Lee la biblioteca una sola vez (no una por elemento) para sacar los títulos de los que se ocultan.
 fn remove_items(db: &Db, items: &[ItemKey]) -> AppResult<usize> {
     let titles: std::collections::HashMap<(String, String), String> = db
@@ -4083,6 +4093,21 @@ fn find_game(db: &Db, platform: &str, external_id: &str) -> AppResult<Option<Gam
     Ok(db.list_games_by_keys(&[key])?.into_iter().next())
 }
 
+/// Todas las copias de un juego, una por tienda: la marca vale esté en la que esté.
+fn game_copies(db: &Db, platform: &str, external_id: &str) -> AppResult<Vec<(String, String)>> {
+    let is = |p: &str, id: &str| p == platform && id == external_id;
+    Ok(sources::group(db.list_games()?)
+        .into_iter()
+        .find(|g| g.sources.iter().any(|s| is(&s.platform, &s.external_id)))
+        .map(|g| {
+            g.sources
+                .into_iter()
+                .map(|s| (s.platform, s.external_id))
+                .collect()
+        })
+        .unwrap_or_else(|| vec![(platform.to_owned(), external_id.to_owned())]))
+}
+
 /// Deja el progreso al final de la última de esas temporadas, si iba por detrás.
 fn reach_season(db: &Db, platform: &str, external_id: &str, seen: &[i64]) -> AppResult<()> {
     let (Some(&last), Some(g)) = (seen.last(), find_game(db, platform, external_id)?) else {
@@ -4180,6 +4205,9 @@ fn apply_fields(
     }
     if f.early_access.is_some() {
         db.set_early_access(platform, external_id, f.early_access)?;
+    }
+    if let Some(on) = f.endless {
+        db.set_endless(&game_copies(db, platform, external_id)?, on)?;
     }
     Ok(())
 }
@@ -4674,6 +4702,7 @@ pub fn run() {
             delete_item,
             delete_items,
             set_shortlisted,
+            set_endless,
             search_metadata,
             list_meta_candidates,
             dismiss_meta_candidates,

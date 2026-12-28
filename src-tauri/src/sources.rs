@@ -49,6 +49,7 @@ pub fn group(games: Vec<GameView>) -> Vec<GameView> {
     let mut merged: HashMap<usize, Vec<Source>> = HashMap::new();
     // Marcado en una tienda, marcado el juego: la que manda puede cambiar (al ponerle estado, por ejemplo).
     let mut shortlisted: HashSet<usize> = HashSet::new();
+    let mut endless: HashSet<usize> = HashSet::new();
     for idx in groups.into_values().filter(|v| v.len() > 1) {
         // Manda la que ya tiene estado; si no, la tienda con más prioridad.
         let primary = *idx
@@ -82,6 +83,9 @@ pub fn group(games: Vec<GameView>) -> Vec<GameView> {
         }
         if idx.iter().any(|i| games[*i].shortlisted) {
             shortlisted.insert(primary);
+        }
+        if idx.iter().any(|i| games[*i].endless) {
+            endless.insert(primary);
         }
         merged.insert(primary, sources);
     }
@@ -130,6 +134,7 @@ pub fn group(games: Vec<GameView>) -> Vec<GameView> {
                     g.early_access = ea;
                 }
                 g.shortlisted = shortlisted.contains(&i);
+                g.endless = endless.contains(&i);
                 g.sources = sources;
             }
             g
@@ -168,6 +173,7 @@ pub(crate) mod tests {
             early_access: None,
             excel_year: None,
             shortlisted: false,
+            endless: false,
             modified_at: None,
             episodes: None,
             season_years: vec![],
@@ -212,10 +218,11 @@ pub(crate) mod tests {
     fn la_sublista_vale_aunque_mande_otra_tienda() {
         let mut epic = game("epic", "e1", "Hades", 0);
         epic.shortlisted = true;
+        epic.endless = true;
         let out = group(vec![game("steam", "1", "Hades", 0), epic]);
         assert_eq!(out.len(), 1);
         assert_eq!(out[0].platform, "steam");
-        assert!(out[0].shortlisted);
+        assert!(out[0].shortlisted && out[0].endless);
     }
 
     #[test]

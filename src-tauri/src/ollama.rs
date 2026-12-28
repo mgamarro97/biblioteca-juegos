@@ -672,6 +672,9 @@ fn line(g: &GameView, with_hours: bool) -> String {
         if let Some(s) = &g.status {
             parts.push(s.replace('_', " "));
         }
+        if g.endless {
+            parts.push("sin final".into());
+        }
     }
     if !g.tags.is_empty() {
         parts.push(format!("etiquetas: {}", g.tags.join(", ")));
@@ -686,15 +689,7 @@ fn line(g: &GameView, with_hours: bool) -> String {
 fn started(g: &GameView) -> bool {
     matches!(
         g.status.as_deref(),
-        Some(
-            "jugando"
-                | "al_dia"
-                | "en_pausa"
-                | "completado"
-                | "completado_100"
-                | "abandonado"
-                | "live_service"
-        )
+        Some("jugando" | "al_dia" | "en_pausa" | "completado" | "completado_100" | "abandonado")
     ) || g.completed_year.is_some()
         || (g.kind == kinds::GAME && g.status.is_none() && effective_minutes(g) > 0)
 }
@@ -938,6 +933,7 @@ mod tests {
             early_access: None,
             excel_year: None,
             shortlisted: false,
+            endless: false,
             modified_at: None,
             episodes: None,
             season_years: vec![],

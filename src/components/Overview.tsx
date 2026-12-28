@@ -3,6 +3,7 @@ import { open } from "@tauri-apps/plugin-dialog";
 import { api, errorText, type Game, type Key, type Kind, type Status, statusLabel } from "../api";
 import { isPreview } from "../preview";
 import { type Column, type YearEntry, yearSummaries } from "../years";
+import { EndlessMark } from "./Endless";
 import GameDetail from "./GameDetail";
 import { notify } from "./Notice";
 
@@ -19,19 +20,17 @@ const TONE: Partial<Record<Status, string>> = {
   completado_100: "done",
   jugando: "current",
   al_dia: "current",
-  live_service: "live",
   abandonado: "dropped",
 };
 const LEGEND = [
   ["done", "Terminado"],
   ["current", "En curso"],
-  ["live", "Pozo de horas"],
   ["dropped", "Abandonado"],
 ];
 
 function describe(e: YearEntry): string {
   const name = [e.game.title, e.seasons].filter(Boolean).join(" ");
-  return [name, statusLabel(e.game.kind, e.status)].filter(Boolean).join(" · ");
+  return [name, statusLabel(e.game.kind, e.status), e.endless && "Sin final"].filter(Boolean).join(" · ");
 }
 
 interface Props {
@@ -162,6 +161,9 @@ export default function Overview({ games, onChanged, onItemChanged, onError }: P
               </span>
             ))}
             <span>
+              <EndlessMark /> Sin final
+            </span>
+            <span>
               <b className="ov-star" aria-hidden>
                 ★
               </b>{" "}
@@ -200,6 +202,7 @@ export default function Overview({ games, onChanged, onItemChanged, onError }: P
                           {e.game.title}
                           {e.seasons && <small> {e.seasons}</small>}
                         </span>
+                        {e.endless && <EndlessMark />}
                         {e.status === "completado_100" && <b className="ov-star">★</b>}
                       </button>
                     ))}
