@@ -456,6 +456,10 @@ El **Copilot** es una ventana que flota abajo a la derecha, sobre cualquier pant
 **Esc** la minimiza. Arriba, el reloj abre las conversaciones anteriores y el **+** empieza de cero.
 Con la **flecha arriba** recuperas tus mensajes de esa conversación para repetirlos o cambiarlos, y con la **flecha abajo**
 vuelves a lo que estabas escribiendo.
+Al pulsar en el resto de la app se encoge a una **tira** con la última respuesta y el campo para seguir escribiendo, al
+lado de la ficha que tengas abierta. Pulsa la respuesta para volver a la conversación, o la **✕** para dejar solo el botón.
+Para mover el chat, arrástralo por arriba; para cambiar su tamaño, tira del borde de arriba o del izquierdo. Recuerda cómo
+lo dejaste, y con **doble clic** en su cabecera vuelve a su sitio.
 Minimizado es un botón redondo en la misma esquina: su aro gira mientras piensa y al lado sale la respuesta. Es el
 mismo en toda la app: puedes hablarle de una serie mientras miras juegos, o de varias cosas a la vez («he visto Dune y me
 he pasado Celeste»). La categoría la saca de lo que escribes; si no queda claro (un título que es juego y serie), se fija

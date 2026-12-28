@@ -24,10 +24,12 @@ import {
   noteAction,
   otherChanges,
   risky,
+  stripLine,
   suggestionsFor,
   toExisting,
   Turn,
 } from "../copilot";
+import { ChatMode, useChatPlace } from "../hooks/useChatPlace";
 import { useConversation } from "../hooks/useConversation";
 import { Recall, recallable, recalled, step } from "../recall";
 import ChatPast from "./ChatPast";
@@ -38,12 +40,14 @@ import CopilotRecs from "./CopilotRecs";
 import { notify } from "./Notice";
 
 const OPEN_KEY = "biblioteca.copilot";
+const SAVED: Record<ChatMode, string> = { closed: "0", open: "1", strip: "tira" };
 
-function savedOpen(): boolean {
+function savedMode(): ChatMode {
   try {
-    return localStorage.getItem(OPEN_KEY) === "1";
+    const saved = localStorage.getItem(OPEN_KEY);
+    return saved === SAVED.open ? "open" : saved === SAVED.strip ? "strip" : "closed";
   } catch {
-    return false;
+    return "closed";
   }
 }
 
@@ -62,7 +66,8 @@ interface Props {
  * El Copilot: un solo chat para toda la app, siempre montado, en una ventana que flota sobre la pantalla. Crea,
  * cambia, borra y fusiona juegos, series, películas y deseados, recomienda y contesta preguntas, estés
  * donde estés: la categoría de cada cosa la dice el mensaje. Añadir y cambiar se aplican al momento;
- * borrar y fusionar esperan a que confirmes (Ctrl+K abre y cierra).
+ * borrar y fusionar esperan a que confirmes (Ctrl+K abre y cierra). Al pulsar en el resto de la app se
+ * encoge a una tira, con la última respuesta y el campo para seguir escribiendo.
  */
 export default function Copilot({ view, inSettings, games, wishes, onChanged }: Props) {
   const [input, setInput] = useState("");
@@ -70,12 +75,18 @@ export default function Copilot({ view, inSettings, games, wishes, onChanged }: 
   const chat = useConversation();
   const { turns, setTurns } = chat;
   const [past, setPast] = useState<ChatSummary[] | null>(null);
-  const [open, setOpenState] = useState(savedOpen);
+  const [mode, setModeState] = useState(savedMode);
+  const open = mode === "open";
+  const closed = mode === "closed";
+  const { style, start, reset, dragging } = useChatPlace(mode);
   const [status, setStatus] = useState<OllamaStatus | null>(null);
   const [google, setGoogle] = useState(false);
   const [pulling, setPulling] = useState(false);
   const field = useRef<HTMLTextAreaElement>(null);
   const end = useRef<HTMLDivElement>(null);
+  const box = useRef<HTMLElement>(null);
+  // Lo que llega con la conversación escondida se enseña al abrirla; si no hay nada nuevo, sigues donde estabas.
+  const behind = useRef(true);
   const recall = useRef<Recall | null>(null);
   // Solo coge el foco al abrirlo tú: ni al arrancar la app ni al llegar una respuesta mientras escribes en otro sitio.
   const wantsFocus = useRef(false);
@@ -86,25 +97,38 @@ export default function Copilot({ view, inSettings, games, wishes, onChanged }: 
   const [unread, setUnread] = useState(false);
   const wasWorking = useRef(false);
   useEffect(() => {
-    if (open || working) setUnread(false);
+    if (!closed || working) setUnread(false);
     else if (wasWorking.current) setUnread(true);
     wasWorking.current = working;
-  }, [open, working]);
+  }, [closed, working]);
 
-  const setOpen = (v: boolean | ((o: boolean) => boolean)) =>
-    setOpenState((o) => {
-      const next = typeof v === "function" ? v(o) : v;
-      wantsFocus.current = next;
+  const setMode = (v: ChatMode | ((m: ChatMode) => ChatMode)) =>
+    setModeState((m) => {
+      const next = typeof v === "function" ? v(m) : v;
+      wantsFocus.current = next === "open";
       try {
-        localStorage.setItem(OPEN_KEY, next ? "1" : "0");
+        localStorage.setItem(OPEN_KEY, SAVED[next]);
       } catch {
         /* sin almacenamiento */
       }
       return next;
     });
 
+  // Al pulsar en el resto de la app, el chat deja sitio. Los avisos no cuentan: salen por encima de todo.
   useEffect(() => {
-    if (!open || inSettings) return;
+    if (!open) return;
+    const onPointer = (e: PointerEvent) => {
+      const at = e.target as Element;
+      if (box.current?.contains(at) || at.closest(".toasts, .player-overlay")) return;
+      setMode("strip");
+    };
+    document.addEventListener("pointerdown", onPointer, true);
+    return () => document.removeEventListener("pointerdown", onPointer, true);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [open]);
+
+  useEffect(() => {
+    if (closed || inSettings) return;
     api
       .getSettings()
       .then((s) => {
@@ -115,13 +139,13 @@ export default function Copilot({ view, inSettings, games, wishes, onChanged }: 
         else return api.ollamaStatus().then(setStatus);
       })
       .catch(() => setStatus(null));
-  }, [open, inSettings]);
+  }, [closed, inSettings]);
 
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => {
       if ((e.ctrlKey || e.metaKey) && !e.altKey && !e.shiftKey && e.key.toLowerCase() === "k") {
         e.preventDefault();
-        setOpen((o) => !o);
+        setMode((m) => (m === "open" ? "closed" : "open"));
       }
     };
     window.addEventListener("keydown", onKey);
@@ -136,8 +160,16 @@ export default function Copilot({ view, inSettings, games, wishes, onChanged }: 
   }, [open]);
 
   useEffect(() => {
+    behind.current = true;
+  }, [turns, past, closed]);
+  useEffect(() => {
+    if (!open || !behind.current) return;
     end.current?.scrollIntoView({ block: "end" });
+    behind.current = false;
   }, [turns, open, past]);
+
+  const cancel = (i: number) => update(i, { pending: false, error: "Cancelado: no he tocado nada." });
+  const destroys = (t: Turn) => t.actions!.some((a) => applicable(a) && !a.confirm && risky(a));
 
   const update = (i: number, t: Partial<Turn>) =>
     setTurns((all) => all.map((x, j) => (j === i ? { ...x, ...t } : x)));
@@ -316,8 +348,8 @@ export default function Copilot({ view, inSettings, games, wishes, onChanged }: 
     return own?.meta?.coverUrl ?? own?.coverUrl ?? null;
   };
 
-  if (!open)
-    return <CopilotButton working={working} unread={unread} last={turns[turns.length - 1]} onOpen={() => setOpen(true)} />;
+  if (closed)
+    return <CopilotButton working={working} unread={unread} last={turns[turns.length - 1]} onOpen={() => setMode("open")} />;
 
   /** Lo que se ve de cada acción: una respuesta, unas recomendaciones o la tarjeta de un cambio. */
   const renderAction = (t: Turn, i: number, a: AssistantAction, j: number) => {
@@ -384,28 +416,62 @@ export default function Copilot({ view, inSettings, games, wishes, onChanged }: 
     );
   };
 
+  const last = turns.length - 1;
+  const line = stripLine(turns[last], working);
+
   const notReady = !google && status && (!status.reachable || !status.modelInstalled);
 
   return (
-    <aside className="chat copilot" aria-label="Copilot">
-      <div className="chat-head">
-        <Ring working={working} />
-        <strong>Copilot</strong>
-        <button onClick={togglePast} disabled={working} className={past ? "active" : ""} title="Conversaciones anteriores" aria-label="Conversaciones anteriores" aria-expanded={!!past}>
-          <Icon name="history" />
-        </button>
-        <button
-          onClick={startOver}
-          disabled={working || turns.length === 0}
-          title="Empezar de cero; esta conversación se queda en las anteriores"
-          aria-label="Empezar de cero"
-        >
-          <Icon name="plus" />
-        </button>
-        <button onClick={() => setOpen(false)} title="Minimizar (Ctrl+K)" aria-label="Minimizar el Copilot">
-          <Icon name="minimize" />
-        </button>
-      </div>
+    <aside ref={box} className={`chat copilot ${open ? "" : "strip"} ${dragging ? "dragging" : ""}`} style={style} aria-label="Copilot">
+      {open ? (
+        <>
+          <div className="chat-edge left" onPointerDown={start("left")} />
+          <div className="chat-edge top" onPointerDown={start("top")} />
+          <div className="chat-edge corner" onPointerDown={start("corner")} title="Arrastra para cambiar el tamaño" />
+          <div className="chat-head" onPointerDown={start("move")} onDoubleClick={(e) => !(e.target as Element).closest("button") && reset()} title="Arrastra para moverlo; doble clic para devolverlo a su sitio">
+            <Ring working={working} />
+            <strong>Copilot</strong>
+            <button data-nodrag onClick={togglePast} disabled={working} className={past ? "active" : ""} title="Conversaciones anteriores" aria-label="Conversaciones anteriores" aria-expanded={!!past}>
+              <Icon name="history" />
+            </button>
+            <button
+              data-nodrag
+              onClick={startOver}
+              disabled={working || turns.length === 0}
+              title="Empezar de cero; esta conversación se queda en las anteriores"
+              aria-label="Empezar de cero"
+            >
+              <Icon name="plus" />
+            </button>
+            <button data-nodrag onClick={() => setMode("closed")} title="Minimizar (Ctrl+K)" aria-label="Minimizar el Copilot">
+              <Icon name="minimize" />
+            </button>
+          </div>
+        </>
+      ) : (
+        <div className="chat-head" onPointerDown={start("move")}>
+          <Ring working={working} />
+          <button className={`strip-line ${line.confirm ? "whole" : ""} ${line.quiet ? "quiet" : ""}`} onClick={() => setMode("open")} title="Abrir la conversación">
+            <span role="status">{line.text}</span>
+          </button>
+          {line.confirm && (
+            <div className="strip-confirm" data-nodrag>
+              <button onClick={() => cancel(last)} disabled={busy}>
+                Cancelar
+              </button>
+              <button className={destroys(turns[last]) ? "destroy" : "primary"} onClick={() => apply(last, turns[last].actions!)} disabled={busy}>
+                {confirmLabel(turns[last].actions!)}
+              </button>
+            </div>
+          )}
+          <button data-nodrag onClick={() => setMode("open")} title="Abrir la conversación (Ctrl+K)" aria-label="Abrir la conversación">
+            <Icon name="expand" />
+          </button>
+          <button data-nodrag onClick={() => setMode("closed")} title="Dejar solo el botón (Esc)" aria-label="Minimizar el Copilot">
+            <Icon name="cross" size={16} />
+          </button>
+        </div>
+      )}
 
       {notReady && (
         <div className="chat-setup">
@@ -462,10 +528,10 @@ export default function Copilot({ view, inSettings, games, wishes, onChanged }: 
                     {t.actions?.find((a) => applicable(a) && a.confirm)?.confirm ??
                       "Borrar o fusionar lo añadido a mano no se puede deshacer."}
                   </span>
-                  <button onClick={() => update(i, { pending: false, error: "Cancelado: no he tocado nada." })} disabled={busy}>
+                  <button onClick={() => cancel(i)} disabled={busy}>
                     Cancelar
                   </button>
-                  <button className={t.actions!.some((a) => applicable(a) && !a.confirm && risky(a)) ? "destroy" : "primary"} onClick={() => apply(i, t.actions!)} disabled={busy}>
+                  <button className={destroys(t) ? "destroy" : "primary"} onClick={() => apply(i, t.actions!)} disabled={busy}>
                     {confirmLabel(t.actions!)}
                   </button>
                 </div>
@@ -490,7 +556,7 @@ export default function Copilot({ view, inSettings, games, wishes, onChanged }: 
               e.preventDefault();
               void send(input);
             } else if (e.key === "Escape") {
-              setOpen(false);
+              setMode("closed");
             } else if (recallWith(e)) {
               e.preventDefault();
             }
