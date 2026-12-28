@@ -1,5 +1,5 @@
 import { useEffect, useState } from "react";
-import { formatRating } from "../api";
+import { formatRating, type Scores } from "../api";
 
 /**
  * Portada con un recuadro de respaldo si no hay imagen o no carga.
@@ -62,6 +62,24 @@ export function CoverRating({
   return (
     <span className={`cover-rating ${text ? "" : "none"}`} title={text ? `Nota de ${source}` : "Sin nota"}>
       <span aria-hidden="true">★</span> {text ?? "—"}
+    </span>
+  );
+}
+
+/** Reseñas positivas de Steam en el sitio de la nota, mientras se ordena por ellas. */
+export function CoverSteam({ scores }: { scores?: Scores | null }) {
+  const positive = scores?.steamPositive;
+  if (positive == null) {
+    return (
+      <span className="cover-rating none" title="Sin reseñas de Steam">
+        👍 —
+      </span>
+    );
+  }
+  const reviews = scores?.steamReviews?.toLocaleString("es-ES");
+  return (
+    <span className="cover-rating" title={`Reseñas positivas en Steam${reviews ? ` (${reviews} reseñas)` : ""}`}>
+      <span aria-hidden="true">👍</span> {positive} %
     </span>
   );
 }
