@@ -377,7 +377,7 @@ pub fn parse_owned(body: &Value) -> Vec<Owned> {
 }
 
 /// Quita ™ y ® del nombre que da EA.
-fn clean_title(s: &str) -> String {
+pub fn clean_title(s: &str) -> String {
     s.replace(['™', '®'], "").trim().to_owned()
 }
 

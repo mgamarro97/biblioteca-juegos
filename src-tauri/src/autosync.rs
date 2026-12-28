@@ -16,7 +16,8 @@ use tauri::{AppHandle, Emitter, Manager};
 use crate::error::{AppError, AppResult};
 use crate::installed::{self, Installed};
 use crate::{
-    AppState, KEY_EA_COOKIES, KEY_EA_SYNC, KEY_EPIC_REFRESH, KEY_EPIC_SYNC, KEY_NINTENDO_SESSION,
+    AppState, KEY_BATTLENET_CONNECTED, KEY_BATTLENET_SYNC, KEY_EA_COOKIES, KEY_EA_SYNC,
+    KEY_EPIC_REFRESH, KEY_EPIC_SYNC, KEY_GOG_REFRESH, KEY_GOG_SYNC, KEY_NINTENDO_SESSION,
     KEY_NINTENDO_SYNC, KEY_PSN_REFRESH, KEY_PSN_SYNC, KEY_STEAM_API, KEY_STEAM_ID, KEY_STEAM_SYNC,
     KEY_UBISOFT_REMEMBER, KEY_UBISOFT_SYNC, KEY_XBOX_REFRESH, KEY_XBOX_SYNC, alerts_config, db,
     epic, playing, save_epic_session, scores, steam,
@@ -34,7 +35,7 @@ struct Store {
     last_sync: &'static str,
 }
 
-const STORES: [Store; 7] = [
+const STORES: [Store; 9] = [
     Store {
         id: "steam",
         needs: &[KEY_STEAM_API, KEY_STEAM_ID],
@@ -69,6 +70,16 @@ const STORES: [Store; 7] = [
         id: "ubisoft",
         needs: &[KEY_UBISOFT_REMEMBER],
         last_sync: KEY_UBISOFT_SYNC,
+    },
+    Store {
+        id: "gog",
+        needs: &[KEY_GOG_REFRESH],
+        last_sync: KEY_GOG_SYNC,
+    },
+    Store {
+        id: "battlenet",
+        needs: &[KEY_BATTLENET_CONNECTED],
+        last_sync: KEY_BATTLENET_SYNC,
     },
 ];
 
@@ -116,7 +127,7 @@ fn spawn_periodic(app: AppHandle) {
                     }
                     tried.insert(store.id, now);
                     let _sync = state.sync_lock.lock().await;
-                    changed |= sync_store(&state, store.id).await.is_ok();
+                    changed |= sync_store(&app, &state, store.id).await.is_ok();
                 }
                 // Notas de IMDb y Steam: casi siempre no hay nada que leer. Si falla, a las 6 horas otra vez.
                 let now = db::now();
@@ -138,7 +149,7 @@ fn spawn_periodic(app: AppHandle) {
     });
 }
 
-async fn sync_store(state: &AppState, id: &str) -> AppResult<()> {
+async fn sync_store(app: &AppHandle, state: &AppState, id: &str) -> AppResult<()> {
     match id {
         "steam" => crate::sync_steam_now(state).await.map(drop),
         "epic" => crate::sync_epic_now(state).await.map(drop),
@@ -147,6 +158,8 @@ async fn sync_store(state: &AppState, id: &str) -> AppResult<()> {
         "xbox" => crate::sync_xbox_now(state).await.map(drop),
         "ea" => crate::sync_ea_now(state).await.map(drop),
         "ubisoft" => crate::sync_ubisoft_now(state).await.map(drop),
+        "gog" => crate::sync_gog_now(state).await.map(drop),
+        "battlenet" => crate::sync_battlenet_now(app, state).await.map(drop),
         _ => Ok(()),
     }
 }

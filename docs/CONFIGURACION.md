@@ -10,6 +10,7 @@ de tu ordenador: se guardan en la base de datos local de la app.
 | [2b. Conectar Epic Games](#2b-conectar-epic-games) | Biblioteca y horas de Epic | No |
 | [2c. PlayStation, Xbox y Nintendo Switch](#2c-playstation-xbox-y-nintendo-switch) | Biblioteca y horas de consola | No |
 | [2d. EA App y Ubisoft Connect](#2d-ea-app-y-ubisoft-connect) | Biblioteca y horas de EA y Ubisoft | No |
+| [2e. GOG y Battle.net](#2e-gog-y-battlenet) | Biblioteca de GOG (con horas) y de Battle.net | No |
 | [3. Conectar IGDB](#3-conectar-igdb) | Portadas y fichas de juegos de consola | Muy recomendable |
 | [3b. Conectar TMDB](#3b-conectar-tmdb) | Pósters y fichas de series y películas | Muy recomendable |
 | [4. Importar tu Excel](#4-importar-tu-excel) | Historial de juegos, series y películas | No |
@@ -160,6 +161,37 @@ estadísticas de cada juego, y solo algunos juegos las tienen. En el resto puede
 Los juegos sin estadística de tiempo se vuelven a consultar una vez por semana, por si los has jugado.
 
 Si pasa mucho tiempo sin sincronizar, la sesión caduca y la app te pide conectar de nuevo.
+
+## 2e. GOG y Battle.net
+
+También están en **Ajustes (⚙) → Integraciones** y tampoco tienen API pública para esto, así que podrían dejar de
+funcionar algún día.
+
+**GOG**
+
+1. Pulsa **Conectar con GOG**. Se abre una ventana con la página de GOG.
+2. Inicia sesión. La ventana se cierra sola al terminar.
+3. Pulsa **Sincronizar biblioteca**.
+
+Trae los juegos de tu cuenta (sin DLC ni películas) con su portada, sus horas y la última partida. Las horas son las
+de tu perfil de GOG: solo cuentan las partidas jugadas con GOG Galaxy abierto. Si un día GOG no las da, se quedan las
+que ya tenías y el aviso te lo dice.
+
+Para hablar con GOG, la app usa el identificador y la clave de GOG Galaxy, que son públicos e iguales para todo el
+mundo. Están en el código a propósito: no son tuyos ni dan acceso a tu cuenta.
+
+**Battle.net**
+
+1. Pulsa **Conectar con Battle.net**. Se abre una ventana con la página de tu cuenta de Blizzard.
+2. Inicia sesión y marca la casilla para **seguir conectado**. La ventana se cierra sola y tus juegos ya están en la
+   biblioteca.
+
+Trae los juegos de tu cuenta, también los clásicos (Diablo II, Warcraft III…). Blizzard no da las horas jugadas:
+puedes ponerlas a mano en la ficha. La app solo lee el nombre y el identificador de cada juego, nunca tus claves de
+CD ni tus datos de cuenta. Al sincronizar vuelve a abrir esa página en una ventana oculta; si Blizzard ha cerrado la
+sesión, la app te pide conectar de nuevo.
+
+**Desconectar** cierra también la sesión de esas ventanas, así que después puedes entrar con otra cuenta.
 
 ## 3. Conectar IGDB
 
@@ -530,7 +562,7 @@ las bibliotecas de Steam (`steamapps`, en todos los discos que tengas añadidos)
 
 En **Ajustes → La app → Horas al día** hay dos casillas, encendidas por defecto:
 
-- **Cada 6 horas**: cada tienda conectada (Steam, Epic, PlayStation, Xbox, Nintendo, EA y Ubisoft) se sincroniza sola si han pasado
+- **Cada 6 horas**: cada tienda conectada (Steam, Epic, PlayStation, Xbox, Nintendo, EA, Ubisoft, GOG y Battle.net) se sincroniza sola si han pasado
   6 horas desde la última vez. Se mira al abrir la app y cada 15 minutos, también con la app minimizada o en segundo
   plano junto al reloj. Si una tienda falla (sin red, sesión caducada), se vuelve a probar a las 6 horas; el error se
   ve al pulsar Sincronizar a mano.
