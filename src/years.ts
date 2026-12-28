@@ -71,7 +71,8 @@ export function yearEntries(game: Game): YearEntry[] {
   const out = g.kind === "serie" ? seriesEntries(g, log, entry) : singleEntries(g, log, entry);
   if (!out.length && isShown(g.status)) {
     const year = guessedYear(g);
-    if (year) out.push(entry(year, g.status));
+    const whole = g.kind === "serie" && g.status === "abandonado" && finishedSeason(g) != null;
+    if (year) out.push(entry(year, whole ? "completado" : g.status));
   }
   // Las hojas de años que no han llegado son lista de estrenos.
   const now = new Date().getFullYear();
@@ -126,17 +127,32 @@ function isOnlyPlanned(g: Game, log: YearLog[], s: SeasonYear): boolean {
   return !!otherYear || !reached;
 }
 
-/** Una serie abandonada se dejó el último año en que se vio algo de ella; los anteriores se quedan como estaban. */
-function markDropped(entries: YearEntry[], top: Map<YearEntry, number>) {
+/** Temporada en cuyo último capítulo se quedó la serie; null si se quedó a medias o no se sabe el capítulo. */
+function finishedSeason(g: Game): number | null {
+  const { season, episode } = g;
+  if (season == null || episode == null) return null;
+  // «T3, capítulo 0»: lo último que se vio fue el final de la T2.
+  if (episode === 0) return season > 1 ? season - 1 : null;
+  const total = g.episodes?.seasons.find((s) => s.number === season)?.episodes;
+  return total && episode >= total ? season : null;
+}
+
+/** Una serie abandonada se dejó el último año en que se vio algo de ella; los anteriores se quedan como estaban.
+ *  Si se dejó justo en un final de temporada, esa temporada cuenta como terminada. */
+function markDropped(g: Game, entries: YearEntry[], top: Map<YearEntry, number>) {
   // Las hojas del Excel de años que no han llegado no cuentan como vistas.
   const seen = entries.filter((e) => e.year <= new Date().getFullYear());
   const year = Math.max(...seen.map((e) => e.year));
   const last = seen.filter((e) => e.year === year);
-  if (!last.length || last.some((e) => e.status === "abandonado")) return;
-  // Con varias filas ese año, la que quedó a medias o, si no hay, la de la temporada más alta.
+  if (!last.length) return;
+  // Con varias filas ese año, la que ya estaba abandonada, la que quedó a medias o la de la temporada más alta.
+  const dropped = last.filter((e) => e.status === "abandonado");
   const open = last.filter((e) => !isDone(e.status));
-  const rows = open.length ? open : last;
-  rows.reduce((a, b) => (top.get(b)! > top.get(a)! ? b : a)).status = "abandonado";
+  const rows = dropped.length ? dropped : open.length ? open : last;
+  const row = rows.reduce((a, b) => (top.get(b)! > top.get(a)! ? b : a));
+  const whole = top.get(row)! <= (finishedSeason(g) ?? -1);
+  if (!whole) row.status = "abandonado";
+  else if (!isDone(row.status)) row.status = "completado";
 }
 
 function seriesEntries(g: Game, log: YearLog[], entry: MakeEntry): YearEntry[] {
@@ -176,7 +192,7 @@ function seriesEntries(g: Game, log: YearLog[], entry: MakeEntry): YearEntry[] {
   for (const [year, rest] of seen) {
     if (rest.size) add(year, "completado", [...rest]);
   }
-  if (g.status === "abandonado") markDropped(out, top);
+  if (g.status === "abandonado") markDropped(g, out, top);
   return out;
 }
 

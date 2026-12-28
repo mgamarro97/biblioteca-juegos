@@ -45,3 +45,23 @@ test("la hoja de un año que no ha llegado no cuenta", () => {
   const g = serie("abandonado", { 2022: [1] }, [log(next, "jugando", [2])]);
   assert.deepEqual(rows(g), ["2022 T1 abandonado"]);
 });
+
+test("si se dejó en un final de temporada, esa temporada está terminada", () => {
+  const guide = { seasons: [1, 2, 3].map((number) => ({ number, episodes: 10, aired: 10 })) };
+  const at = (season, episode, years, yearLog, episodes = guide) => rows({ ...serie("abandonado", years, yearLog), season, episode, episodes });
+  const years = { 2020: [1], 2022: [2] };
+  const done = ["2020 T1 completado", "2022 T2 completado"];
+  const dropped = ["2020 T1 completado", "2022 T2 abandonado"];
+  assert.deepEqual(at(2, 10, years), done);
+  assert.deepEqual(at(3, 0, years), done);
+  // A medias de esa temporada o de la siguiente.
+  assert.deepEqual(at(2, 9, years), dropped);
+  assert.deepEqual(at(3, 4, years), dropped);
+  // Sin saber el capítulo, o cuántos tiene la temporada, no se puede decir que se acabara.
+  assert.deepEqual(at(2, null, years), dropped);
+  assert.deepEqual(at(2, 10, years, [], null), dropped);
+  // En el Excel, a medias o abandonada; después se vio hasta el final.
+  for (const status of ["jugando", "abandonado"]) assert.deepEqual(at(2, 10, { 2020: [1] }, [log(2022, status, [2])]), done);
+  // Si el Excel dice que se empezó otra después, esa es la que se dejó.
+  assert.deepEqual(at(2, 10, years, [log(2023, "jugando", [3])]), [...done, "2023 T3 abandonado"]);
+});

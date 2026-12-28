@@ -62,6 +62,7 @@ Lo que ha ido cambiando en Media Tracker, de lo más nuevo a lo más antiguo.
 - Un juego terminado que **vuelves a empezar** sale en curso este año y sigue como terminado en el año en que lo acabaste.
 - Lo que tienes **en pausa** sale en Overview como en curso.
 - Una serie **abandonada** sale como abandonada en Overview el año en que viste su última temporada; los años anteriores se quedan como estaban.
+- Si dejas una serie justo en un **final de temporada**, esa temporada sale como terminada en Overview, aunque la serie esté abandonada.
 
 ### Avisos
 - **Campana de avisos** 🔔 junto a Ajustes: estrenos de tus deseados, capítulos nuevos y bajadas de precio.

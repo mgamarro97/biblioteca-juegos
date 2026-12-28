@@ -355,7 +355,7 @@ biblioteca, te lo dice. Puedes repetirlo cuando actualices el Excel: los años q
 Importar el Excel entero también lo guarda, y ese sí pone de nuevo el último año terminado.
 
 Si marcas una serie como **abandonada**, sale así el año en que viste su última temporada. Los años anteriores se quedan
-como estaban.
+como estaban. Si el último capítulo que viste es un final de temporada, esa temporada sale como terminada.
 
 ## 5. Buscar fichas y portadas
 

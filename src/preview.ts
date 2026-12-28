@@ -137,6 +137,12 @@ const SAMPLE: State = {
       completedYear: 2025,
       seasonYears: seasonYears({ 2024: [1], 2025: [2] }),
     },
+    // Abandonada justo al acabar la T2: en Overview, esa temporada sale como terminada.
+    {
+      ...serie("westworld", "Westworld", "abandonado", 2, 10, [10, 10, 8, 8], true, null),
+      completedYear: 2025,
+      seasonYears: seasonYears({ 2024: [1], 2025: [2] }),
+    },
     // Temporadas nuevas anunciadas: una terminada con fecha y una pendiente sin fecha (sale en «Pendientes»: no está empezada).
     {
       ...serie("ted lasso", "Ted Lasso", "completado", 3, 12, [10, 12, 12], false, null),
