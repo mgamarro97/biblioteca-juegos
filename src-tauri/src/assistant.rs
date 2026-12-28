@@ -477,7 +477,7 @@ fn prompt(
          tiempo pero no el año («de pequeño», «hace mucho»). Si lo ha repetido («he vuelto a ver X», «me he \
          vuelto a pasar X») y no dice cuándo, el año de hoy. Nunca el año de estreno, ni el año en que quiere verlo.\n\
          - hours: horas jugadas (-1 si no lo dice).\n\
-         - console: consola o plataforma (PC, PS5, Switch, PS2, GBA, NDS, 3DS, Wii, PS3…), o \"\".\n\
+         - console: consola o plataforma (PC, PS5, Switch, PS2, GBA, NDS, 3DS, GameCube, Wii, PS3…), o \"\".\n\
          - season / episode: temporada y capítulo por el que va (0 si no lo dice).\n\
          - seasons_seen: solo en series, lista de temporadas concretas que dice haber visto enteras («vi la segunda \
          el año pasado» = [2], «de la 1 a la 3» = [1, 2, 3]); el año en que las vio va en completed_year. [] si no \

@@ -23,6 +23,7 @@ pub const CONSOLES: &[(&str, &str, &str)] = &[
     ("GBA", "GBA", "Game Boy Advance"),
     ("NDS", "NDS", "Nintendo DS"),
     ("3DS", "3DS", "Nintendo 3DS"),
+    ("GameCube", "NGC", "Nintendo GameCube"),
     ("Wii", "Wii", "Wii"),
     ("Switch", "Switch", "Nintendo Switch"),
 ];
@@ -959,6 +960,14 @@ mod tests {
         assert_eq!(console_from_igdb(Some("Switch"), None), Some("Switch"));
         assert_eq!(console_from_igdb(None, Some("Nintendo 3DS")), Some("3DS"));
         assert_eq!(console_from_igdb(Some("Wii"), Some("Wii")), Some("Wii"));
+        assert_eq!(
+            console_from_igdb(Some("NGC"), Some("Nintendo GameCube")),
+            Some("GameCube")
+        );
+        assert_eq!(
+            console_from_igdb(None, Some("Nintendo GameCube")),
+            Some("GameCube")
+        );
         assert_eq!(
             console_from_igdb(Some("Switch 2"), Some("Nintendo Switch 2")),
             None
