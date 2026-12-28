@@ -2,6 +2,7 @@
 //! Así «Actualizar» con muchas fichas seleccionadas no supera los límites de IGDB o TMDB.
 
 use std::sync::Mutex;
+use std::sync::atomic::{AtomicUsize, Ordering};
 use std::time::Duration;
 
 use tokio::sync::{Semaphore, SemaphorePermit};
@@ -11,6 +12,7 @@ pub struct Throttle {
     open: Semaphore,
     next: Mutex<Option<Instant>>,
     gap: Duration,
+    sent: AtomicUsize,
 }
 
 impl Throttle {
@@ -19,6 +21,7 @@ impl Throttle {
             open: Semaphore::new(max_open),
             next: Mutex::new(None),
             gap: Duration::from_secs(1) / per_second.max(1),
+            sent: AtomicUsize::new(0),
         }
     }
 
@@ -37,7 +40,13 @@ impl Throttle {
             at
         };
         tokio::time::sleep_until(at).await;
+        self.sent.fetch_add(1, Ordering::Relaxed);
         permit
+    }
+
+    /// Peticiones hechas desde que se abrió la app.
+    pub fn sent(&self) -> usize {
+        self.sent.load(Ordering::Relaxed)
     }
 }
 

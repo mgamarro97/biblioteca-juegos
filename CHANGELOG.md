@@ -127,6 +127,9 @@ Lo que ha ido cambiando en Media Tracker, de lo más nuevo a lo más antiguo.
 - Si una serie o película no aparece con su nombre exacto, se busca también en inglés y te propone las fichas más parecidas para elegir.
 - **Actualizar todo** ya no te propone cambiar el nombre si el tuyo es otro de los nombres de la ficha, como el inglés.
 - Portadas de Steam más fiables, con IGDB como respaldo.
+- **Revisar fichas y notas**, en Ajustes: con un botón repasa toda tu biblioteca y tus deseados, pone las notas y las fichas que faltan y te señala las que parecen de otro título. Agrupa las consultas y no repite lo ya revisado.
+- La app **acierta más con las fichas a la primera**: busca los juegos de Steam por su número y prueba el nombre sin «Deluxe Edition» y similares.
+- Si no encuentra la ficha de un **juego** o de un **deseado**, también te propone las más parecidas para elegir, como en series y pelis.
 - Al pulsar **Actualizar todo** en una ficha ves una barra de progreso mientras trabaja y, al terminar, lo que se ha actualizado (o el error); si ya la habías cerrado, te llega en un aviso.
 - **Tráileres más fiables**: primero el oficial de IGDB (juegos) o TMDB (series y películas); si se busca en la web, se descartan secuelas, reacciones y vídeos de otros títulos.
 - El tráiler que pegas tú (en la ficha o con el asistente) ya no lo cambia **Actualizar todo**.

@@ -131,6 +131,24 @@ CREATE TABLE IF NOT EXISTS meta_candidates (
     updated_at  INTEGER NOT NULL,
     PRIMARY KEY (platform, external_id)
 );
+-- Títulos cuya ficha ya se ha repasado, con el nombre y la ficha de entonces (0 = sin ficha): mientras
+-- no cambien, no se vuelven a pedir.
+CREATE TABLE IF NOT EXISTS meta_review (
+    platform    TEXT NOT NULL,
+    external_id TEXT NOT NULL,
+    title       TEXT NOT NULL,
+    meta_id     INTEGER NOT NULL,
+    reviewed_at INTEGER NOT NULL,
+    PRIMARY KEY (platform, external_id)
+);
+-- Cuándo se preguntó por la nota de una ficha que no tenía.
+CREATE TABLE IF NOT EXISTS rating_checked (
+    platform    TEXT NOT NULL,
+    external_id TEXT NOT NULL,
+    meta_id     INTEGER NOT NULL,
+    checked_at  INTEGER NOT NULL,
+    PRIMARY KEY (platform, external_id)
+);
 -- Elementos que el usuario ha quitado de las vistas: no vuelven aunque se sincronice.
 CREATE TABLE IF NOT EXISTS hidden (
     platform     TEXT NOT NULL,
@@ -585,6 +603,8 @@ fn migrate(conn: &Connection) -> AppResult<()> {
         ("game_meta", "rating", "REAL"),
         ("game_meta", "rating_read", "INTEGER"),
         ("trailer", "early_access_checked_at", "INTEGER"),
+        // Ficha dudosa que las candidatas podrían sustituir; vacío si el título no tiene ficha.
+        ("meta_candidates", "replaces", "INTEGER"),
     ];
     for (table, col, ty) in wanted {
         let exists: bool = conn.query_row(
@@ -1683,11 +1703,23 @@ impl Db {
              SELECT ?3, ?4, season, date FROM manual_dates WHERE platform = ?1 AND external_id = ?2",
             params![from.0, from.1, to.0, to.1],
         )?;
-        for table in ["watch", "trailer", "episodes", "hltb"] {
+        for table in [
+            "watch",
+            "trailer",
+            "episodes",
+            "hltb",
+            "meta_review",
+            "rating_checked",
+        ] {
             tx.execute(
                 &format!(
                     "INSERT OR IGNORE INTO {table} (platform, external_id, {cols}) SELECT ?3, ?4, {cols} FROM {table} WHERE platform = ?1 AND external_id = ?2",
-                    cols = if table == "trailer" { "url, release_date, updated_at, early_access, manual" } else { "data" }
+                    cols = match table {
+                        "trailer" => "url, release_date, updated_at, early_access, manual",
+                        "meta_review" => "title, meta_id, reviewed_at",
+                        "rating_checked" => "meta_id, checked_at",
+                        _ => "data",
+                    }
                 ),
                 params![from.0, from.1, to.0, to.1],
             )?;
@@ -1819,6 +1851,8 @@ impl Db {
             "alerts",
             "alert_seen",
             "meta_candidates",
+            "meta_review",
+            "rating_checked",
             "shortlist",
             "manual_dates",
         ] {
@@ -1879,30 +1913,32 @@ impl Db {
                 meta.rating_read
             ],
         )?;
-        // Ya tiene ficha: sobran los candidatos.
+        // Ya tiene ficha: sobran los candidatos (salvo si es la misma ficha dudosa, puesta al día).
         self.conn().execute(
-            "DELETE FROM meta_candidates WHERE platform = ?1 AND external_id = ?2",
-            params![platform, external_id],
+            "DELETE FROM meta_candidates WHERE platform = ?1 AND external_id = ?2 AND replaces IS NOT ?3",
+            params![platform, external_id, meta.igdb_id],
         )?;
         Ok(())
     }
 
-    /// Guarda las fichas parecidas de un elemento sin ficha. Si el usuario ya dijo que no es
-    /// ninguna, se respeta y no se vuelven a proponer.
+    /// Guarda las fichas parecidas de un elemento sin ficha o, con `replaces`, de uno cuya ficha
+    /// parece de otro título. Si el usuario ya dijo que no es ninguna, no se vuelven a proponer.
     pub fn set_candidates(
         &self,
         platform: &str,
         external_id: &str,
         candidates: &[GameMeta],
+        replaces: Option<i64>,
     ) -> AppResult<()> {
         if candidates.is_empty() {
             return Ok(());
         }
         self.conn().execute(
-            "INSERT INTO meta_candidates (platform, external_id, data, updated_at) VALUES (?1, ?2, ?3, ?4)
-             ON CONFLICT(platform, external_id) DO UPDATE SET data = excluded.data, updated_at = excluded.updated_at
-             WHERE dismissed = 0",
-            params![platform, external_id, serde_json::to_string(candidates)?, now()],
+            "INSERT INTO meta_candidates (platform, external_id, data, updated_at, replaces) VALUES (?1, ?2, ?3, ?4, ?5)
+             ON CONFLICT(platform, external_id) DO UPDATE SET data = excluded.data, updated_at = excluded.updated_at,
+               replaces = excluded.replaces, dismissed = 0
+             WHERE dismissed = 0 OR replaces IS NOT excluded.replaces",
+            params![platform, external_id, serde_json::to_string(candidates)?, now(), replaces],
         )?;
         Ok(())
     }
@@ -1916,13 +1952,14 @@ impl Db {
         Ok(())
     }
 
-    /// Candidatos pendientes de elegir: (plataforma, id, fichas) de elementos que siguen sin ficha.
+    /// Candidatos pendientes de elegir: (plataforma, id, fichas) de elementos que siguen sin ficha o
+    /// con la misma ficha dudosa.
     pub fn pending_candidates(&self) -> AppResult<Vec<(String, String, Vec<GameMeta>)>> {
         let conn = self.conn();
         let mut stmt = conn.prepare(
             "SELECT c.platform, c.external_id, c.data FROM meta_candidates c
-             WHERE c.dismissed = 0 AND NOT EXISTS (
-               SELECT 1 FROM game_meta m WHERE m.platform = c.platform AND m.external_id = c.external_id)
+             WHERE c.dismissed = 0 AND c.replaces IS (
+               SELECT m.igdb_id FROM game_meta m WHERE m.platform = c.platform AND m.external_id = c.external_id)
              ORDER BY c.updated_at DESC",
         )?;
         let rows = stmt.query_map([], |r| {
@@ -2188,7 +2225,77 @@ impl Db {
              ON CONFLICT(platform, external_id) DO UPDATE SET title_override = excluded.title_override",
             params![platform, external_id, title],
         )?;
+        // Las fichas parecidas eran las del nombre de antes.
+        self.conn().execute(
+            "DELETE FROM meta_candidates WHERE platform = ?1 AND external_id = ?2",
+            params![platform, external_id],
+        )?;
         Ok(())
+    }
+
+    /// Apunta que la ficha de un título ya se ha repasado (`meta_id` 0: no se encontró ninguna).
+    pub fn mark_meta_reviewed(
+        &self,
+        platform: &str,
+        external_id: &str,
+        title: &str,
+        meta_id: i64,
+    ) -> AppResult<()> {
+        self.conn().execute(
+            "INSERT OR REPLACE INTO meta_review (platform, external_id, title, meta_id, reviewed_at)
+             VALUES (?1, ?2, ?3, ?4, ?5)",
+            params![platform, external_id, title, meta_id, now()],
+        )?;
+        Ok(())
+    }
+
+    /// ¿Se repasó ya con este mismo nombre y ficha? Lo que se quedó sin ficha caduca a los `days` días.
+    pub fn meta_reviewed(
+        &self,
+        platform: &str,
+        external_id: &str,
+        title: &str,
+        meta_id: i64,
+        days: i64,
+    ) -> AppResult<bool> {
+        Ok(self.conn().query_row(
+            "SELECT EXISTS (SELECT 1 FROM meta_review WHERE platform = ?1 AND external_id = ?2
+               AND title = ?3 AND meta_id = ?4 AND (meta_id != 0 OR reviewed_at > ?5))",
+            params![platform, external_id, title, meta_id, now() - days * 86_400],
+            |r| r.get(0),
+        )?)
+    }
+
+    /// Guarda la nota recién leída y, si no había, cuándo se preguntó.
+    pub fn save_checked_rating(
+        &self,
+        platform: &str,
+        external_id: &str,
+        meta_id: i64,
+        rating: Option<f64>,
+    ) -> AppResult<()> {
+        self.set_rating(platform, external_id, rating)?;
+        self.conn().execute(
+            "INSERT OR REPLACE INTO rating_checked (platform, external_id, meta_id, checked_at) VALUES (?1, ?2, ?3, ?4)",
+            params![platform, external_id, meta_id, now()],
+        )?;
+        Ok(())
+    }
+
+    /// ¿Se preguntó por la nota de esta ficha hace menos de `days` días?
+    pub fn rating_checked(
+        &self,
+        platform: &str,
+        external_id: &str,
+        meta_id: i64,
+        days: i64,
+    ) -> AppResult<bool> {
+        Ok(self.conn().query_row(
+            "SELECT EXISTS (SELECT 1 FROM rating_checked WHERE platform = ?1 AND external_id = ?2
+               AND meta_id = ?3 AND checked_at > ?4)",
+            params![platform, external_id, meta_id, now() - days * 86_400],
+            |r| r.get(0),
+        )?)
     }
 
     /// Último año (hoja) del Excel en el que aparece el elemento.
@@ -3117,23 +3224,60 @@ mod tests {
             rating: None,
             rating_read: false,
         };
-        db.set_candidates("manual_serie", "a", &[meta(1), meta(2)])
+        db.set_candidates("manual_serie", "a", &[meta(1), meta(2)], None)
             .unwrap();
-        db.set_candidates("manual_serie", "b", &[meta(3)]).unwrap();
-        db.set_candidates("manual_serie", "c", &[]).unwrap();
+        db.set_candidates("manual_serie", "b", &[meta(3)], None)
+            .unwrap();
+        db.set_candidates("manual_serie", "c", &[], None).unwrap();
         assert_eq!(db.pending_candidates().unwrap().len(), 2);
         // Elegir una ficha la quita de pendientes.
         db.set_meta("manual_serie", "a", &meta(2)).unwrap();
         // «No es ninguna» se respeta aunque se vuelva a buscar.
         db.dismiss_candidates("manual_serie", "b").unwrap();
-        db.set_candidates("manual_serie", "b", &[meta(4)]).unwrap();
+        db.set_candidates("manual_serie", "b", &[meta(4)], None)
+            .unwrap();
         assert!(db.pending_candidates().unwrap().is_empty());
         db.clear_meta("manual_serie", "a").unwrap();
-        db.set_candidates("manual_serie", "a", &[meta(5)]).unwrap();
+        db.set_candidates("manual_serie", "a", &[meta(5)], None)
+            .unwrap();
         let pending = db.pending_candidates().unwrap();
         assert_eq!(pending[0].2[0].igdb_id, 5);
+        // Una ficha dudosa sigue pendiente aunque se ponga al día, hasta que se cambia o se da por buena.
+        db.set_meta("manual_serie", "d", &meta(6)).unwrap();
+        db.set_candidates("manual_serie", "d", &[meta(7)], Some(6))
+            .unwrap();
+        db.set_meta("manual_serie", "d", &meta(6)).unwrap();
+        assert_eq!(db.pending_candidates().unwrap().len(), 2);
+        db.set_meta("manual_serie", "d", &meta(7)).unwrap();
+        assert_eq!(db.pending_candidates().unwrap().len(), 1);
+        // Con otro nombre, lo propuesto para el de antes ya no vale.
+        db.rename("manual_serie", "a", "Otro nombre").unwrap();
+        assert!(db.pending_candidates().unwrap().is_empty());
+        db.set_candidates("manual_serie", "a", &[meta(5)], None)
+            .unwrap();
         db.delete_game("manual_serie", "a").unwrap();
         assert!(db.pending_candidates().unwrap().is_empty());
+    }
+
+    #[test]
+    fn reviewed_titles_are_not_asked_again() {
+        let db = Db::open_in_memory().unwrap();
+        let done = |title: &str, id: i64, days: i64| {
+            db.meta_reviewed("steam", "1", title, id, days).unwrap()
+        };
+        assert!(!done("Hades", 0, 30));
+        db.mark_meta_reviewed("steam", "1", "Hades", 0).unwrap();
+        assert!(done("Hades", 0, 30));
+        // Sin ficha caduca; con otro nombre u otra ficha hay que mirarlo.
+        assert!(!done("Hades", 0, -1));
+        assert!(!done("Hades II", 0, 30) && !done("Hades", 9, 30));
+        db.mark_meta_reviewed("steam", "1", "Hades", 9).unwrap();
+        assert!(done("Hades", 9, -1));
+
+        assert!(!db.rating_checked("steam", "1", 9, 30).unwrap());
+        db.save_checked_rating("steam", "1", 9, None).unwrap();
+        assert!(db.rating_checked("steam", "1", 9, 30).unwrap());
+        assert!(!db.rating_checked("steam", "1", 8, 30).unwrap());
     }
 
     #[test]

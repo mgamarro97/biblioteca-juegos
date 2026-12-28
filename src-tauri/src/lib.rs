@@ -19,6 +19,7 @@ mod import_excel;
 mod installed;
 mod kinds;
 mod login_window;
+mod meta_match;
 mod nintendo;
 mod ollama;
 mod playing;
@@ -1494,7 +1495,17 @@ async fn create_wish(
         .add_manual_wish(kind, title, console, store_label, url, notes)?;
     // Portada: IGDB o TMDB según el tipo; para juegos, si no, la tienda de Steam. Si falla no pasa nada.
     let title = title.trim();
-    let meta = find_meta(state, kind, title, console).await.ok().flatten();
+    let meta = meta_match::find_or_propose(
+        state,
+        kind,
+        (kinds::own_platform(kind), &id),
+        title,
+        console,
+        None,
+    )
+    .await
+    .ok()
+    .flatten();
     if kind != kinds::GAME {
         let tmdb_id = meta.as_ref().map(|m| m.igdb_id);
         let year = meta.as_ref().and_then(|m| m.release_year);
@@ -1527,50 +1538,15 @@ async fn create_wish(
 /// Días que se espera antes de volver a buscar la ficha de un deseado que no se encontró.
 const WISH_META_RETRY_DAYS: i64 = 30;
 
-/// Busca la ficha (y con ella la nota) de los deseados de un tipo que no tienen, para la ficha de
-/// detalles y para ordenar por nota. Solo coincidencias exactas de nombre; las que no se encuentran
-/// no se vuelven a buscar hasta pasado un mes. Sin IGDB o TMDB conectados no hace nada.
+/// Busca la ficha y la nota de los deseados de un tipo que no tienen, para la ficha de detalles y para
+/// ordenar por nota. Sin IGDB o TMDB conectados no hace nada.
 #[tauri::command]
 async fn fetch_wish_meta(state: State<'_, AppState>, kind: String) -> AppResult<usize> {
     let kind = kinds::validate(&kind)?;
-    let configured = if kind == kinds::GAME {
-        igdb_credentials(&state.db)?.is_some()
-    } else {
-        state.db.get_setting(KEY_TMDB)?.is_some()
-    };
-    if !configured {
+    if !meta_match::configured(&state, kind)? {
         return Ok(0);
     }
-    let retry_after = db::now() - WISH_META_RETRY_DAYS * 86_400;
-    let mut found = 0;
-    for w in state.db.list_wishlist()? {
-        if w.kind != kind || w.meta.is_some() {
-            continue;
-        }
-        if state
-            .db
-            .meta_searched_at(&w.platform, &w.external_id)?
-            .is_some_and(|at| at > retry_after)
-        {
-            continue;
-        }
-        match find_meta(&state, kind, &w.title, w.console.as_deref()).await? {
-            Some(m) => {
-                state.db.set_meta(&w.platform, &w.external_id, &m)?;
-                found += 1;
-            }
-            None => state.db.mark_meta_searched(&w.platform, &w.external_id)?,
-        }
-        // IGDB admite 4 peticiones por segundo; TMDB, unas 40.
-        tokio::time::sleep(Duration::from_millis(if kind == kinds::GAME {
-            300
-        } else {
-            60
-        }))
-        .await;
-    }
-    fill_missing_ratings(&state, kind).await?;
-    Ok(found)
+    Ok(meta_match::review(&state, kind, false).await?.found)
 }
 
 /// Lo que falta en la ficha de un deseado al abrirla: ficha (con nota y vídeos) y, en juegos, la
@@ -1596,7 +1572,16 @@ async fn wish_details(
         .meta_searched_at(&platform, &external_id)?
         .is_some_and(|at| at > db::now() - WISH_META_RETRY_DAYS * 86_400);
     if meta.is_none() && !recently {
-        match find_meta(&state, kind, &w.title, w.console.as_deref()).await? {
+        let found = meta_match::find_or_propose(
+            &state,
+            kind,
+            (&platform, &external_id),
+            &w.title,
+            w.console.as_deref(),
+            meta_match::steam_id(&platform, &external_id, &[]),
+        )
+        .await?;
+        match found {
             Some(m) => {
                 state.db.set_meta(&platform, &external_id, &m)?;
                 meta = Some(m);
@@ -1714,7 +1699,21 @@ async fn apply_metadata(
     external_id: String,
     meta: GameMeta,
 ) -> AppResult<()> {
-    save_meta(&state.db, &platform, &external_id, None, &meta)?;
+    // Puede no estar suelto: es la copia de una tienda junta con otra.
+    let item = lookup_item(&state.db, &platform, &external_id).ok();
+    if item.as_ref().is_some_and(|i| i.is_wish) {
+        // La consola de un deseado vive en `wishlist`, no en `user_data`.
+        state.db.set_meta(&platform, &external_id, &meta)?;
+    } else {
+        let console = item.as_ref().and_then(|i| i.console.as_deref());
+        save_meta(&state.db, &platform, &external_id, console, &meta)?;
+    }
+    if let Some(i) = &item {
+        // Elegida a mano: la revisión de fichas no la pone en duda.
+        state
+            .db
+            .mark_meta_reviewed(&platform, &external_id, &i.title, meta.igdb_id)?;
+    }
     let kind = kinds::kind_of(&platform);
     if kind != kinds::GAME {
         update_watch(
@@ -2064,16 +2063,7 @@ fn set_console(
         .set_console(&platform, &external_id, console.as_deref())
 }
 
-#[derive(Serialize)]
-#[serde(rename_all = "camelCase")]
-struct MetaSummary {
-    found: usize,
-    not_found: usize,
-    /// Fichas de antes que ahora tienen nota.
-    ratings: usize,
-}
-
-/// Serie o película sin ficha con las fichas parecidas que encontró TMDB.
+/// Título sin ficha, o con una que parece de otro, con las fichas parecidas de IGDB o TMDB.
 #[derive(Serialize)]
 #[serde(rename_all = "camelCase")]
 struct MetaCandidates {
@@ -2081,10 +2071,12 @@ struct MetaCandidates {
     external_id: String,
     title: String,
     kind: String,
+    /// La ficha dudosa que tiene ahora; vacío si no tiene.
+    current: Option<GameMeta>,
     candidates: Vec<GameMeta>,
 }
 
-/// Series y películas sin ficha con candidatos pendientes de elegir.
+/// Títulos (también deseados) con fichas parecidas pendientes de elegir.
 #[tauri::command(async)]
 fn list_meta_candidates(state: State<'_, AppState>) -> AppResult<Vec<MetaCandidates>> {
     let pending = state.db.pending_candidates()?;
@@ -2092,19 +2084,28 @@ fn list_meta_candidates(state: State<'_, AppState>) -> AppResult<Vec<MetaCandida
         return Ok(Vec::new());
     }
     let games = state.db.list_games()?;
+    let wishes = state.db.list_wishlist()?;
     Ok(pending
         .into_iter()
         .filter_map(|(platform, external_id, candidates)| {
-            // Solo los que siguen en la biblioteca (al juntar tiendas, el id puede cambiar).
-            let g = games.iter().find(|g| {
+            // Solo los que siguen en la app (al juntar tiendas, el id puede cambiar).
+            let game = games.iter().find(|g| {
                 (g.platform == platform && g.external_id == external_id)
                     || g.sources
                         .iter()
                         .any(|s| s.platform == platform && s.external_id == external_id)
-            })?;
+            });
+            let (title, kind, current) = match game {
+                Some(g) => (&g.title, &g.kind, &g.meta),
+                None => wishes
+                    .iter()
+                    .find(|w| w.platform == platform && w.external_id == external_id)
+                    .map(|w| (&w.title, &w.kind, &w.meta))?,
+            };
             Some(MetaCandidates {
-                title: g.title.clone(),
-                kind: g.kind.clone(),
+                title: title.clone(),
+                kind: kind.clone(),
+                current: current.clone(),
                 platform,
                 external_id,
                 candidates,
@@ -2123,129 +2124,13 @@ fn dismiss_meta_candidates(
     state.db.dismiss_candidates(&platform, &external_id)
 }
 
-/// Busca la ficha de todos los elementos de un tipo que no tienen (IGDB para juegos,
-/// TMDB para series y películas). Solo guarda coincidencias exactas de nombre.
+/// Repasa las fichas y las notas de todos los títulos de un tipo, también los deseados.
 #[tauri::command]
 async fn fetch_missing_metadata(
     state: State<'_, AppState>,
     kind: String,
-) -> AppResult<MetaSummary> {
-    let kind = kinds::validate(&kind)?;
-    // Comprueba la configuración antes de empezar.
-    search_any(&state, kind, "Tetris", true).await?;
-    let missing: Vec<GameView> = state
-        .db
-        .list_games()?
-        .into_iter()
-        .filter(|g| g.kind == kind && g.meta.is_none())
-        .collect();
-    let mut summary = MetaSummary {
-        found: 0,
-        not_found: 0,
-        ratings: 0,
-    };
-    for g in missing {
-        let found = search_any(&state, kind, &g.title, true).await?;
-        let console = g
-            .console
-            .as_deref()
-            .or((!kinds::is_local_platform(&g.platform)).then_some("PC"));
-        match igdb::pick_best(&found, &g.title, console) {
-            Some(meta) => {
-                save_meta(
-                    &state.db,
-                    &g.platform,
-                    &g.external_id,
-                    g.console.as_deref(),
-                    meta,
-                )?;
-                if kind != kinds::GAME {
-                    let _ = update_watch(
-                        &state,
-                        kind,
-                        &g.platform,
-                        &g.external_id,
-                        Some(meta.igdb_id),
-                        &g.title,
-                        meta.release_year,
-                    )
-                    .await;
-                }
-                summary.found += 1;
-            }
-            None => {
-                summary.not_found += 1;
-                // Series y películas: guarda las más parecidas para que el usuario elija.
-                if kind != kinds::GAME {
-                    state.db.set_candidates(
-                        &g.platform,
-                        &g.external_id,
-                        &tmdb::candidates(&found, &g.title),
-                    )?;
-                }
-            }
-        }
-        // IGDB admite 4 peticiones por segundo; TMDB, unas 40.
-        tokio::time::sleep(Duration::from_millis(if kind == kinds::GAME {
-            300
-        } else {
-            60
-        }))
-        .await;
-    }
-    summary.ratings = fill_missing_ratings(&state, kind).await?;
-    Ok(summary)
-}
-
-/// Pide la nota de las fichas guardadas antes de que la app la leyera. Devuelve cuántas tienen.
-async fn fill_missing_ratings(state: &AppState, kind: &str) -> AppResult<usize> {
-    let games = state
-        .db
-        .list_games()?
-        .into_iter()
-        .map(|g| (g.kind, g.platform, g.external_id, g.meta));
-    // También los deseados: se ordenan por nota.
-    let wishes = state
-        .db
-        .list_wishlist()?
-        .into_iter()
-        .map(|w| (w.kind, w.platform, w.external_id, w.meta));
-    let pending: Vec<(String, String, i64)> = games
-        .chain(wishes)
-        .filter(|(k, ..)| k == kind)
-        .filter_map(|(_, platform, external_id, meta)| {
-            let m = meta.filter(|m| !m.rating_read)?;
-            Some((platform, external_id, m.igdb_id))
-        })
-        .collect();
-    let mut with_rating = 0;
-    if kind == kinds::GAME {
-        let Some((id, secret)) = igdb_credentials(&state.db)? else {
-            return Ok(0);
-        };
-        // IGDB devuelve hasta 500 fichas por petición.
-        for chunk in pending.chunks(500) {
-            let ids: Vec<i64> = chunk.iter().map(|(_, _, i)| *i).collect();
-            let found = state.igdb.ratings(&state.http, &id, &secret, &ids).await?;
-            for (platform, external_id, igdb_id) in chunk {
-                let rating = found.get(igdb_id).copied().flatten();
-                with_rating += usize::from(rating.is_some());
-                state.db.set_rating(platform, external_id, rating)?;
-            }
-            tokio::time::sleep(Duration::from_millis(300)).await;
-        }
-    } else {
-        let Some(key) = state.db.get_setting(KEY_TMDB)? else {
-            return Ok(0);
-        };
-        for (platform, external_id, tmdb_id) in pending {
-            let rating = state.tmdb.rating(&state.http, &key, kind, tmdb_id).await?;
-            with_rating += usize::from(rating.is_some());
-            state.db.set_rating(&platform, &external_id, rating)?;
-            tokio::time::sleep(Duration::from_millis(60)).await;
-        }
-    }
-    Ok(with_rating)
+) -> AppResult<meta_match::Summary> {
+    meta_match::review(&state, kinds::validate(&kind)?, true).await
 }
 
 /// Quita un deseado. Los añadidos a mano se borran; los de una tienda se ocultan para que
@@ -2301,10 +2186,11 @@ fn restore_item(
 async fn add_item(state: State<'_, AppState>, kind: String, title: String) -> AppResult<()> {
     let kind = kinds::validate(&kind)?;
     let (platform, id) = state.db.add_own_item(kind, &title)?;
-    let meta = find_meta(&state, kind, title.trim(), None)
-        .await
-        .ok()
-        .flatten();
+    let meta =
+        meta_match::find_or_propose(&state, kind, (&platform, &id), title.trim(), None, None)
+            .await
+            .ok()
+            .flatten();
     if let Some(meta) = &meta {
         save_meta(&state.db, &platform, &id, None, meta)?;
     }
@@ -2369,18 +2255,6 @@ fn remove_items(db: &Db, items: &[ItemKey]) -> AppResult<usize> {
         }
     }
     Ok(removed)
-}
-
-/// Busca la mejor ficha para un título: IGDB para juegos, TMDB para series y películas.
-/// Devuelve Ok(None) si el servicio no está configurado o no hay coincidencia exacta.
-async fn find_meta(
-    state: &AppState,
-    kind: &str,
-    title: &str,
-    console: Option<&str>,
-) -> AppResult<Option<GameMeta>> {
-    let found = search_any(state, kind, title, false).await?;
-    Ok(igdb::pick_best(&found, title, console).cloned())
 }
 
 async fn search_any(
@@ -3210,6 +3084,8 @@ struct Item {
     title: String,
     console: Option<String>,
     is_wish: bool,
+    /// Número en Steam, si es (o también está) en Steam.
+    steam_id: Option<String>,
     meta: Option<GameMeta>,
     cover_url: Option<String>,
     trailer_url: Option<String>,
@@ -3229,6 +3105,7 @@ fn lookup_item(db: &Db, platform: &str, external_id: &str) -> AppResult<Item> {
             title: g.title,
             console: g.console,
             is_wish: false,
+            steam_id: meta_match::steam_id(platform, external_id, &g.sources),
             meta: g.meta,
             cover_url: g.cover_url,
             trailer_url: g.trailer_url,
@@ -3246,6 +3123,7 @@ fn lookup_item(db: &Db, platform: &str, external_id: &str) -> AppResult<Item> {
             title: w.title,
             console: w.console,
             is_wish: true,
+            steam_id: meta_match::steam_id(platform, external_id, &[]),
             meta: w.meta,
             cover_url: w.cover_url,
             trailer_url: w.trailer_url,
@@ -3418,7 +3296,16 @@ async fn refresh_with(
     // 1. Ficha (IGDB o TMDB). La que ya hubiera elegida se respeta.
     let mut meta = item.meta.clone();
     if meta.is_none() {
-        match find_meta(state, kind, &item.title, item.console.as_deref()).await {
+        let found = meta_match::find_or_propose(
+            state,
+            kind,
+            (&platform, &external_id),
+            &item.title,
+            item.console.as_deref(),
+            item.steam_id.clone(),
+        )
+        .await;
+        match found {
             Ok(Some(m)) => {
                 if item.is_wish {
                     // Sin `save_meta`: la consola de un deseado vive en `wishlist`, no en `user_data`.
@@ -3441,7 +3328,7 @@ async fn refresh_with(
                 {
                     "ficha (conecta IGDB o TMDB en Ajustes)".into()
                 } else {
-                    "ficha (sin coincidencia exacta: búscala a mano)".into()
+                    "ficha (sin coincidencia clara: mira si es alguna de las parecidas)".into()
                 },
             ),
             Err(e) => report.missing.push(format!("ficha ({e})")),
