@@ -638,11 +638,11 @@ fn effective_minutes(g: &GameView) -> i64 {
     g.playtime_override_minutes.unwrap_or(g.playtime_minutes)
 }
 
-/// Misma regla que la pestaña Backlog.
+/// Misma regla que la pestaña Pendientes.
 pub fn in_backlog(g: &GameView) -> bool {
     g.kind == kinds::GAME
         && (g.status.as_deref() == Some("sin_empezar")
-            || (g.status.is_none() && effective_minutes(g) == 0))
+            || (g.status.is_none() && !g.endless && effective_minutes(g) == 0))
 }
 
 fn hours(minutes: i64) -> String {
@@ -691,7 +691,7 @@ fn started(g: &GameView) -> bool {
         g.status.as_deref(),
         Some("jugando" | "al_dia" | "en_pausa" | "completado" | "completado_100" | "abandonado")
     ) || g.completed_year.is_some()
-        || (g.kind == kinds::GAME && g.status.is_none() && effective_minutes(g) > 0)
+        || (g.kind == kinds::GAME && g.status.is_none() && (g.endless || effective_minutes(g) > 0))
 }
 
 /// Instrucciones y contexto con que el Copilot contesta preguntas: lo pendiente, lo que ya tiene

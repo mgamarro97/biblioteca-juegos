@@ -919,6 +919,7 @@ fn done(g: &GameView) -> bool {
         g.status.as_deref(),
         Some("completado" | "completado_100" | "abandonado" | "jugando" | "al_dia" | "en_pausa")
     ) || g.completed_year.is_some()
+        || g.endless
 }
 
 /// Una línea de la lista de vistos: título, año, cómo acabó y etiquetas, para que el modelo
@@ -933,6 +934,7 @@ fn seen_line(g: &GameView) -> String {
         Some("completado_100") => "completado al 100%",
         Some("jugando" | "en_pausa") => "en curso",
         Some("al_dia") => "al día",
+        None if g.endless => "sin final, lo juega de vez en cuando",
         _ => "terminado",
     };
     out.push_str(&format!(" [{how}]"));
@@ -1764,9 +1766,7 @@ fn keep_what_was_told(message: &str, actions: &mut [RawAction], this_year: i64) 
             continue;
         }
         let year = a.completed_year;
-        // Lo que no tiene final no se da por terminado por haberlo jugado.
-        let unfinished =
-            a.season > 0 || a.episode > 0 || ((a.hours > 0.0 || a.endless == 1) && year == 0);
+        let unfinished = a.season > 0 || a.episode > 0 || (a.hours > 0.0 && year == 0);
         match a.status.as_str() {
             "" | "sin_empezar" if unfinished => a.status = "jugando".into(),
             "" | "sin_empezar" => a.status = "completado".into(),
@@ -1833,12 +1833,12 @@ fn inferred_status(kind: &str, f: &Fields) -> Option<String> {
     let s = if f.completed_year.is_some() {
         "completado"
     } else if kind != kinds::MOVIE
-        && (f.season.is_some()
-            || f.episode.is_some()
-            || f.hours.is_some_and(|h| h > 0.0)
-            || f.endless == Some(true))
+        && (f.season.is_some() || f.episode.is_some() || f.hours.is_some_and(|h| h > 0.0))
     {
         "jugando"
+    } else if f.endless == Some(true) {
+        // Solo ha dicho que no tiene final: eso no dice en qué estado está.
+        return None;
     } else {
         "sin_empezar"
     };
@@ -3049,13 +3049,11 @@ mod tests {
         let r = resolve(kinds::GAME, a, &l, 2026);
         assert_eq!((r.fields.status, r.fields.endless), (None, Some(true)));
         assert!(r.summary.contains("sin final"), "{}", r.summary);
-        // Nuevo: se está jugando, no pendiente ni terminado.
+        // Nuevo: la marca no le pone ningún estado.
         let mut a = raw("add", "Fortnite");
         a.endless = 1;
-        let mut actions = vec![a];
-        keep_what_was_told("he jugado a Fortnite, es sin final", &mut actions, 2026);
-        let r = resolve(kinds::GAME, actions.remove(0), &l, 2026);
-        assert_eq!(r.fields.status.as_deref(), Some("jugando"));
+        let r = resolve(kinds::GAME, a, &l, 2026);
+        assert_eq!((r.fields.status, r.fields.endless), (None, Some(true)));
         // Las series no llevan la marca.
         let mut a = raw("update", "Andor");
         a.endless = 1;

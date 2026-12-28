@@ -293,7 +293,7 @@ Formato que entiende:
 | Verde | Completado (y el año de la hoja pasa a ser el año de completado) |
 | Amarillo | En curso |
 | Naranja | Abandonado |
-| Azul claro | En curso, con la marca «Sin final» |
+| Azul claro | Marca «Sin final»; el estado se queda como estaba |
 | Sin color | Pendiente |
 
 - Si la nota dice "PLATINO" o "AL 100%", el juego queda como "Completado al 100%".

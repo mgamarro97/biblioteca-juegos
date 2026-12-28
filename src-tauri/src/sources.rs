@@ -51,12 +51,15 @@ pub fn group(games: Vec<GameView>) -> Vec<GameView> {
     let mut shortlisted: HashSet<usize> = HashSet::new();
     let mut endless: HashSet<usize> = HashSet::new();
     for idx in groups.into_values().filter(|v| v.len() > 1) {
-        // Manda la que ya tiene estado; si no, la tienda con más prioridad.
+        // Manda la que ya tiene estado; si no, la que tenga algo puesto por el usuario (un juego «Sin final»
+        // puede no tener estado) y, a igualdad, la tienda con más prioridad.
         let primary = *idx
             .iter()
             .min_by_key(|i| {
                 (
                     games[**i].status.is_none(),
+                    games[**i].completed_year.is_none(),
+                    !games[**i].endless,
                     rank(&games[**i].platform),
                     games[**i].external_id.clone(),
                 )
@@ -218,11 +221,29 @@ pub(crate) mod tests {
     fn la_sublista_vale_aunque_mande_otra_tienda() {
         let mut epic = game("epic", "e1", "Hades", 0);
         epic.shortlisted = true;
-        epic.endless = true;
         let out = group(vec![game("steam", "1", "Hades", 0), epic]);
         assert_eq!(out.len(), 1);
         assert_eq!(out[0].platform, "steam");
-        assert!(out[0].shortlisted && out[0].endless);
+        assert!(out[0].shortlisted);
+    }
+
+    #[test]
+    fn sin_final_no_esconde_lo_apuntado_en_otra_tienda() {
+        let psn = || {
+            let mut g = game("psn", "p1", "Balatro", 300);
+            g.endless = true;
+            g.completed_year = Some(2024);
+            g
+        };
+        let mut steam = game("steam", "1", "Balatro", 600);
+        steam.endless = true;
+        let out = group(vec![steam, psn()]);
+        assert_eq!((out[0].platform.as_str(), out[0].endless), ("psn", true));
+        // Con estado en una tienda, manda esa y conserva la marca.
+        let mut steam = game("steam", "1", "Balatro", 600);
+        steam.status = Some("jugando".into());
+        let out = group(vec![steam, psn()]);
+        assert_eq!((out[0].platform.as_str(), out[0].endless), ("steam", true));
     }
 
     #[test]

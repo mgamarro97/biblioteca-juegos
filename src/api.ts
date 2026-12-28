@@ -12,7 +12,7 @@ export type Status =
   | "completado"
   | "completado_100"
   | "abandonado"
-  /** Ya no es un estado de la biblioteca: es el azul claro del Excel, «en curso» y «Sin final». */
+  /** Ya no es un estado de la biblioteca: es el azul claro del Excel, la marca «Sin final». */
   | "live_service"
   /** Solo series: has visto todo lo emitido y esperas capítulos nuevos. */
   | "al_dia";
@@ -51,7 +51,7 @@ export const STATUS_LABELS: Record<Status, string> = {
   completado: "Completado",
   completado_100: "Completado al 100%",
   abandonado: "Abandonado",
-  live_service: "En curso · Sin final",
+  live_service: "Sin final",
   al_dia: "Al día",
 };
 
@@ -1040,7 +1040,7 @@ export const DEFAULT_CONSOLES = ["PC", "PS2", "PS3", "GBA", "NDS", "3DS", "GameC
 /** Pestaña «Pendientes» de juegos: pendientes o en pausa (del Excel o marcados así) y juegos de tienda
  * sin estado ni horas. */
 export const inBacklog = (g: Game) =>
-  g.status === "sin_empezar" || g.status === "en_pausa" || (g.status == null && effectiveMinutes(g) === 0);
+  g.status === "sin_empezar" || g.status === "en_pausa" || (g.status == null && !g.endless && effectiveMinutes(g) === 0);
 
 /** Estados de juego que llevan a la pestaña «Pendientes». */
 export const PENDING_STATUSES: Status[] = ["sin_empezar", "en_pausa"];

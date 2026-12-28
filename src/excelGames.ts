@@ -19,11 +19,10 @@ export function gameAfter(now: GameRef, log: YearLog[]): GameState {
   const minutes = sorted.reduce((sum, l) => sum + (l.minutes ?? 0), 0);
   // El verde a secas no quita el 100 % de la tienda ni el de un año anterior del Excel.
   const full = now.status === "completado_100" || sorted.some((l) => l.status === "completado_100");
-  // El azul claro es la marca «Sin final». Si ya la tiene, el estado que lleve en la app es el bueno.
+  // El azul claro solo es la marca «Sin final»: el estado se queda como esté en la app.
   const blue = last.status === "live_service";
-  const status = blue ? ((now.endless && now.status) || "jugando") : last.status;
   return {
-    status: status === "completado" && full ? "completado_100" : status,
+    status: blue ? now.status : last.status === "completado" && full ? "completado_100" : last.status,
     endless: now.endless || blue,
     // Los años se suman: haberlo terminado después en la app no quita los del Excel.
     completedYear: Math.max(now.completedYear ?? 0, ...doneYears) || null,

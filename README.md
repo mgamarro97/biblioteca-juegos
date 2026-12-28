@@ -68,7 +68,7 @@ No lanza ni instala juegos. Todo se guarda en local, en una base SQLite dentro d
 **Pendientes y deseados**
 - Pestaña **Pendientes** en Juegos, junto a la Biblioteca: los juegos pendientes o en pausa y los de tienda sin estado ni horas. Salen de la Biblioteca y vuelven a ella al cambiarles el estado o jugarlos.
 - **Favoritos**, dentro de Pendientes: marca los juegos que quieras con el marcador de su portada (o desde la ficha, o varios de golpe con «Seleccionar») y el botón **Favoritos** enseña solo esos. La marca no se pierde al sincronizar ni cambia la «Última modificación».
-- **Sin final** (antes el estado «Pozo de horas»): una casilla al lado del estado, en la ficha, para los juegos que no se acaban nunca. Es aparte del estado: un juego puede estar completado y sin final. Los marcados llevan un ∞ junto al nombre, se filtran en «Más filtros» y se marcan varios a la vez con «Seleccionar». El Copilot también la pone y la quita («marca Balatro como sin final»).
+- **Sin final** (antes el estado «Pozo de horas»): una casilla al lado del estado, en la ficha, para los juegos que no se acaban nunca. Es aparte del estado y nunca lo cambia: un juego puede estar completado y sin final. Los marcados llevan un ∞ junto al nombre, se filtran en «Más filtros» y se marcan varios a la vez con «Seleccionar». El Copilot también la pone y la quita («marca Balatro como sin final»).
 - En las tarjetas de juegos ya no sale la medalla del estado: se ve en la ficha.
 - **Deseados** de Steam y propios, con los precios más bajos de **gg.deals** en tienda oficial y en keyshop, el mínimo histórico, y un **!** en los juegos de PC que no están en Steam. La portada avisa de los que siguen en early access y de los que aún no han salido (con su fecha), aquí y en las ofertas de Inicio.
 - Cada deseado tiene su **ficha** (tráileres, nota, descripción, tienda y precio, fecha de salida y
@@ -212,7 +212,7 @@ puede llevar su consola; si la ficha es de una sola consola se pone sola.
 - Solo se leen las hojas cuyo nombre es un año (2019, 2020…).
 - Columna A: juego. Columna B: horas de ese año. Columna C: notas.
 - El color de fondo del juego es el estado: verde completado, amarillo en curso, naranja abandonado,
-  azul claro en curso y con la marca «Sin final», sin color pendiente.
+  sin color pendiente. El azul claro marca «Sin final» sin cambiar el estado.
 - Un juego en verde toma como año de completado el nombre de la hoja. Si la nota dice "PLATINO" o "AL 100%",
   queda como "Completado al 100%".
 - Si un juego aparece en varios años, se suman las horas y manda el estado del último año.

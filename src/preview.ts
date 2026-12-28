@@ -42,7 +42,7 @@ const SAMPLE: State = {
   games: [
     sample("steam", "2379780", "Balatro", 21000, "completado_100", 2025, ["roguelike"]),
     {
-      ...sample("steam", "1145350", "Hades II", 13000, "jugando", 2025, ["roguelike"]),
+      ...sample("steam", "1145350", "Hades II", 13000, null, 2025, ["roguelike"]),
       endless: true,
       // Varios vídeos de IGDB: la ficha los muestra en carrusel.
       meta: {

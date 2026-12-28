@@ -5,7 +5,7 @@
 //! - Columna A: título del juego. Columna B: horas jugadas ese año.
 //!   Columna C: nota libre ("PLATINO", "FALTA POSTGAME"…).
 //! - El color de fondo del título indica el estado: verde = completado,
-//!   amarillo = en curso, naranja = abandonado, azul claro = en curso y «Sin final».
+//!   amarillo = en curso, naranja = abandonado, azul claro = marca «Sin final», sin tocar el estado.
 //!   Sin color = pendiente.
 //!
 //! Un mismo juego puede aparecer en varios años: las horas se suman, el estado

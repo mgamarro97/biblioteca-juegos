@@ -31,7 +31,7 @@ pub const STATUSES: &[&str] = &[
 ];
 
 /// `live_service` ya no es un estado: en juegos era «Pozo de horas» (ahora la marca «Sin final», en la
-/// tabla `endless`) y en series «En emisión». Solo lo usa el azul claro del Excel; cuenta como en curso.
+/// tabla `endless`) y en series «En emisión», que cuenta como «Viendo». Solo lo usa el azul claro del Excel.
 fn status_for(status: Option<String>) -> Option<String> {
     status.map(|s| {
         if s == LIVE_SERVICE {
@@ -680,7 +680,7 @@ fn migrate(conn: &Connection) -> AppResult<()> {
 }
 
 /// Una sola vez: «Pozo de horas» era un estado y ahora es la marca «Sin final». Los juegos que estaban así
-/// quedan en curso y marcados. No cuenta como modificación.
+/// quedan marcados y sin estado: no se guarda cuál tenían antes, y no se inventa. No cuenta como modificación.
 fn endless_from_status(conn: &Connection) -> AppResult<()> {
     const DONE: &str = "endless_from_status";
     let done: bool = conn.query_row(
@@ -711,7 +711,7 @@ fn endless_from_status(conn: &Connection) -> AppResult<()> {
             params![platform, id],
         )?;
         tx.execute(
-            "UPDATE user_data SET status = 'jugando' WHERE platform = ?1 AND external_id = ?2",
+            "UPDATE user_data SET status = NULL WHERE platform = ?1 AND external_id = ?2",
             params![platform, id],
         )?;
         // Los triggers acaban de poner la fecha de hoy: vuelve la que tenía.
@@ -2448,9 +2448,9 @@ impl Db {
         {
             return Err(AppError::Invalid(format!("Estado desconocido: {s}")));
         }
-        // El azul claro del Excel marca el juego como «Sin final», además de ponerlo en curso.
+        // El azul claro del Excel solo marca el juego como «Sin final»: su estado se queda como estaba.
         if status == Some(LIVE_SERVICE) && crate::kinds::kind_of(platform) == crate::kinds::GAME {
-            self.set_endless(&[(platform.to_owned(), external_id.to_owned())], true)?;
+            return self.set_endless(&[(platform.to_owned(), external_id.to_owned())], true);
         }
         let status = status_for(status.map(str::to_owned));
         self.fix_season_years(platform, external_id)?;
@@ -3483,7 +3483,7 @@ mod tests {
                 balatro.endless,
                 balatro.modified_at
             ),
-            (Some("jugando"), true, Some(5))
+            (None, true, Some(5))
         );
         assert!(!one(&db, "steam", "2").endless);
         let bear = one(&db, &serie, &sid);
@@ -3686,12 +3686,15 @@ mod tests {
     fn status_is_validated() {
         let db = Db::open_in_memory().unwrap();
         assert!(db.set_status("steam", "1", Some("inventado")).is_err());
-        // El azul claro del Excel: en juegos, en curso y «Sin final»; en series, solo «Viendo».
+        // El azul claro del Excel: en juegos, solo la marca «Sin final»; en series, «Viendo».
         db.replace_games("steam", &[game("1", "Balatro", 60)])
             .unwrap();
         db.set_status("steam", "1", Some(LIVE_SERVICE)).unwrap();
         let g = one(&db, "steam", "1");
-        assert_eq!((g.status.as_deref(), g.endless), (Some("jugando"), true));
+        assert_eq!((g.status.as_deref(), g.endless), (None, true));
+        db.set_status("steam", "1", Some("completado")).unwrap();
+        db.set_status("steam", "1", Some(LIVE_SERVICE)).unwrap();
+        assert_eq!(one(&db, "steam", "1").status.as_deref(), Some("completado"));
         let (p, id) = db.add_own_item(crate::kinds::SERIES, "Lost").unwrap();
         db.set_status(&p, &id, Some(LIVE_SERVICE)).unwrap();
         let g = one(&db, &p, &id);

@@ -37,10 +37,11 @@ test("avisa si la app va por delante del Excel", () => {
   assert.ok(!goesBack(pending, gameAfter(pending, [log(2025, "abandonado")])));
 });
 
-test("el azul claro marca «Sin final» sin quitar el estado de lo ya marcado", () => {
+test("el azul claro marca «Sin final» sin tocar el estado", () => {
   const blue = [log(2025, "live_service")];
   const next = gameAfter(now(), blue);
-  assert.deepEqual([next.status, next.endless], ["jugando", true]);
+  assert.deepEqual([next.status, next.endless], [null, true]);
+  assert.equal(gameAfter(now({ status: "completado" }), blue).status, "completado");
   const marked = now({ status: "completado", endless: true });
   assert.ok(sameGame(gameAfter(marked, blue), marked));
   // Otro color después no quita la marca puesta en la app.

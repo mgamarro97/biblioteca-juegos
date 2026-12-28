@@ -897,6 +897,7 @@ details.section { padding: 12px 16px; margin-bottom: 10px; }
 .overview { height: 100%; padding: 16px 20px; display: grid; grid-template-columns: minmax(300px, 27%) minmax(0, 1fr); gap: 16px; }
 .overview .done { --tone: var(--ok); }
 .overview .current { --tone: var(--warn); }
+.overview .live { --tone: var(--live); }
 .overview .dropped { --tone: var(--bad); }
 .overview .c-juego { --kc: #2dd4bf; }
 .overview .c-pelicula { --kc: #f472b6; }

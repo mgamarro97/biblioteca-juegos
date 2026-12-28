@@ -25,13 +25,12 @@ export interface YearSummary {
 
 const DONE: Status[] = ["completado", "completado_100"];
 /** Lo pendiente no es de ningún año. */
-const SHOWN: Status[] = [...DONE, "jugando", "al_dia", "abandonado"];
+const SHOWN: Status[] = [...DONE, "jugando", "al_dia", "abandonado", "live_service"];
 const isDone = (s: Status | null | undefined) => !!s && DONE.includes(s);
 const isShown = (s: Status | null | undefined): s is Status => !!s && SHOWN.includes(s);
 
-/** En Overview, lo que está en pausa cuenta como en curso: se empezó y no se ha terminado ni dejado. El azul
- * claro del Excel también: que no tenga final lo dice su marca. */
-const asPlaying = <T extends Status | null | undefined>(s: T) => (s === "en_pausa" || s === "live_service" ? "jugando" : s);
+/** En Overview, lo que está en pausa cuenta como en curso: se empezó y no se ha terminado ni dejado. */
+const pausedAsPlaying = <T extends Status | null | undefined>(s: T) => (s === "en_pausa" ? "jugando" : s);
 
 /** Una temporada anunciada que aún no ha empezado a emitirse no se puede haber visto. */
 const isUnaired = (g: Game, season: number) => {
@@ -56,8 +55,8 @@ function guessedYear(g: Game): number | null {
 
 /** En qué años se jugó o se vio un título. Lo apuntado en la app manda sobre lo que decía el Excel. */
 export function yearEntries(game: Game): YearEntry[] {
-  const g = { ...game, status: asPlaying(game.status) };
-  const log = (g.yearLog ?? []).map((l) => ({ ...l, status: asPlaying(l.status) }));
+  const g = { ...game, status: pausedAsPlaying(game.status ?? (game.endless ? "live_service" : null)) };
+  const log = (g.yearLog ?? []).map((l) => ({ ...l, status: pausedAsPlaying(l.status) }));
   const column = columnOf(g);
   const entry = (year: number, status: Status, extra: Partial<YearEntry> = {}): YearEntry => ({
     game,
@@ -109,7 +108,7 @@ function singleEntries(g: Game, log: YearLog[], entry: MakeEntry): YearEntry[] {
   // Un juego sin final no se repite: se sigue jugando, y eso lo dice la última partida.
   const again = g.status === "jugando" && !g.endless && isDone(last.status);
   const active = Math.max(
-    (g.status === "jugando" ? yearOf(g.lastPlayed) : null) ?? 0,
+    (g.status === "jugando" || g.status === "live_service" ? yearOf(g.lastPlayed) : null) ?? 0,
     (again ? yearOf(g.modifiedAt) : null) ?? 0,
   );
   if (active > last.year) out.push(entry(active, g.status));

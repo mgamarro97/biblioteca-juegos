@@ -20,6 +20,8 @@ const TONE: Partial<Record<Status, string>> = {
   completado_100: "done",
   jugando: "current",
   al_dia: "current",
+  // Sin final y sin estado: en azul, como en el Excel.
+  live_service: "live",
   abandonado: "dropped",
 };
 const LEGEND = [
@@ -30,7 +32,7 @@ const LEGEND = [
 
 function describe(e: YearEntry): string {
   const name = [e.game.title, e.seasons].filter(Boolean).join(" ");
-  return [name, statusLabel(e.game.kind, e.status), e.endless && "Sin final"].filter(Boolean).join(" · ");
+  return [name, statusLabel(e.game.kind, e.status), e.endless && e.status !== "live_service" && "Sin final"].filter(Boolean).join(" · ");
 }
 
 interface Props {
@@ -161,7 +163,7 @@ export default function Overview({ games, onChanged, onItemChanged, onError }: P
               </span>
             ))}
             <span>
-              <EndlessMark /> Sin final
+              <i className="ov-dot live" aria-hidden /> <EndlessMark /> Sin final
             </span>
             <span>
               <b className="ov-star" aria-hidden>
