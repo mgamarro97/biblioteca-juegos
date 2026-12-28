@@ -18,7 +18,8 @@ No lanza ni instala juegos. Todo se guarda en local, en una base SQLite dentro d
 - Juegos, series y películas en una sola app, con un selector para cambiar de categoría.
 - Juegos de **Steam**, **Epic Games**, **PlayStation**, **Xbox**, **Nintendo Switch**, **EA App** y **Ubisoft Connect** con sus horas (un decimal). Si un juego está en varias tiendas sale una vez, con las horas sumadas y el desglose en la ficha, más los de tu **Excel** de seguimiento y los que añadas a mano con el botón **+**.
 - Estado, consola y horas manuales en cada ficha, con
-  la nota media de IGDB (juegos) o TMDB (series y películas) junto al título.
+  la nota junto al título: la media de IGDB y el **% de reseñas positivas de Steam** en juegos; la de **IMDb** en series
+  y películas (la de TMDB si IMDb no la tiene), con cuánta gente ha votado.
 - Series con temporada y capítulo (selectores con solo los valores válidos) y un botón **+1** en la tarjeta que salta de temporada, avisa cuando vas al día y da la serie por terminada en el último capítulo. Los capítulos de cada temporada salen de TMDB o de una búsqueda web. Si hay una **temporada nueva anunciada**, la tarjeta lo dice en una franja sobre la portada («Nueva temporada · ✦ T4 · 5 mar 2027»), también en series terminadas o pendientes (no en las abandonadas); con TMDB se revisa una vez por semana. Las que llevas al día o terminaste con un **capítulo nuevo anunciado** usan la misma franja («Nuevo capítulo · ✦ T2 E11 · 15 ene 2027»), igual que el panel de inicio y la campana. La fecha de estreno de las series ya estrenadas solo sale en la ficha.
 - **Año de cada temporada** en la ficha de las series: una línea de tiempo con lo que viste cada año, también si la has
   vuelto a ver. Al acabar una temporada con el +1 se apunta sola, y los años del Excel ("S2-S4") se aprovechan.
@@ -49,7 +50,7 @@ No lanza ni instala juegos. Todo se guarda en local, en una base SQLite dentro d
 - Filtros con casillas por plataforma, consola, servicio y estado: empiezan con todo marcado, se
   desmarca lo que no quieres ver, **Marcar todo** lo recupera y **solo** (al pasar el ratón) deja una única opción.
   Además, "Más filtros" (ya a la venta, early access, aún no disponible, **instalados**).
-- Filtro por **nota** (9, 8, 7, 6 o 5 o más; la de IGDB en juegos y la de TMDB en series y películas): lo que no
+- Filtro por **nota** (9, 8, 7, 6 o 5 o más; la de IGDB en juegos y la de IMDb o TMDB en series y películas): lo que no
   tiene nota no pasa el filtro. La nota se ve siempre sobre la portada de cada tarjeta (también en Deseados y en
   el inicio); mientras filtras u ordenas por nota, las que no tienen enseñan «—».
 - **▶ Jugar** en los juegos de Steam y Epic instalados en el equipo (al pasar el ratón por la tarjeta, en la ficha y

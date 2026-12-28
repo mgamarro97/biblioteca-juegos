@@ -1,5 +1,5 @@
 import { FormEvent, useMemo, useState } from "react";
-import { api, availability, compareRelease, isPcWish, modifiedText, priceNumber, priceText, AVAILABILITY_FILTERS, DEFAULT_CONSOLES, errorText, Game, isExcel, isOwn, Kind, platformsOf, openExternal, PLATFORM_LABELS, Wish, watchSummary } from "../api";
+import { api, availability, compareRelease, isPcWish, modifiedText, priceNumber, priceText, AVAILABILITY_FILTERS, DEFAULT_CONSOLES, errorText, Game, isExcel, isOwn, Kind, platformsOf, openExternal, PLATFORM_LABELS, ratingOf, Wish, watchSummary } from "../api";
 import Cover, { CoverRating } from "./Cover";
 import DealPrices from "./DealPrices";
 import WishDetail from "./WishDetail";
@@ -85,7 +85,7 @@ function sortWishes(list: Wish[], sort: Sort, reversed: boolean): Wish[] {
       // Ya vienen en tu orden de prioridad.
       return reversed ? out.reverse() : out;
     case "nota":
-      return out.sort(byValue((w) => w.meta?.rating, true, reversed));
+      return out.sort(byValue((w) => ratingOf(w).rating, true, reversed));
     case "precio":
       return out.sort(byValue(priceOf, false, reversed));
     case "lanzamiento":
@@ -324,7 +324,7 @@ export default function Wishlist({ kind, wishes, games, onChanged, onError }: Pr
             <div className="cover-box">
               <Cover url={w.coverUrl} title={w.title} />
               <EarlyAccessBadge kind={kind} earlyAccess={w.earlyAccess} />
-              <CoverRating rating={w.meta?.rating} source={isGame ? "IGDB" : "TMDB"} />
+              <CoverRating {...ratingOf(w)} />
               {hasReleaseBand(w.releaseDate, kind, w.earlyAccess) && <ReleaseBand date={w.releaseDate!} kind={kind} />}
             </div>
             {w.storeUrl && (

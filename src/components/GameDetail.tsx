@@ -23,11 +23,12 @@ import {
   launchTarget,
   refreshText,
   storeKeys,
-  formatRating,
+  ratingOf,
   Key,
   noteFinishedYear,
 } from "../api";
 import Cover from "./Cover";
+import Rating from "./Rating";
 import { TrailerAction } from "./Trailer";
 import { NextSeasonEditor, ReleaseEditor } from "./ReleaseDate";
 import { installGame, playGame, useInstalled } from "../hooks/useInstalled";
@@ -160,8 +161,7 @@ export default function GameDetail({ kind, game, onClose, onChanged, onItemChang
     run(() => api.setManualHours(k, hours.trim() ? Number(hours.replace(",", ".")) : null));
 
 
-  const rating = formatRating(game.meta?.rating);
-  const ratingSource = isGame ? "IGDB" : "TMDB";
+  const { rating, source: ratingSource } = ratingOf(game);
 
   return (
     <aside className={`detail${refreshing ? " refreshing" : ""}`} aria-busy={refreshing}>
@@ -219,16 +219,8 @@ export default function GameDetail({ kind, game, onClose, onChanged, onItemChang
               </span>
             )}
           </p>
-          {rating && (
-            <span
-              className="rating"
-              title={isGame ? "Nota media de la prensa y los usuarios de IGDB" : "Nota media de los usuarios de TMDB"}
-            >
-              <span aria-hidden="true">★</span> {rating}
-              <small> / 10 · {ratingSource}</small>
-            </span>
-          )}
-          {game.meta && !game.meta.ratingRead && !rating && (
+          <Rating item={game} />
+          {game.meta && !game.meta.ratingRead && rating == null && (
             <span className="hint small">Pulsa <RefreshIcon /> para ver la nota de {ratingSource}.</span>
           )}
           <ReleaseEditor item={game} onChanged={() => onItemChanged(k)} onError={onError} />

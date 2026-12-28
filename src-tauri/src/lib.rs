@@ -24,6 +24,7 @@ mod nintendo;
 mod ollama;
 mod playing;
 mod psn;
+mod scores;
 mod season_import;
 mod seasons;
 mod sources;
@@ -58,6 +59,10 @@ struct AppState {
     /// Una sincronización de tiendas a la vez (a mano, la de cada 6 horas o la de un juego recién
     /// cerrado): Epic, PlayStation y Xbox cambian el token en cada inicio de sesión.
     sync_lock: tokio::sync::Mutex<()>,
+    /// Una lectura de notas de IMDb y Steam a la vez: el fichero de IMDb se baja una sola vez.
+    scores_lock: tokio::sync::Mutex<()>,
+    /// Carpeta de lo que se puede volver a bajar (el fichero de notas de IMDb).
+    cache_dir: std::path::PathBuf,
 }
 
 const KEY_STEAM_API: &str = "steam.api_key";
@@ -3375,6 +3380,15 @@ async fn refresh_with(
         }
     }
 
+    // Nota de IMDb o reseñas de Steam. Que un juego no esté en Steam no es un fallo.
+    match scores::update_one(state, &platform, &external_id).await {
+        Ok(true) if kind == kinds::GAME => report.updated.push("reseñas de Steam".into()),
+        Ok(true) => report.updated.push("nota de IMDb".into()),
+        Ok(false) => {}
+        Err(e) if kind == kinds::GAME => report.missing.push(format!("reseñas de Steam ({e})")),
+        Err(e) => report.missing.push(format!("nota de IMDb ({e})")),
+    }
+
     // 2. Portada: la de la ficha; en juegos sin ficha, la de la tienda de Steam.
     if item.cover_url.is_none() {
         let mut cover = meta.as_ref().and_then(|m| m.cover_url.clone());
@@ -4249,6 +4263,8 @@ pub fn run() {
                 tmdb: tmdb::Tmdb::new(),
                 alerts_lock: tokio::sync::Mutex::new(()),
                 sync_lock: tokio::sync::Mutex::new(()),
+                scores_lock: tokio::sync::Mutex::new(()),
+                cache_dir: app.path().app_cache_dir()?,
             });
             // Cada petición a Gemini se apunta para ver el uso del plan gratuito en Ajustes.
             let handle = app.handle().clone();

@@ -45,7 +45,7 @@ export default function Cover({
 }
 
 /**
- * Nota de IGDB o TMDB sobre la portada, arriba a la derecha: así no ocupa sitio en la tarjeta.
+ * Nota de IGDB, IMDb o TMDB sobre la portada, arriba a la derecha: así no ocupa sitio en la tarjeta.
  * Sin nota no se pinta nada, salvo con `empty` (al filtrar u ordenar por nota, para ver quién no tiene).
  */
 export function CoverRating({

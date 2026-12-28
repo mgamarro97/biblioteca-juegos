@@ -1,6 +1,7 @@
 //! Horas al día sin pulsar «Sincronizar»:
 //! - Cada tienda conectada se sincroniza sola si han pasado 6 horas desde la última vez (se mira al
 //!   abrir la app y cada 15 minutos, también en segundo plano).
+//! - De paso se ponen al día las notas de IMDb y las reseñas de Steam.
 //! - Al cerrar un juego de Steam o Epic en este PC se piden las horas de ese juego solo.
 //!
 //! Los fallos (sin red, sesión caducada) se callan: ya se verán al sincronizar a mano.
@@ -18,7 +19,7 @@ use crate::{
     AppState, KEY_EA_COOKIES, KEY_EA_SYNC, KEY_EPIC_REFRESH, KEY_EPIC_SYNC, KEY_NINTENDO_SESSION,
     KEY_NINTENDO_SYNC, KEY_PSN_REFRESH, KEY_PSN_SYNC, KEY_STEAM_API, KEY_STEAM_ID, KEY_STEAM_SYNC,
     KEY_UBISOFT_REMEMBER, KEY_UBISOFT_SYNC, KEY_XBOX_REFRESH, KEY_XBOX_SYNC, alerts_config, db,
-    epic, playing, save_epic_session, steam,
+    epic, playing, save_epic_session, scores, steam,
 };
 
 /// Cada cuánto se sincroniza sola una tienda.
@@ -116,6 +117,17 @@ fn spawn_periodic(app: AppHandle) {
                     tried.insert(store.id, now);
                     let _sync = state.sync_lock.lock().await;
                     changed |= sync_store(&state, store.id).await.is_ok();
+                }
+                // Notas de IMDb y Steam: casi siempre no hay nada que leer. Si falla, a las 6 horas otra vez.
+                let now = db::now();
+                if due(None, tried.get("scores").copied(), now) {
+                    match scores::update_due(&state).await {
+                        Ok(new) => changed |= new,
+                        Err(e) => {
+                            eprintln!("Notas de IMDb y Steam: {e}");
+                            tried.insert("scores", now);
+                        }
+                    }
                 }
                 if changed {
                     let _ = app.emit(EVENT, ());

@@ -945,6 +945,7 @@ mod tests {
             year_log: vec![],
             achievements: None,
             hltb: None,
+            scores: None,
             sources: Vec::new(),
         }
     }

@@ -66,6 +66,15 @@ pub fn parse_rating(body: &str) -> AppResult<Option<f64>> {
     Ok(rating_from(v.vote_average, v.vote_count))
 }
 
+fn parse_imdb_id(body: &str) -> AppResult<Option<String>> {
+    #[derive(Deserialize)]
+    struct Ids {
+        imdb_id: Option<String>,
+    }
+    let ids: Ids = serde_json::from_str(body)?;
+    Ok(ids.imdb_id.filter(|id| id.starts_with("tt")))
+}
+
 #[derive(Deserialize)]
 struct GenreList {
     #[serde(default)]
@@ -370,6 +379,32 @@ impl Tmdb {
         parse_videos(&res.error_for_status()?.text().await?)
     }
 
+    /// Qué título de IMDb es una serie o película ya elegida. `None` si TMDB no lo sabe.
+    pub async fn imdb_id(
+        &self,
+        http: &reqwest::Client,
+        key: &str,
+        kind: &str,
+        tmdb_id: i64,
+    ) -> AppResult<Option<String>> {
+        let path = path_for(kind)?;
+        let req = with_auth(
+            http.get(format!("{API}/{path}/{tmdb_id}/external_ids")),
+            key,
+        );
+        let res = self.send(req).await?;
+        match res.status().as_u16() {
+            404 => Ok(None),
+            401 => Err(AppError::Invalid(
+                "TMDB rechazó la clave. Revísala en Ajustes.".into(),
+            )),
+            429 => Err(AppError::Service(
+                "TMDB está limitando las peticiones. Prueba en un minuto.".into(),
+            )),
+            _ => parse_imdb_id(&res.error_for_status()?.text().await?),
+        }
+    }
+
     /// Nota de los usuarios de una serie o película ya elegida.
     pub async fn rating(
         &self,
@@ -461,6 +496,19 @@ mod tests {
         let only_clips = r#"{"results":[{"iso_639_1":"en","key":"clip1111111","site":"YouTube","type":"Clip","official":true}]}"#;
         assert_eq!(parse_videos(only_clips).unwrap(), None);
         assert_eq!(parse_videos(r#"{"id":1}"#).unwrap(), None);
+    }
+
+    #[test]
+    fn imdb_ids() {
+        let body = r#"{"id":1396,"imdb_id":"tt0903747","tvdb_id":81189}"#;
+        assert_eq!(parse_imdb_id(body).unwrap().as_deref(), Some("tt0903747"));
+        for none in [
+            r#"{"id":1,"imdb_id":null}"#,
+            r#"{"id":1,"imdb_id":""}"#,
+            r#"{"id":1}"#,
+        ] {
+            assert_eq!(parse_imdb_id(none).unwrap(), None);
+        }
     }
 
     #[test]

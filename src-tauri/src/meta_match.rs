@@ -360,6 +360,8 @@ struct Item {
     match_console: Option<String>,
     steam_id: Option<String>,
     is_wish: bool,
+    /// Tiene nota de IMDb: aunque TMDB no la dé, no le falta.
+    on_imdb: bool,
     meta: Option<GameMeta>,
 }
 
@@ -381,6 +383,7 @@ fn items(state: &AppState, kind: &str, library: bool) -> AppResult<Vec<Item>> {
                 title: g.title,
                 console: g.console,
                 is_wish: false,
+                on_imdb: g.scores.is_some_and(|s| s.imdb_rating.is_some()),
                 meta: g.meta,
             });
         }
@@ -406,6 +409,7 @@ fn items(state: &AppState, kind: &str, library: bool) -> AppResult<Vec<Item>> {
             match_console: w.console.clone(),
             console: w.console,
             is_wish: true,
+            on_imdb: w.scores.is_some_and(|s| s.imdb_rating.is_some()),
             meta: w.meta,
         });
     }
@@ -468,11 +472,15 @@ pub async fn review(state: &AppState, kind: &str, library: bool) -> AppResult<Su
 
     check_suspects(state, kind, suspects, batch, &mut summary).await?;
     summary.ratings = fill_ratings(state, kind, library).await?;
+    // Las de IMDb y Steam son un extra: si fallan, lo encontrado sigue valiendo.
+    if library && let Err(e) = crate::scores::update_due(state).await {
+        eprintln!("Notas de IMDb y Steam: {e}");
+    }
 
     for i in items(state, kind, library)? {
         match &i.meta {
             None => summary.not_found += 1,
-            Some(m) if m.rating.is_none() => summary.without_rating += 1,
+            Some(m) if m.rating.is_none() && !i.on_imdb => summary.without_rating += 1,
             Some(_) => {}
         }
     }
