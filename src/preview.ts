@@ -1,7 +1,7 @@
 // Modo vista previa: cuando la interfaz se abre en un navegador normal (fuera de la app),
 // los comandos se resuelven aquí con datos de ejemplo guardados en localStorage.
 // Sirve para enseñar y revisar la UI sin instalar nada.
-import type { Alert, AlertsConfig, AssistantAction, ChatView, ExcelUpdatePreview, Game, GameMeta, GameRef, GameUpdate, GeminiUsage, ImportPreview, ImportSummary, Kind, MetaCandidates, OllamaStatus, PriceSync, SavedMessage, SeasonEntry, SeasonPreview, SeasonUpdate, SeasonYear, Settings, SyncResult, Tag, UpdateInfo, Wish } from "./api";
+import type { Alert, AlertsConfig, AssistantAction, ChatView, ExcelUpdatePreview, Game, GameMeta, GameRef, GameUpdate, GeminiUsage, ImportPreview, ImportSummary, Kind, MetaCandidates, OllamaStatus, Premiere, PriceSync, SavedMessage, SeasonEntry, SeasonPreview, SeasonUpdate, SeasonYear, Settings, SyncResult, Tag, UpdateInfo, Wish } from "./api";
 import { airedSeasons, mergeSeasons, withSeasons } from "./api";
 import changelog from "../CHANGELOG.md?raw";
 
@@ -133,6 +133,7 @@ const SAMPLE: State = {
       ...serie("ted lasso", "Ted Lasso", "completado", 3, 12, [10, 12, 12], false, null),
       completedYear: 2026,
       episodes: { seasons: [10, 12, 12].map((n, i) => ({ number: i + 1, episodes: n, aired: n })), ended: false, nextAirDate: null, updatedAt: 0, upcoming: { number: 4, airDate: "2027-03-05" } },
+      premiere: premiere({ services: ["Apple TV"], networks: ["Apple TV"] }),
     },
     {
       ...serie("the studio", "The Studio", "sin_empezar", 1, 0, [10], false, null),
@@ -156,7 +157,7 @@ const SAMPLE: State = {
     // Sin coincidencia exacta en TMDB: tiene fichas parecidas pendientes de elegir.
     sample("manual_serie", "daemons", "Daemons of the Shadow Realm", 0, "jugando", null, []),
     // Películas: las que aún no se han estrenado salen en «Próximamente»; las pendientes, en «Pendientes» (las dos, en la Watchlist).
-    { ...sample("manual_pelicula", "proyecto hail mary", "Proyecto Hail Mary", 0, "sin_empezar", null, []), releaseDate: inDays(40) },
+    { ...sample("manual_pelicula", "proyecto hail mary", "Proyecto Hail Mary", 0, "sin_empezar", null, []), releaseDate: inDays(27), premiere: premiere({ cinema: inDays(27) }) },
     {
       ...sample("manual_pelicula", "dune 2", "Dune: Parte dos", 0, "sin_empezar", null, []),
       meta: {
@@ -213,11 +214,26 @@ const SAMPLE: State = {
       meta: ratedMeta("Red Dead Redemption 2", 92.6),
       deal: { url: "https://gg.deals/game/red-dead-redemption-2/", retail: "19.79", keyshop: "14.20", histRetail: "17.99", histKeyshop: "12.90", currency: "EUR" },
     },
+    // En early access y en oferta: lleva la etiqueta en Deseados y en el panel de inicio.
+    {
+      ...futureWish("juego", "demo-early", "Taller de Dragones", 0),
+      releaseDate: null,
+      earlyAccess: true,
+      deal: { url: null, retail: "14.99", keyshop: null, histRetail: "14.99", histKeyshop: null, currency: "EUR" },
+    },
+    // Aún no ha salido y ya está rebajado: franja con la fecha también en las ofertas del inicio.
+    {
+      ...futureWish("juego", "demo-reserva", "Reserva Estelar", 45),
+      deal: { url: null, retail: "35.99", keyshop: null, histRetail: "35.99", histKeyshop: null, currency: "EUR" },
+    },
     // Deseados que salen pronto, para ver «Próximos lanzamientos» del panel de inicio.
     futureWish("juego", "demo-fable", "Aventura de ejemplo", 6),
     futureWish("juego", "demo-orbit", "Órbita Lejana", 23),
-    futureWish("serie", "demo-serie", "Serie de estreno", 12),
-    futureWish("pelicula", "demo-peli", "Película de estreno", 17),
+    { ...futureWish("serie", "demo-serie", "Serie de estreno", 12), premiere: premiere({ networks: ["HBO"] }) },
+    // Las variantes de dónde se estrena: otra fecha en España, sin cines y sin confirmar.
+    { ...futureWish("pelicula", "demo-peli", "Película de estreno", 17), premiere: premiere({ cinema: inDays(24) }) },
+    { ...futureWish("pelicula", "demo-digital", "Película de plataforma", 20), premiere: premiere({ noCinema: true, digitalOn: "Netflix" }) },
+    futureWish("pelicula", "demo-sin-cines", "Película sin fecha en España", 26),
     futureWish("juego", "demo-lejos", "Secuela muy esperada", 140),
     // Con solo mes o solo año: van detrás de los que tienen día.
     { ...futureWish("juego", "demo-mes", "Remake con mes", 0), releaseDate: inDays(35).slice(0, 7) },
@@ -285,6 +301,10 @@ function daysAgo(n: number): number {
 function inDays(n: number): string {
   const d = new Date(Date.now() + n * 86400000);
   return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, "0")}-${String(d.getDate()).padStart(2, "0")}`;
+}
+
+function premiere(p: Partial<Premiere>): Premiere {
+  return { tmdbId: 1, services: [], networks: [], cinema: null, limited: false, noCinema: false, digitalOn: null, updatedAt: 0, ...p };
 }
 
 function futureWish(kind: Kind, id: string, title: string, days: number): Wish {
@@ -372,6 +392,7 @@ async function load(): Promise<State> {
       kind: "serie",
       status: "sin_empezar",
       releaseDate: w.releaseDate,
+      premiere: w.premiere,
       coverUrl: w.coverUrl,
       notes: w.notes,
     });

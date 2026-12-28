@@ -176,6 +176,7 @@ pub(crate) mod tests {
             achievements: None,
             hltb: None,
             scores: None,
+            premiere: None,
             sources: Vec::new(),
         }
     }
