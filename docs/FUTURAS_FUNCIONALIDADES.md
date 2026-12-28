@@ -139,7 +139,7 @@ Por definir:
 - Qué se puede añadir: solo lo de la biblioteca o también los deseados.
 - Si al empezar un título sale solo del plan.
 - Si se puede añadir también desde la ficha y desde el Copilot.
-- Cómo se relaciona con los marcados en «Mi lista», para no tener dos listas de lo mismo.
+- Cómo se relaciona con los juegos marcados en «Pendientes» y con la Watchlist, para no tener dos listas de lo mismo.
 
 Técnica: el plan es dato del usuario, así que va en una tabla propia (columna y posición por título; migración
 solo aditiva), nunca en `games`.
