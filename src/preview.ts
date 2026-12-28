@@ -1150,7 +1150,11 @@ export async function previewInvoke<T>(cmd: string, args: Args = {}): Promise<T>
       return onlyInApp("Buscar fichas en IGDB");
     case "fetch_missing_metadata":
       // Simula la espera y unos resultados cualesquiera.
-      await new Promise((ok) => setTimeout(ok, 700));
+      for (const step of args.kind === "juego" ? ["fichas", "notas", "steam"] : ["fichas", "notas", "imdb"])
+        for (let done = 0; done <= 40; done += 4) {
+          window.dispatchEvent(new CustomEvent("review-progress", { detail: { step, done, total: 40 } }));
+          await new Promise((ok) => setTimeout(ok, 120));
+        }
       return r(
         args.kind === "juego"
           ? { found: 14, notFound: 3, doubtful: 0, ratings: 27, withoutRating: 6, requests: 5 }

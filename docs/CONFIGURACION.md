@@ -318,6 +318,7 @@ Excel ni en ninguna tienda; lo añadido a mano se puede quitar desde su ficha.
   deseados. Pone las fichas y las notas que faltan y señala las fichas que parecen de otro título. En juegos agrupa las
   consultas (10 búsquedas, 100 números de Steam o 500 notas en cada una); TMDB obliga a ir de una en una. Lo ya revisado
   no se repite y lo que no se encuentra se vuelve a probar pasado un mes.
+  Mientras trabaja ves la categoría, el paso y cuántos títulos lleva; al cambiar de pantalla, se sigue viendo arriba.
 - **Pendientes de elegir ficha**, en esa misma sección y dentro de la ficha de cada título («¿Es alguna de estas?»):
   elige la buena con un clic, o pulsa **No es ninguna** (o **La que tiene está bien**) y no se vuelve a proponer.
 - Si tampoco está ahí, abre el título en la biblioteca y pulsa **Elegir ficha a mano**: puedes cambiar el texto de

@@ -16,6 +16,7 @@ use serde::{Deserialize, Serialize};
 use serde_json::{Value, json};
 
 use crate::error::{AppError, AppResult};
+use crate::meta_match::{OnStep, Step, quiet};
 use crate::{AppState, KEY_TMDB, db, igdb_credentials, kinds, steam};
 
 const DAY: i64 = 86_400;
@@ -139,10 +140,10 @@ fn targets(state: &AppState, game: bool, only: Option<(&str, &str)>) -> AppResul
 
 /// Pone al día lo que toque de toda la biblioteca y los deseados. Devuelve si ha cambiado algo.
 /// Sin nada pendiente no hace ninguna petición.
-pub async fn update_due(state: &AppState) -> AppResult<bool> {
+pub async fn update_due(state: &AppState, on: OnStep<'_>) -> AppResult<bool> {
     let _one = state.scores_lock.lock().await;
-    let videos = update_imdb(state, None).await;
-    let games = update_steam(state, None).await;
+    let videos = update_imdb(state, None, on).await;
+    let games = update_steam(state, None, on).await;
     // Que falle un sitio no quita que lo del otro ya esté guardado y haya que enseñarlo.
     if matches!(videos, Ok(true)) || matches!(games, Ok(true)) {
         return Ok(true);
@@ -159,9 +160,9 @@ pub async fn update_one(state: &AppState, platform: &str, external_id: &str) -> 
     let game = kinds::kind_of(platform) == kinds::GAME;
     if turn.is_ok() {
         if game {
-            update_steam(state, only).await?;
+            update_steam(state, only, &quiet).await?;
         } else {
-            update_imdb(state, only).await?;
+            update_imdb(state, only, &quiet).await?;
         }
     }
     Ok(targets(state, game, only)?
@@ -171,13 +172,23 @@ pub async fn update_one(state: &AppState, platform: &str, external_id: &str) -> 
 
 // ---------- IMDb ----------
 
-async fn update_imdb(state: &AppState, only: Option<(&str, &str)>) -> AppResult<bool> {
+async fn update_imdb(
+    state: &AppState,
+    only: Option<(&str, &str)>,
+    on: OnStep<'_>,
+) -> AppResult<bool> {
     let now = db::now();
     let mut all = targets(state, false, only)?;
     let mut error = None;
     let mut failed = 0;
     if let Some(key) = state.db.get_setting(KEY_TMDB)? {
-        for t in all.iter_mut().filter(|t| t.link_due(now)) {
+        let total = all.iter().filter(|t| t.link_due(now)).count();
+        for (done, t) in all.iter_mut().filter(|t| t.link_due(now)).enumerate() {
+            on(Step {
+                step: "imdb",
+                done,
+                total,
+            });
             let Some(id) = t.meta_id else { continue };
             let kind = kinds::kind_of(&t.platform);
             // Un fallo suelto no corta el repaso: ese título se vuelve a probar en el siguiente. Varios
@@ -208,7 +219,15 @@ async fn update_imdb(state: &AppState, only: Option<(&str, &str)>) -> AppResult<
         return error.map_or(Ok(false), Err);
     }
     let path = state.cache_dir.join("imdb-ratings.tsv.gz");
-    if file_time(&path).is_none_or(|at| at < now - IMDB_FILE_DAYS * DAY)
+    let old = file_time(&path).is_none_or(|at| at < now - IMDB_FILE_DAYS * DAY);
+    if old {
+        on(Step {
+            step: "imdbFichero",
+            done: 0,
+            total: 0,
+        });
+    }
+    if old
         && let Err(e) = download_imdb(&state.http, &path).await
         && !path.exists()
     {
@@ -312,7 +331,11 @@ fn parse_imdb(
 
 // ---------- Steam ----------
 
-async fn update_steam(state: &AppState, only: Option<(&str, &str)>) -> AppResult<bool> {
+async fn update_steam(
+    state: &AppState,
+    only: Option<(&str, &str)>,
+    on: OnStep<'_>,
+) -> AppResult<bool> {
     let now = db::now();
     let mut all = targets(state, true, only)?;
     let mut changed = false;
@@ -344,6 +367,17 @@ async fn update_steam(state: &AppState, only: Option<(&str, &str)>) -> AppResult
             && (only.is_some() || t.scores.read_at < now - REVIEWS_DAYS * DAY)
     });
     let stop = AtomicBool::new(false);
+    let (mut read, total) = (0, all.len());
+    let tell = |done| {
+        on(Step {
+            step: "steam",
+            done,
+            total,
+        })
+    };
+    if total > 0 {
+        tell(0);
+    }
     let mut results = stream::iter(all)
         .map(|mut t| {
             let stop = &stop;
@@ -370,6 +404,8 @@ async fn update_steam(state: &AppState, only: Option<(&str, &str)>) -> AppResult
         .buffer_unordered(3);
     let mut error = None;
     while let Some(r) = results.next().await {
+        read += 1;
+        tell(read);
         match r {
             Ok(done) => changed |= done,
             Err(e) => error = error.or(Some(e)),
