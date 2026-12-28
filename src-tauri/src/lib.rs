@@ -2089,6 +2089,40 @@ async fn update_episodes(
     Ok(true)
 }
 
+/// Si la guía no anuncia otra temporada pero la serie sigue, lo busca en la web y lo guarda aparte.
+/// None: no hacía falta o no hay búsqueda web; Some(true) si hay temporada anunciada.
+async fn update_announced(
+    state: &AppState,
+    platform: &str,
+    external_id: &str,
+    title: &str,
+    year: Option<i64>,
+    min_age: i64,
+) -> AppResult<Option<bool>> {
+    let Some(guide) = state.db.stored_episodes(platform, external_id)? else {
+        return Ok(None);
+    };
+    let previous = state.db.announce_search(platform, external_id)?;
+    let now = db::now();
+    if !episodes::wants_announce_search(&guide, previous.as_ref(), now, min_age)
+        || !search_available(&state.db)?
+    {
+        return Ok(None);
+    }
+    let engine = engine(&state.db)?;
+    if !engine.can_search() {
+        return Ok(None);
+    }
+    let last = alerts::last_aired(&guide).map_or(0, |m| m.0);
+    let found = engine
+        .find_announced(&state.http, title, year, &igdb::date_from_unix(now), last)
+        .await?;
+    state
+        .db
+        .set_announce_search(platform, external_id, &found)?;
+    Ok(Some(found.number.is_some()))
+}
+
 /// Busca la duración en HowLongToBeat y la guarda. `false` si no aparece.
 async fn update_hltb(
     state: &AppState,
@@ -3152,6 +3186,44 @@ async fn run_alert_check(state: &AppState) -> AppResult<Vec<alerts::NewAlert>> {
             .for_each(|_| async {})
             .await;
     }
+    // Series cuya fuente no anuncia otra temporada pero siguen: se busca en la web si la hay. Pocas
+    // en cada comprobación (cada una gasta una búsqueda) y cada serie como mucho cada dos semanas.
+    if search_available(&state.db)? {
+        let mut due: Vec<(i64, GameView)> = Vec::new();
+        for g in state
+            .db
+            .list_games()?
+            .into_iter()
+            .filter(|g| g.kind == kinds::SERIES && wants_episodes(g.status.as_deref()))
+        {
+            let Some(guide) = state.db.stored_episodes(&g.platform, &g.external_id)? else {
+                continue;
+            };
+            let previous = state.db.announce_search(&g.platform, &g.external_id)?;
+            if episodes::wants_announce_search(
+                &guide,
+                previous.as_ref(),
+                now,
+                episodes::ANNOUNCE_SEARCH_SECS,
+            ) {
+                due.push((previous.map_or(0, |p| p.checked_at), g));
+            }
+        }
+        // Primero las que nunca se han buscado o hace más tiempo.
+        due.sort_by_key(|(at, _)| *at);
+        for (_, g) in due.into_iter().take(2) {
+            let year = g.meta.as_ref().and_then(|m| m.release_year);
+            let _ = update_announced(
+                state,
+                &g.platform,
+                &g.external_id,
+                &g.title,
+                year,
+                episodes::ANNOUNCE_SEARCH_SECS,
+            )
+            .await;
+        }
+    }
     // Guías sacadas de una búsqueda web cuyo capítulo o temporada anunciada ya debería haber salido:
     // se vuelven a buscar (TMDB primero, si ya hay ficha), de una en una para no gastar cuota.
     if search_available(&state.db)? {
@@ -3793,7 +3865,31 @@ async fn refresh_with(
         let tmdb_id = meta.as_ref().map(|m| m.igdb_id);
         let year = meta.as_ref().and_then(|m| m.release_year);
         match update_episodes(state, &platform, &external_id, tmdb_id, &item.title, year).await {
-            Ok(true) => report.updated.push("temporadas y capítulos".into()),
+            Ok(true) => {
+                report.updated.push("temporadas y capítulos".into());
+                // TMDB no siempre tiene la temporada nueva (sobre todo en anime): se busca en la web.
+                // Solo desde la ficha, y no más de dos veces al día, por la cuota de la IA.
+                if web {
+                    match update_announced(
+                        state,
+                        &platform,
+                        &external_id,
+                        &item.title,
+                        year,
+                        12 * 3600,
+                    )
+                    .await
+                    {
+                        Ok(Some(true)) => report
+                            .updated
+                            .push("temporada nueva anunciada (búsqueda web)".into()),
+                        Ok(_) => {}
+                        Err(e) => report
+                            .missing
+                            .push(format!("temporada nueva anunciada ({e})")),
+                    }
+                }
+            }
             Ok(false) => report
                 .missing
                 .push("temporadas y capítulos (conecta TMDB o la búsqueda web en Ajustes)".into()),

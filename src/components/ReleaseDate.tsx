@@ -174,6 +174,7 @@ export function NextSeasonEditor({ game, ...edit }: EditProps & { game: Game }) 
           <span className="announced detail-announced">
             <span aria-hidden="true">✦</span> {announced.onlyManual ? "Próxima temporada" : "Nueva temporada anunciada"}: temporada {season}
             {date ? `, se estrena ${date.length === 10 ? "el" : "en"} ${date.length === 10 ? shortDate(date) : formatRelease(date)}` : ", sin fecha todavía"}
+            {announced.searched && !announced.manual ? " (según una búsqueda web)" : ""}
           </span>
           {date ? (
             <button className="icon-btn" onClick={() => setEditing((v) => !v)} title="Cambiar la fecha de la temporada" aria-label="Cambiar la fecha de la temporada">

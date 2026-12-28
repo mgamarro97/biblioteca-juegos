@@ -148,6 +148,11 @@ const SAMPLE: State = {
       ...serie("the studio", "The Studio", "sin_empezar", 1, 0, [10], false, null),
       episodes: { seasons: [{ number: 1, episodes: 10, aired: 10 }], ended: false, nextAirDate: null, updatedAt: 0, upcoming: { number: 2, airDate: null } },
     },
+    // TMDB junta las dos temporadas en una y no tiene la nueva: la encontró la búsqueda web.
+    {
+      ...serie("dan da dan", "DAN DA DAN", "al_dia", 1, 24, [24], false, null),
+      episodes: { seasons: [{ number: 1, episodes: 24, aired: 24 }], ended: false, nextAirDate: null, updatedAt: 0, upcoming: { number: 3, airDate: "2027-07", searched: true } },
+    },
     // Terminadas: con datos de dónde verla se ve en la tarjeta; sin datos, no sale el aviso.
     {
       ...sample("manual_serie", "death note", "Death Note", 0, "completado", 2026, []),

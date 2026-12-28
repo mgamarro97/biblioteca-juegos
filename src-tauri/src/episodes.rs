@@ -50,6 +50,127 @@ pub struct UpcomingSeason {
     /// La temporada no está anunciada en la fuente: solo se conoce por la fecha del usuario.
     #[serde(default)]
     pub only_manual: bool,
+    /// TMDB no la tiene: sale de una búsqueda web (ver `AnnounceSearch`).
+    #[serde(default)]
+    pub searched: bool,
+}
+
+/// Última búsqueda web de una temporada anunciada que TMDB aún no tiene. Pasa mucho con el anime:
+/// TMDB junta varias temporadas en una o no crea la nueva hasta que tiene capítulos. Va en su propia
+/// tabla porque la guía se reescribe cada vez que se lee TMDB.
+#[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct AnnounceSearch {
+    pub checked_at: i64,
+    /// Temporada anunciada según la búsqueda (numeración oficial); None si no hay ninguna.
+    pub number: Option<i64>,
+    pub air_date: Option<String>,
+}
+
+/// Cada cuánto se vuelve a buscar, como mucho, en la comprobación de fondo.
+pub const ANNOUNCE_SEARCH_SECS: i64 = 14 * 86_400;
+
+/// La fecha ya ha pasado. Con solo mes o año se compara ese trozo: «2027» vale hasta que acabe 2027.
+fn date_passed(d: &str, today: &str) -> bool {
+    d < today.get(..d.len()).unwrap_or(today)
+}
+
+/// Hay que buscar en la web si se ha anunciado otra temporada: la fuente no anuncia ninguna, la serie
+/// no ha terminado, lo emitido está completo y no hay capítulo próximo. Las guías sacadas de una
+/// búsqueda ya traen la temporada anunciada. `min_age`: tiempo desde la búsqueda anterior.
+pub fn wants_announce_search(
+    guide: &EpisodeGuide,
+    previous: Option<&AnnounceSearch>,
+    now: i64,
+    min_age: i64,
+) -> bool {
+    let complete = guide
+        .seasons
+        .last()
+        .is_some_and(|s| s.aired > 0 && s.aired >= s.episodes);
+    guide.source.as_deref() != Some("busqueda")
+        && !guide.ended
+        && guide.upcoming.is_none()
+        && guide.next_air_date.is_none()
+        && complete
+        && previous.is_none_or(|p| now - p.checked_at > min_age)
+}
+
+/// Pone en la guía la temporada encontrada en la web si la fuente no anuncia ninguna. Se descarta si
+/// la serie ha terminado, si no va después de lo emitido o si su estreno ya pasó (para entonces la
+/// fuente ya debería tenerla).
+pub fn with_searched(
+    guide: Option<EpisodeGuide>,
+    found: Option<&AnnounceSearch>,
+    today: &str,
+) -> Option<EpisodeGuide> {
+    let (Some(mut g), Some(number)) = (guide.clone(), found.and_then(|f| f.number)) else {
+        return guide;
+    };
+    let last = crate::alerts::last_aired(&g).map_or(0, |m| m.0);
+    let air_date = found.and_then(|f| f.air_date.clone());
+    if g.ended
+        || g.upcoming.is_some()
+        || number <= last
+        || air_date.as_deref().is_some_and(|d| date_passed(d, today))
+    {
+        return guide;
+    }
+    g.upcoming = Some(UpcomingSeason {
+        number,
+        air_date,
+        searched: true,
+        ..Default::default()
+    });
+    Some(g)
+}
+
+/// Lo que se le pide al modelo para saber si hay otra temporada anunciada. `last` es la última temporada
+/// emitida según la fuente, que puede numerar distinto que la plataforma (el anime suele ir junto).
+pub fn announce_prompt(
+    title: &str,
+    year: Option<i64>,
+    today: &str,
+    last: i64,
+    results: Option<&str>,
+) -> String {
+    let year_txt = year.map(|y| format!(" ({y})")).unwrap_or_default();
+    let mut p = format!(
+        "Hoy es {today}. ¿Se ha anunciado oficialmente una temporada nueva de la serie «{title}»{year_txt} que aún \
+         no se haya estrenado? Según mis datos van {last} temporada(s) emitidas, pero puede que cuenten distinto que \
+         la plataforma (en el anime a veces dos temporadas van juntas).\n\
+         - season: número oficial de la temporada anunciada; 0 si no hay ninguna anunciada oficialmente (una \
+         renovación confirmada por la productora o la plataforma cuenta; rumores y peticiones de fans, no).\n\
+         - date: AAAA-MM-DD de su estreno, o AAAA-MM o AAAA si solo se sabe eso; vacía si no se sabe.\n\
+         No te inventes nada. Contesta solo con este JSON:\n\
+         {{\"season\": 0, \"date\": \"\"}}\n"
+    );
+    if let Some(r) = results {
+        p.push_str("\nRESULTADOS DE BÚSQUEDA:\n");
+        p.push_str(r);
+    }
+    p
+}
+
+pub fn announce_schema() -> Value {
+    json!({
+        "type": "object",
+        "properties": {"season": {"type": "integer"}, "date": {"type": "string"}},
+        "required": ["season", "date"]
+    })
+}
+
+/// Lee la respuesta del modelo. Se acepta una temporada hasta tres por encima de la última emitida en la
+/// fuente, para cubrir la numeración distinta del anime («DAN DA DAN»: una en TMDB, dos en Netflix).
+pub fn parse_announce(text: &str, last: i64, now: i64) -> AppResult<AnnounceSearch> {
+    let v = crate::gemini::extract_json(text)
+        .ok_or_else(|| AppError::Invalid("El modelo no contestó si hay temporada nueva".into()))?;
+    let number = int(v.get("season")).filter(|n| (last + 1..=last + 3).contains(n));
+    Ok(AnnounceSearch {
+        checked_at: now,
+        number,
+        air_date: number.and_then(|_| date(v.get("date"))),
+    })
 }
 
 /// Pone en la guía las fechas de temporada que ha escrito el usuario (la clave 0 es el estreno de la
@@ -78,6 +199,7 @@ pub fn with_manual_dates(
                 manual: true,
                 auto_date: up.air_date,
                 only_manual: false,
+                searched: up.searched,
             });
         }
         return Some(guide);
@@ -100,6 +222,7 @@ pub fn with_manual_dates(
         manual: true,
         auto_date: None,
         only_manual: true,
+        searched: false,
     });
     Some(guide)
 }
@@ -598,6 +721,122 @@ mod tests {
         assert_eq!(
             with_manual_dates(None, &manual(&[(0, "2027")]), today),
             None
+        );
+    }
+
+    /// DAN DA DAN en TMDB: una sola temporada de 24 capítulos, «En emisión» y sin la tercera que ya está
+    /// anunciada (en Netflix son dos temporadas de 12).
+    fn dandadan() -> EpisodeGuide {
+        parse_tmdb(
+            &json!({
+                "status": "Returning Series",
+                "in_production": true,
+                "seasons": [
+                    {"season_number": 0, "episode_count": 1},
+                    {"season_number": 1, "episode_count": 24, "air_date": "2024-10-04"}
+                ],
+                "last_episode_to_air": {"season_number": 1, "episode_number": 24, "air_date": "2025-09-19"},
+                "next_episode_to_air": null
+            }),
+            1,
+        )
+    }
+
+    #[test]
+    fn searches_when_tmdb_has_no_new_season() {
+        let g = dandadan();
+        assert_eq!(g.upcoming, None, "TMDB no la tiene");
+        assert!(wants_announce_search(&g, None, 100, 50));
+        let recent = AnnounceSearch {
+            checked_at: 80,
+            ..Default::default()
+        };
+        assert!(
+            !wants_announce_search(&g, Some(&recent), 100, 50),
+            "buscada hace poco"
+        );
+        // No hace falta: ya anunciada, terminada, a medias de emitir o sacada de una búsqueda.
+        let mut announced = g.clone();
+        announced.upcoming = Some(UpcomingSeason {
+            number: 2,
+            ..Default::default()
+        });
+        let mut ended = g.clone();
+        ended.ended = true;
+        let mut airing = g.clone();
+        airing.seasons[0].aired = 20;
+        airing.next_air_date = Some("2025-09-26".into());
+        let mut searched = g.clone();
+        searched.source = Some("busqueda".into());
+        for other in [announced, ended, airing, searched] {
+            assert!(!wants_announce_search(&other, None, 100, 50), "{other:?}");
+        }
+    }
+
+    #[test]
+    fn announce_answer_is_checked() {
+        // Numeración oficial (temporada 3) aunque TMDB solo tenga una.
+        let a = parse_announce(r#"{"season": 3, "date": "2027-07"}"#, 1, 5).unwrap();
+        assert_eq!(a.number, Some(3));
+        assert_eq!(a.air_date.as_deref(), Some("2027-07"));
+        assert_eq!(a.checked_at, 5);
+        // Ninguna, ya emitida o demasiado lejos: nada (pero se apunta que se buscó).
+        for answer in [
+            r#"{"season": 0, "date": ""}"#,
+            r#"{"season": 1, "date": "2027-07"}"#,
+            r#"{"season": 9}"#,
+        ] {
+            let a = parse_announce(answer, 1, 5).unwrap();
+            assert_eq!((a.number, a.air_date), (None, None), "{answer}");
+        }
+        assert!(parse_announce("no sé", 1, 5).is_err());
+    }
+
+    #[test]
+    fn searched_season_goes_into_the_guide() {
+        let found = AnnounceSearch {
+            checked_at: 1,
+            number: Some(3),
+            air_date: Some("2027-07".into()),
+        };
+        let up = with_searched(Some(dandadan()), Some(&found), "2026-12-28")
+            .unwrap()
+            .upcoming
+            .unwrap();
+        assert_eq!(
+            (up.number, up.air_date.as_deref(), up.searched),
+            (3, Some("2027-07"), true)
+        );
+        // Con fecha pasada ya no (la fuente debería tenerla); en julio de 2027 aún vale.
+        assert!(
+            with_searched(Some(dandadan()), Some(&found), "2027-08-01")
+                .unwrap()
+                .upcoming
+                .is_none()
+        );
+        assert!(
+            with_searched(Some(dandadan()), Some(&found), "2027-07-20")
+                .unwrap()
+                .upcoming
+                .is_some()
+        );
+        // Lo que anuncia la fuente manda.
+        let mut tmdb = dandadan();
+        tmdb.upcoming = Some(UpcomingSeason {
+            number: 2,
+            air_date: Some("2027-07-03".into()),
+            ..Default::default()
+        });
+        let g = with_searched(Some(tmdb), Some(&found), "2026-12-28").unwrap();
+        assert_eq!(g.upcoming.unwrap().number, 2);
+        // Sin temporada encontrada, la guía queda igual.
+        let none = AnnounceSearch {
+            checked_at: 1,
+            ..Default::default()
+        };
+        assert_eq!(
+            with_searched(Some(dandadan()), Some(&none), "2026-12-28"),
+            Some(dandadan())
         );
     }
 }

@@ -233,6 +233,12 @@ Con TMDB también se sabe si una serie tiene una **temporada nueva anunciada** (
 ficha). Se mira al pulsar Actualizar dónde verlo, al actualizar la ficha y, en segundo plano, una vez por semana en
 todas las series salvo las abandonadas. Sin TMDB, lo intenta la búsqueda web al actualizar la ficha.
 
+TMDB no siempre crea la temporada nueva en cuanto se anuncia, sobre todo en el anime (a veces junta varias en una,
+como DAN DA DAN). Si tienes la búsqueda web (Gemini u Ollama con búsqueda) y TMDB no anuncia nada de una serie que
+sigue en emisión y está al día de lo emitido, la app lo busca en la web: al pulsar Actualizar todo en su ficha (como
+mucho dos veces al día) y, en segundo plano, dos series en cada comprobación y cada serie como mucho cada dos semanas.
+En la ficha pone «(según una búsqueda web)». Lo que diga TMDB, o la fecha que pongas tú, manda.
+
 De lo que está por estrenarse, «Próximos lanzamientos» del panel de inicio dice **en qué plataforma** sale cada serie y si
 cada película tiene **estreno en cines en España**. Se mira solo en segundo plano, como mucho una vez al día por título, y
 al actualizar la ficha. Si nadie la ofrece todavía en España, sale quién produce la serie («Original de HBO»). Las fechas de
