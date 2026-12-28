@@ -11,6 +11,7 @@ Lo que ha ido cambiando en Media Tracker, de lo más nuevo a lo más antiguo.
 - La pestaña Backlog pasa a ser el filtro **Pendientes** de la Biblioteca.
 - Al **añadir** con el Copilot pone también el **estado** según lo que cuentes: terminado si dices el año o «me lo pasé», en curso si dices por qué capítulo vas o cuántas horas llevas, y pendiente si no dices nada.
 - Cuéntale al Copilot que **has visto una serie o una peli** («anoche vi Akira», «terminé Andor el año pasado») y la marca como vista con su **año**, aunque la tuvieras pendiente o sin apuntar. Si no dices cuándo, pone el año actual. Con los juegos hace lo mismo.
+- Si dices **«he jugado a…» o «he visto…»**, el Copilot lo apunta como terminado y no como pendiente, con el **año** y la **consola** que le digas: «he jugado a Okami en la PS2 en 2008».
 - En las series entiende **temporadas sueltas**: «vi la segunda de The Bear el año pasado» apunta esa temporada en su año.
 - Si dices que un título **no muestra datos** o tiene la portada de otro, te enseña fichas parecidas de IGDB o TMDB para que elijas la buena antes de cambiar nada.
 - **Cada categoría sigue como la dejaste**: si tienes una ficha abierta en Series y vas a Pelis o al inicio, al volver sigue ahí, con su scroll y su filtro.

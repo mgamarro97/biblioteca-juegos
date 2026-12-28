@@ -423,7 +423,8 @@ acciones o te contesta:
   mira precios, rebajas y si ya ha salido.
 - **Lo que has visto:** "he visto Dune", "anoche vi Akira", "terminé Andor el año pasado". La marca como vista o
   terminada y pone el año en que la viste, estuviera pendiente, en curso o sin apuntar. Si no dices cuándo, pone el año
-  actual, salvo que ya tuviera uno guardado; si dices que fue hace mucho, deja el año vacío. Con los juegos, igual.
+  actual, salvo que ya tuviera uno guardado; si dices que fue hace mucho, deja el año vacío. Con los juegos, igual, y
+  guarda también la consola: "he jugado a Okami en la PS2 en 2008".
 - **Temporadas sueltas:** "vi la segunda de The Bear el año pasado", "vi de la 1 a la 3 de Lost en 2015". Apunta esas
   temporadas en su año y adelanta tu progreso si ibas por detrás, sin reabrir una serie ya terminada.
 - **Cambiar:** "pon Hades II en pausa", "voy por el capítulo 5 de Severance", "añade la etiqueta roguelike a Balatro".

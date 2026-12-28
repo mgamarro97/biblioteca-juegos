@@ -1410,11 +1410,11 @@ export async function previewInvoke<T>(cmd: string, args: Args = {}): Promise<T>
         ]);
       }
       // «He visto X (en 2024)»: terminada y con su año, como en la app.
-      const seen = String(args.message).match(/(?:he visto|vi|terminé|acabé)\s+(.+?)(?:\s+en\s+(\d{4}))?[.!]*$/i);
+      const seen = String(args.message).match(/(?:he visto|he jugado a|vi|terminé|acabé)\s+(.+?)(?:\s+en\s+(?:la\s+)?(PC|PS\d|Switch|Wii|GBA|NDS|3DS|GameCube|Android))?(?:\s+en\s+(\d{4}))?[.!]*$/i);
       if (seen) {
         const g = s.games.find((x) => x.kind === kind && x.title.toLowerCase() === seen[1].toLowerCase());
         const saved = g?.status === "completado" ? (g.completedYear ?? g.excelYear) : g?.completedYear;
-        const year = seen[2] ? Number(seen[2]) : saved ? null : new Date().getFullYear();
+        const year = seen[3] ? Number(seen[3]) : saved ? null : new Date().getFullYear();
         const title = g?.title ?? seen[1];
         const done = kind === "juego" ? "completado" : kind === "serie" ? "terminada" : "vista";
         const when = year ? ` · ${kind === "juego" ? "terminado en" : "año"} ${year}` : "";
@@ -1423,10 +1423,10 @@ export async function previewInvoke<T>(cmd: string, args: Args = {}): Promise<T>
             kind,
             action: g ? "update" : "add",
             title,
-            fields: { ...noFields, status: "completado", completedYear: year, yearGuessed: !seen[2] && year != null },
+            fields: { ...noFields, status: "completado", completedYear: year, yearGuessed: !seen[3] && year != null, console: seen[2] ?? null },
             target: g ? { platform: g.platform, externalId: g.externalId, title: g.title } : null,
             into: null,
-            summary: `${g ? "Actualizar" : "Añadir"} «${title}»: ${done}${when}`,
+            summary: `${g ? "Actualizar" : "Añadir"} «${title}»: ${done}${when}${seen[2] ? ` · ${seen[2]}` : ""}`,
             error: null,
           },
         ]);
@@ -1454,7 +1454,7 @@ export async function previewInvoke<T>(cmd: string, args: Args = {}): Promise<T>
       for (const a of actions) {
         const own = { platform: `propio_${a.kind}`, externalId: a.title.toLowerCase() };
         if (a.action === "add" && !s.games.some((x) => x.kind === a.kind && x.title.toLowerCase() === own.externalId))
-          s.games.push({ ...sample(own.platform, own.externalId, a.title, 0, null, null, []), kind: a.kind, status: a.fields.status, completedYear: a.fields.completedYear });
+          s.games.push({ ...sample(own.platform, own.externalId, a.title, 0, null, null, []), kind: a.kind, status: a.fields.status, completedYear: a.fields.completedYear, console: a.fields.console });
         if (a.action === "wish") {
           await previewInvoke("add_wish", { kind: a.kind, title: a.title, console: a.fields.console, notes: a.fields.notes });
           continue;
@@ -1463,6 +1463,7 @@ export async function previewInvoke<T>(cmd: string, args: Args = {}): Promise<T>
         const g = a.action === "update" && s.games.find((x) => x.platform === a.target?.platform && x.externalId === a.target?.externalId);
         if (!g) continue;
         if (a.fields.status) g.status = a.fields.status;
+        if (a.fields.console) g.console = a.fields.console;
         if (a.fields.completedYear) {
           const last = airedSeasons(g).pop() ?? g.season ?? 1;
           if (g.kind === "serie") g.seasonYears = withSeasons(g.seasonYears ?? [], a.fields.seasonsSeen ?? [last], a.fields.completedYear);
