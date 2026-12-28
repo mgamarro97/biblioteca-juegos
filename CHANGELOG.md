@@ -199,6 +199,7 @@ Lo que ha ido cambiando en Media Tracker, de lo más nuevo a lo más antiguo.
 - **Novedades** separa los cambios por cada versión publicada (0.3.190, 0.3.196…), no solo por 0.3.
 - El nombre de la categoría en la que estás (Juegos, Series o Pelis) ya **se lee bien** al pasar el ratón por encima.
 - **Gasta mucha menos memoria en segundo plano**: a los 5 minutos de cerrarla con la X se descarga la ventana, y los avisos y las horas siguen al día. Si vuelves antes, está como la dejaste; si no, se abre en Inicio.
+- **Menos memoria también con la app abierta**: al cambiar de categoría o de pestaña suelta las portadas que ya no se ven, en vez de ir acumulándolas.
 
 ## Versión 0.2
 
