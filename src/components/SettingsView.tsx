@@ -1546,6 +1546,7 @@ export default function SettingsView({ onChanged, onError, knownUpdate = null, f
               <input
                 type="number"
                 className="pct-input"
+                data-autosave
                 min={5}
                 max={95}
                 step={5}

@@ -2,8 +2,18 @@ import { invoke as tauriInvoke } from "@tauri-apps/api/core";
 import { openUrl } from "@tauri-apps/plugin-opener";
 import { isPreview, previewInvoke } from "./preview";
 
-const invoke = <T>(cmd: string, args?: Record<string, unknown>): Promise<T> =>
-  isPreview ? previewInvoke<T>(cmd, args) : tauriInvoke<T>(cmd, args);
+let inFlight = 0;
+/** Peticiones a la app sin terminar: con alguna en marcha no se descarga la ventana. */
+export const callsInFlight = () => inFlight;
+
+const invoke = async <T>(cmd: string, args?: Record<string, unknown>): Promise<T> => {
+  inFlight++;
+  try {
+    return await (isPreview ? previewInvoke<T>(cmd, args) : tauriInvoke<T>(cmd, args));
+  } finally {
+    inFlight--;
+  }
+};
 
 export type Status =
   | "sin_empezar"
@@ -1127,6 +1137,8 @@ export function applyGamesPatch(list: Game[], patch: GamesPatch): Game[] {
 }
 
 export const api = {
+  /** Quita la ventana de la memoria; se crea otra al volver a abrirla. */
+  unloadWindow: () => invoke<void>("unload_window"),
   getSettings: () => invoke<Settings>("get_settings"),
   saveSteamSettings: (apiKey: string | null, steamUser: string) =>
     invoke<string>("save_steam_settings", { apiKey, steamUser }),

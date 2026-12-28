@@ -166,6 +166,7 @@ Lo que ha ido cambiando en Media Tracker, de lo más nuevo a lo más antiguo.
 - Al pulsar un deseado se abre su **ficha**: tráileres, nota, descripción, tienda y precio (o dónde verla), fecha de salida y duración de HowLongToBeat. La flecha ↗ de la tarjeta sigue abriendo la tienda.
 - Los deseados se pueden **ordenar por nota** (los que no tienen, al final), **precio**, **fecha de lanzamiento** y **nombre**, en los dos sentidos.
 - El orden «Tu prioridad» pasa a llamarse **«Lista de Steam»**: sigue el orden de tu lista de deseados de Steam, y los añadidos a mano van detrás.
+- Las tarjetas de Deseados ya no llevan el botón **▶ Tráiler**: los tráileres se ven en la ficha.
 
 ### Asistente y chat
 - La barra ✨ es ahora un botón flotante abajo a la izquierda (también con Ctrl+K).
@@ -197,6 +198,7 @@ Lo que ha ido cambiando en Media Tracker, de lo más nuevo a lo más antiguo.
 - Cuando hay una versión nueva, Ajustes → Actualizaciones te enseña **qué cambia** antes de instalarla, y el aviso de arriba trae un botón **Ver qué cambia**.
 - **Novedades** separa los cambios por cada versión publicada (0.3.190, 0.3.196…), no solo por 0.3.
 - El nombre de la categoría en la que estás (Juegos, Series o Pelis) ya **se lee bien** al pasar el ratón por encima.
+- **Gasta mucha menos memoria en segundo plano**: a los 5 minutos de cerrarla con la X se descarga la ventana, y los avisos y las horas siguen al día. Si vuelves antes, está como la dejaste; si no, se abre en Inicio.
 
 ## Versión 0.2
 

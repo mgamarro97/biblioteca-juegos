@@ -40,6 +40,9 @@ sysinfo = { version = "0.40", default-features = false, features = ["system"] }
 # Aviso nativo al arrancar mientras se instala una versión nueva (antes de que exista la app).
 [target.'cfg(windows)'.dependencies]
 rfd = { version = "0.18", default-features = false }
+# Pedir a WebView2 que gaste menos memoria con la ventana escondida (las mismas versiones que usa Tauri).
+webview2-com = "0.39"
+windows-core = "0.62"
 
 [profile.release]
 codegen-units = 1

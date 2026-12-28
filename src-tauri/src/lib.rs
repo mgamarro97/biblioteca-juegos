@@ -22,6 +22,7 @@ mod import_excel;
 mod installed;
 mod kinds;
 mod login_window;
+mod main_window;
 mod meta_match;
 mod nintendo;
 mod ollama;
@@ -3011,14 +3012,6 @@ fn follows_series(status: Option<&str>) -> bool {
     )
 }
 
-fn show_main(app: &tauri::AppHandle) {
-    if let Some(w) = app.get_webview_window("main") {
-        let _ = w.unminimize();
-        let _ = w.show();
-        let _ = w.set_focus();
-    }
-}
-
 /// Icono junto al reloj: clic para abrir la app; clic derecho para «Abrir» o «Salir».
 fn setup_tray(app: &tauri::App) -> tauri::Result<()> {
     use tauri::menu::{Menu, MenuItem};
@@ -3031,7 +3024,7 @@ fn setup_tray(app: &tauri::App) -> tauri::Result<()> {
         .menu(&menu)
         .show_menu_on_left_click(false)
         .on_menu_event(|app, e| match e.id.as_ref() {
-            "abrir" => show_main(app),
+            "abrir" => main_window::show(app),
             "salir" => quit_now(app),
             _ => {}
         })
@@ -3042,7 +3035,7 @@ fn setup_tray(app: &tauri::App) -> tauri::Result<()> {
                 ..
             } = e
             {
-                show_main(tray.app_handle());
+                main_window::show(tray.app_handle());
             }
         });
     if let Some(icon) = app.default_window_icon() {
@@ -4707,7 +4700,7 @@ pub fn run() {
     tauri::Builder::default()
         // Primero: si ya está abierta (aunque sea en segundo plano), se muestra esa en vez de abrir otra.
         .plugin(tauri_plugin_single_instance::init(|app, _, _| {
-            show_main(app)
+            main_window::show(app)
         }))
         .plugin(tauri_plugin_opener::init())
         .plugin(tauri_plugin_dialog::init())
@@ -4729,6 +4722,7 @@ pub fn run() {
                 // rustls para todo; native-tls solo lo usa Nintendo como reserva.
                 .use_rustls_tls()
                 .build()?;
+            app.manage(main_window::MainWindow::default());
             app.manage(AppState {
                 db,
                 http,
@@ -4753,11 +4747,19 @@ pub fn run() {
             backup::spawn_weekly(app.handle().clone());
             if after_update {
                 // Windows deja detrás de las demás ventanas a lo que abre un instalador.
-                show_main(app.handle());
+                main_window::show(app.handle());
             }
             Ok(())
         })
         .on_window_event(|window, event| {
+            if window.label() == "main"
+                && matches!(
+                    event,
+                    tauri::WindowEvent::Resized(_) | tauri::WindowEvent::Focused(_)
+                )
+            {
+                main_window::on_resized_or_focused(window.app_handle());
+            }
             if let tauri::WindowEvent::CloseRequested { api, .. } = event {
                 let state = window.state::<AppState>();
                 let background = alerts_config(&state.db)
@@ -4766,7 +4768,7 @@ pub fn run() {
                 if window.label() == "main" {
                     if background {
                         api.prevent_close();
-                        let _ = window.hide();
+                        main_window::hide(window.app_handle());
                         tray_hint(window.app_handle(), &state.db);
                     } else {
                         // Sin segundo plano la X cierra la app del todo, también al momento.
@@ -4785,6 +4787,7 @@ pub fn run() {
             chat_new,
             chat_delete,
             chat_save,
+            main_window::unload_window,
             get_settings,
             get_home_hidden,
             set_home_hidden,
@@ -4894,8 +4897,17 @@ pub fn run() {
             launch_game,
             install_game,
         ])
-        .run(context)
-        .expect("error al arrancar la aplicación");
+        .build(context)
+        .expect("error al arrancar la aplicación")
+        .run(|_, event| {
+            // Sin ventanas la app sigue junto al reloj: solo la cierran la X (sin segundo plano) o «Salir».
+            if let tauri::RunEvent::ExitRequested {
+                code: None, api, ..
+            } = event
+            {
+                api.prevent_exit();
+            }
+        });
 }
 
 #[cfg(test)]
