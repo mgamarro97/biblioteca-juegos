@@ -213,6 +213,13 @@ const SAMPLE: State = {
       meta: ratedMeta("Red Dead Redemption 2", 92.6),
       deal: { url: "https://gg.deals/game/red-dead-redemption-2/", retail: "19.79", keyshop: "14.20", histRetail: "17.99", histKeyshop: "12.90", currency: "EUR" },
     },
+    // En early access y en oferta: lleva la etiqueta en Deseados y en el panel de inicio.
+    {
+      ...futureWish("juego", "demo-early", "Taller de Dragones", 0),
+      releaseDate: null,
+      earlyAccess: true,
+      deal: { url: null, retail: "14.99", keyshop: null, histRetail: "14.99", histKeyshop: null, currency: "EUR" },
+    },
     // Deseados que salen pronto, para ver «Próximos lanzamientos» del panel de inicio.
     futureWish("juego", "demo-fable", "Aventura de ejemplo", 6),
     futureWish("juego", "demo-orbit", "Órbita Lejana", 23),

@@ -28,6 +28,7 @@ import {
   ratingOf,
 } from "../api";
 import Cover, { CoverRating } from "./Cover";
+import { EarlyAccessBadge } from "./Trailer";
 import { notify } from "./Notice";
 import { playGame, useInstalled } from "../hooks/useInstalled";
 
@@ -402,6 +403,7 @@ export default function Dashboard({ games, wishes, onOpen, onItemChanged, onErro
                 <button className="dash-card" title="Abrir en gg.deals" onClick={() => openExternal(ggDealsUrl(w))}>
                   <span className="cover-box">
                     <Cover url={w.coverUrl} title={w.title} />
+                    <EarlyAccessBadge kind={w.kind} earlyAccess={w.earlyAccess} />
                     <CoverRating {...ratingOf(w)} />
                   </span>
                   <div className="dash-body">
