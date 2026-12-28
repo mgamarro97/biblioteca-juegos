@@ -75,6 +75,7 @@ Lo que ha ido cambiando en Media Tracker, de lo más nuevo a lo más antiguo.
 - El **capítulo nuevo** de las series que llevas al día va en la misma franja que la temporada nueva, con su número y fecha («✦ T2 E11 · 15 ene 2027»).
 - Los avisos de capítulo y temporada nuevos dicen la fecha igual que las tarjetas: «Nueva temporada: ✦ T4 · 5 mar 2027».
 - Las tarjetas de series ya estrenadas ya no muestran la fecha de estreno: queda en la ficha.
+- Si TMDB aún no tiene la **temporada nueva** de una serie (pasa mucho con el anime), la app la mira en IMDb y, si no, la busca en la web, y la enseña como anunciada.
 - **Novedades**: este registro de cambios, en un icono nuevo al lado de Ajustes.
 
 ### Biblioteca

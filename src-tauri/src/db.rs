@@ -317,6 +317,14 @@ CREATE TRIGGER IF NOT EXISTS modified_endless_del AFTER DELETE ON endless BEGIN
     INSERT INTO modified VALUES (old.platform, old.external_id, CAST(strftime('%s','now') AS INTEGER))
         ON CONFLICT(platform, external_id) DO UPDATE SET at = excluded.at;
 END;
+-- Temporada anunciada encontrada en la web cuando TMDB no la tiene (`episodes::AnnounceSearch`). Aparte de
+-- `episodes`, que se reescribe cada vez que se lee TMDB.
+CREATE TABLE IF NOT EXISTS announce_search (
+    platform    TEXT NOT NULL,
+    external_id TEXT NOT NULL,
+    data        TEXT NOT NULL,
+    PRIMARY KEY (platform, external_id)
+);
 -- Fechas de estreno puestas por el usuario. Van aparte de `trailer`, `game_meta` y `episodes`, que se
 -- reescriben al actualizar. season = 0: estreno del título; si no, el de esa temporada de la serie.
 CREATE TABLE IF NOT EXISTS manual_dates (
@@ -1305,7 +1313,8 @@ impl Db {
                       WHERE ty.platform = g.platform AND ty.external_id = g.external_id),
                     (SELECT data FROM scores sc WHERE sc.platform = g.platform AND sc.external_id = g.external_id),
                     (SELECT data FROM premiere pr WHERE pr.platform = g.platform AND pr.external_id = g.external_id),
-                    EXISTS (SELECT 1 FROM endless en WHERE en.platform = g.platform AND en.external_id = g.external_id)
+                    EXISTS (SELECT 1 FROM endless en WHERE en.platform = g.platform AND en.external_id = g.external_id),
+                    (SELECT data FROM announce_search an WHERE an.platform = g.platform AND an.external_id = g.external_id)
              FROM games g
              LEFT JOIN modified md ON md.platform = g.platform AND md.external_id = g.external_id
              LEFT JOIN achievements ach ON ach.platform = g.platform AND ach.external_id = g.external_id
@@ -1345,7 +1354,12 @@ impl Db {
             };
             let manual = parse_manual_dates(r.get(38)?);
             // Después de los años por temporada: esos se calculan con la guía tal como vino.
+            let searched: Option<crate::episodes::AnnounceSearch> = r
+                .get::<_, Option<String>>(44)?
+                .and_then(|j| serde_json::from_str(&j).ok());
             let episodes = if crate::kinds::kind_of(&platform) == crate::kinds::SERIES {
+                // La fecha puesta a mano manda también sobre la encontrada en la web.
+                let episodes = crate::episodes::with_searched(episodes, searched.as_ref(), &today);
                 crate::episodes::with_manual_dates(episodes, &manual, &today)
             } else {
                 episodes
@@ -1756,6 +1770,37 @@ impl Db {
     }
 
     /// Guía tal como la dio la fuente, sin las fechas puestas a mano (la de `list_games` las lleva).
+    /// Última búsqueda web de una temporada anunciada (ver `episodes::AnnounceSearch`).
+    pub fn announce_search(
+        &self,
+        platform: &str,
+        external_id: &str,
+    ) -> AppResult<Option<crate::episodes::AnnounceSearch>> {
+        let data: Option<String> = self
+            .conn()
+            .query_row(
+                "SELECT data FROM announce_search WHERE platform = ?1 AND external_id = ?2",
+                params![platform, external_id],
+                |r| r.get(0),
+            )
+            .optional()?;
+        Ok(data.and_then(|d| serde_json::from_str(&d).ok()))
+    }
+
+    pub fn set_announce_search(
+        &self,
+        platform: &str,
+        external_id: &str,
+        found: &crate::episodes::AnnounceSearch,
+    ) -> AppResult<()> {
+        self.conn().execute(
+            "INSERT INTO announce_search (platform, external_id, data) VALUES (?1, ?2, ?3)
+             ON CONFLICT(platform, external_id) DO UPDATE SET data = excluded.data",
+            params![platform, external_id, serde_json::to_string(found)?],
+        )?;
+        Ok(())
+    }
+
     pub fn stored_episodes(
         &self,
         platform: &str,
@@ -2040,6 +2085,7 @@ impl Db {
             "watch",
             "trailer",
             "episodes",
+            "announce_search",
             "hltb",
             "scores",
             "premiere",
@@ -2184,6 +2230,7 @@ impl Db {
             "watch",
             "trailer",
             "episodes",
+            "announce_search",
             "season_sources",
             "season_years",
             "title_years",
