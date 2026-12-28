@@ -354,6 +354,19 @@ async function load(): Promise<State> {
   // Datos guardados por versiones anteriores de la vista previa: sin tipo.
   state.games.forEach((g) => (g.kind ??= kindOf(g.platform)));
   state.wishes.forEach((w) => (w.kind ??= kindOf(w.platform)));
+  // Como en la app: las series deseadas pasan a la biblioteca como pendientes.
+  for (const w of state.wishes.filter((x) => x.kind === "serie")) {
+    if (state.games.some((g) => g.kind === "serie" && g.title.toLowerCase() === w.title.toLowerCase())) continue;
+    state.games.push({
+      ...sample(w.platform, w.externalId, w.title, 0, null, null, []),
+      kind: "serie",
+      status: "sin_empezar",
+      releaseDate: w.releaseDate,
+      coverUrl: w.coverUrl,
+      notes: w.notes,
+    });
+  }
+  state.wishes = state.wishes.filter((w) => w.kind !== "serie");
   // Guía de capítulos inventada para probar el +1 (en la app sale de TMDB o de una búsqueda).
   state.games
     .filter((g) => g.kind === "serie" && !g.episodes)
@@ -1205,7 +1218,7 @@ export async function previewInvoke<T>(cmd: string, args: Args = {}): Promise<T>
       // «Añade X», «apunta la serie X», «añade X a deseados».
       const add = String(args.message).match(/^(?:añade|apunta|agrega)\s+(?:el juego |la serie |la peli(?:cula)? )?(.+?)(\s+a (?:mis )?deseados)?[.!]*$/i);
       if (add) {
-        const [title, wish] = [add[1], !!add[2] && kind !== "pelicula"];
+        const [title, wish] = [add[1], !!add[2] && kind === "juego"];
         return r([
           {
             kind,
