@@ -174,13 +174,29 @@ pub async fn update_one(state: &AppState, platform: &str, external_id: &str) -> 
 async fn update_imdb(state: &AppState, only: Option<(&str, &str)>) -> AppResult<bool> {
     let now = db::now();
     let mut all = targets(state, false, only)?;
+    let mut error = None;
+    let mut failed = 0;
     if let Some(key) = state.db.get_setting(KEY_TMDB)? {
         for t in all.iter_mut().filter(|t| t.link_due(now)) {
             let Some(id) = t.meta_id else { continue };
             let kind = kinds::kind_of(&t.platform);
+            // Un fallo suelto no corta el repaso: ese título se vuelve a probar en el siguiente. Varios
+            // seguidos son la red o el límite de TMDB, y no tiene sentido insistir.
+            let imdb_id = match state.tmdb.imdb_id(&state.http, &key, kind, id).await {
+                Ok(found) => found,
+                Err(e) => {
+                    failed += 1;
+                    error = Some(e);
+                    if failed >= 3 {
+                        break;
+                    }
+                    continue;
+                }
+            };
+            failed = 0;
             t.scores = Scores {
                 meta_id: Some(id),
-                imdb_id: state.tmdb.imdb_id(&state.http, &key, kind, id).await?,
+                imdb_id,
                 linked_at: now,
                 ..Scores::default()
             };
@@ -189,7 +205,7 @@ async fn update_imdb(state: &AppState, only: Option<(&str, &str)>) -> AppResult<
     }
     all.retain(|t| t.scores.imdb_id.is_some());
     if all.is_empty() {
-        return Ok(false);
+        return error.map_or(Ok(false), Err);
     }
     let path = state.cache_dir.join("imdb-ratings.tsv.gz");
     if file_time(&path).is_none_or(|at| at < now - IMDB_FILE_DAYS * DAY)
@@ -202,7 +218,7 @@ async fn update_imdb(state: &AppState, only: Option<(&str, &str)>) -> AppResult<
     let read = file_time(&path).unwrap_or(now);
     all.retain(|t| t.scores.read_at < read);
     if all.is_empty() {
-        return Ok(false);
+        return error.map_or(Ok(false), Err);
     }
     let wanted: HashSet<String> = all
         .iter()
